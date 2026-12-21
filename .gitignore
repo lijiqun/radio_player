@@ -1,0 +1,30 @@
+# 本地文档与设计稿（不入库）
+docs/
+
+# Rust / Tauri
+target/
+src-tauri/target/
+src-tauri/gen/
+*.pdb
+
+# 外部大体积二进制（如 yt-dlp.exe，避免误入仓）
+binaries/
+
+# 前端依赖与构建产物
+node_modules/
+dist/
+.vite/
+
+# 运行时数据与敏感配置
+*.log
+.env
+.env.*
+*.sqlite
+*.db
+
+# 系统与编辑器文件
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
