@@ -17,13 +17,12 @@ mod inner {
 
     impl SmtcController {
         pub fn new(app: &AppHandle) -> Self {
-            let hwnd = app
-                .get_webview_window("pet")
-                .and_then(|w| w.window_handle().ok())
-                .and_then(|h| match h.as_raw() {
+            let hwnd = app.get_webview_window("pet").and_then(|w| {
+                w.window_handle().ok().and_then(|h| match h.as_raw() {
                     RawWindowHandle::Win32(win32) => Some(win32.hwnd.get() as *mut std::ffi::c_void),
                     _ => None,
-                });
+                })
+            });
 
             let config = PlatformConfig {
                 dbus_name: "radio_player",
