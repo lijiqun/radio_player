@@ -1,0 +1,76 @@
+import './styles/themes.css';
+import './styles/pet.css';
+import { listen, emit } from '@tauri-apps/api/event';
+import { ipc } from './services/ipc';
+import type { PlaybackSnapshot } from './types/models';
+import { ICON_MUSIC, ICON_NEXT, ICON_PAUSE, ICON_PLAY } from './utils/icons';
+
+let hoveringHud = false;
+let activeTheme = 'dark';
+
+function applyTheme(id: string): void {
+  document.documentElement.dataset.ytjTheme = id || 'dark';
+}
+
+async function bootstrap(): Promise<void> {
+  const payload = await ipc.getBootstrapState();
+  activeTheme = payload.state.settings.theme || 'dark';
+  applyTheme(activeTheme);
+
+  const root = document.getElementById('hud-app')!;
+  root.innerHTML = `
+    <div class="hud-pill">
+      <div class="hud-badge">${ICON_MUSIC}</div>
+      <div class="hud-title-wrap"><span class="hud-title">未选择曲目</span></div>
+      <button class="hud-btn hud-toggle" title="播放/暂停">${ICON_PLAY}</button>
+      <button class="hud-btn hud-next" title="下一曲">${ICON_NEXT}</button>
+    </div>
+  `;
+
+  const pill = root.querySelector('.hud-pill') as HTMLElement;
+  const titleEl = root.querySelector('.hud-title') as HTMLElement;
+  const toggleBtn = root.querySelector('.hud-toggle') as HTMLButtonElement;
+  const nextBtn = root.querySelector('.hud-next') as HTMLButtonElement;
+
+  const renderSnap = (snap: PlaybackSnapshot) => {
+    const title = snap.item?.title || '未选择曲目';
+    titleEl.textContent = title;
+    titleEl.title = title;
+    titleEl.classList.toggle('hud-marquee', title.length > 18 && snap.status === 'playing');
+    toggleBtn.innerHTML = snap.status === 'playing' || snap.status === 'loading' ? ICON_PAUSE : ICON_PLAY;
+  };
+
+  pill.addEventListener('mouseenter', () => {
+    hoveringHud = true;
+  });
+  pill.addEventListener('mouseleave', () => {
+    hoveringHud = false;
+    window.setTimeout(() => {
+      if (!hoveringHud) void ipc.hideHud();
+    }, 240);
+  });
+
+  toggleBtn.addEventListener('click', () => {
+    void emit('player:media-command', 'toggle');
+  });
+  nextBtn.addEventListener('click', () => {
+    void emit('player:media-command', 'next');
+  });
+
+  renderSnap(await ipc.getPlaybackSnapshot());
+
+  await listen<PlaybackSnapshot>('player:snapshot', (ev) => {
+    renderSnap(ev.payload);
+  });
+  await listen('hud:request-hide', () => {
+    if (!hoveringHud) void ipc.hideHud();
+  });
+  await listen<string>('theme:preview', (ev) => applyTheme(ev.payload));
+  await listen<string>('theme:changed', (ev) => {
+    activeTheme = ev.payload;
+    applyTheme(activeTheme);
+  });
+  await listen('theme:restore-preview', () => applyTheme(activeTheme));
+}
+
+void bootstrap();

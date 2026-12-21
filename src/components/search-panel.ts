@@ -1,0 +1,773 @@
+import type { ArtistSort, EngineMode, ProxyMode, SearchSort, Track } from '../types/models';
+import { fmtCount, parseAge, ytThumbUrl } from '../utils/format';
+import { ICON_PLUS, ICON_SEARCH, ICON_SLIDERS, ICON_TRASH, ICON_WAVE, ICON_X } from '../utils/icons';
+import { showToast } from './toast';
+
+export interface SearchPanelHandlers {
+  onClose: () => void;
+  onPlayTrack: (item: Track) => void;
+  onAddToQueue: (item: Track) => void;
+  onDirectPlayId: (videoId: string) => void;
+  onSearchSubmit: (q: string) => Promise<{ items: Track[]; hasMore: boolean }>;
+  onSearchMore: () => Promise<{ items: Track[]; hasMore: boolean }>;
+  onSuggest: (q: string) => Promise<string[]>;
+  getRowState: (videoId: string) => '' | 'playing' | 'queued';
+  getHistory: () => string[];
+  onSaveHistory: (history: string[]) => void;
+  getArtistSort: () => ArtistSort;
+  onChangeArtistSort: (sort: ArtistSort) => void;
+  getSettingsState: () => {
+    engineMode: EngineMode;
+    proxyMode: ProxyMode;
+    customProxy: string;
+    apiKey: string;
+    effectiveProxy: string | null;
+  };
+  onSaveSettingsPartial: (partial: {
+    engineMode?: EngineMode;
+    proxyMode?: ProxyMode;
+    customProxy?: string;
+    apiKey?: string;
+  }) => void;
+  onCheckYtdlp: () => Promise<{ installed: boolean; version: string | null }>;
+  onUpdateYtdlp: () => Promise<{ installed: boolean; version: string | null }>;
+  onTestProxy: (proxyMode: ProxyMode, customProxy: string) => Promise<{ ok: boolean; message: string }>;
+  onExportBackup: () => Promise<void>;
+  onImportBackup: (json: string) => Promise<void>;
+  onClearProgress: () => Promise<void>;
+  onLayoutChanged: () => void;
+}
+
+export class SearchPanel {
+  el: HTMLElement;
+  private qEl: HTMLInputElement;
+  private qClearBtn: HTMLButtonElement;
+  private goBtn: HTMLButtonElement;
+  private sugEl: HTMLElement;
+  private sortBarEl: HTMLElement;
+  private sortSegEl: HTMLElement;
+  private sortCtxEl: HTMLElement;
+  private listEl: HTMLElement;
+  private settingsEl: HTMLElement;
+  private proxyInputEl: HTMLInputElement;
+  private apiInputEl: HTMLInputElement;
+  private ytdlpVerEl: HTMLElement;
+  private ytdlpBtn: HTMLButtonElement;
+  private proxyTestBtn: HTMLButtonElement;
+  private gearBtn: HTMLButtonElement;
+  private fileInputEl: HTMLInputElement;
+
+  private handlers: SearchPanelHandlers;
+  private searchOriginal: Track[] = [];
+  private searchRendered: Track[] = [];
+  private artistMode = false;
+  private artistAuthor = '';
+  private searchSort: SearchSort = 'rel';
+  private hasMore = false;
+  private busyMore = false;
+  private sugSeq = 0;
+  private sugTimer: number | null = null;
+  private sugItems: string[] = [];
+  private sugActiveIdx = -1;
+
+  constructor(handlers: SearchPanelHandlers) {
+    this.handlers = handlers;
+    this.el = document.createElement('div');
+    this.el.className = 'rp-card';
+    this.el.innerHTML = `
+      <div class="rp-phead">
+        <span class="rp-ptitle">YouTube 音频搜索</span>
+        <button class="rp-btn rp-gear" title="桌面设置">${ICON_SLIDERS}</button>
+        <button class="rp-btn rp-sclose" title="关闭">${ICON_X}</button>
+      </div>
+      <div class="rp-searchwrap">
+        <div class="rp-searchrow">
+          <div class="rp-input-box">
+            <input class="rp-q" type="text" placeholder="搜关键词，或粘贴视频 ID / 链接" />
+            <button class="rp-btn rp-qclear" title="清空">${ICON_X}</button>
+          </div>
+          <button class="rp-btn rp-go" title="搜索">${ICON_SEARCH}</button>
+        </div>
+        <div class="rp-sugwrap"></div>
+      </div>
+      <div class="rp-sortbar">
+        <div class="rp-sort-seg"></div>
+        <span class="rp-sort-ctx"></span>
+      </div>
+      <div class="rp-list rp-results"></div>
+      <div class="rp-settings">
+        <div class="rp-set-title">
+          <span>桌面设置</span>
+          <button class="rp-mini-btn rp-clear-prog" title="清空全部断点进度">清空进度</button>
+        </div>
+        <div class="rp-set-row">
+          <span class="rp-set-label">播放引擎</span>
+          <div class="rp-set-pills" data-group="engine">
+            <button class="rp-pill-btn" data-val="auto">双保险</button>
+            <button class="rp-pill-btn" data-val="stream">纯音频</button>
+            <button class="rp-pill-btn" data-val="iframe">内嵌</button>
+          </div>
+        </div>
+        <div class="rp-set-row">
+          <span class="rp-set-label">网络代理</span>
+          <div class="rp-set-pills" data-group="proxy">
+            <button class="rp-pill-btn" data-val="system">系统</button>
+            <button class="rp-pill-btn" data-val="custom">自定义</button>
+            <button class="rp-pill-btn" data-val="direct">直连</button>
+          </div>
+        </div>
+        <div class="rp-set-row rp-custom-proxy-row">
+          <span class="rp-set-label">代理地址</span>
+          <input class="rp-input rp-proxy-in" type="text" placeholder="http://127.0.0.1:7890" />
+          <button class="rp-mini-btn rp-proxy-test">测速</button>
+        </div>
+        <div class="rp-set-row">
+          <span class="rp-set-label">yt-dlp</span>
+          <span class="rp-ytdlp-ver">检测中…</span>
+          <button class="rp-mini-btn rp-ytdlp-upd">下载/更新</button>
+        </div>
+        <div class="rp-set-row">
+          <span class="rp-set-label">API Key</span>
+          <input class="rp-input rp-api-in" type="password" placeholder="可选，搜索兜底" />
+        </div>
+        <div class="rp-set-row">
+          <span class="rp-set-label">本地备份</span>
+          <button class="rp-mini-btn rp-exp-btn">导出</button>
+          <button class="rp-mini-btn rp-imp-btn">导入</button>
+          <input class="rp-imp-file" type="file" accept=".json" style="display:none" />
+        </div>
+      </div>
+    `;
+
+    this.qEl = this.el.querySelector('.rp-q')!;
+    this.qClearBtn = this.el.querySelector('.rp-qclear')!;
+    this.goBtn = this.el.querySelector('.rp-go')!;
+    this.sugEl = this.el.querySelector('.rp-sugwrap')!;
+    this.sortBarEl = this.el.querySelector('.rp-sortbar')!;
+    this.sortSegEl = this.el.querySelector('.rp-sort-seg')!;
+    this.sortCtxEl = this.el.querySelector('.rp-sort-ctx')!;
+    this.listEl = this.el.querySelector('.rp-results')!;
+    this.settingsEl = this.el.querySelector('.rp-settings')!;
+    this.proxyInputEl = this.el.querySelector('.rp-proxy-in')!;
+    this.apiInputEl = this.el.querySelector('.rp-api-in')!;
+    this.ytdlpVerEl = this.el.querySelector('.rp-ytdlp-ver')!;
+    this.ytdlpBtn = this.el.querySelector('.rp-ytdlp-upd')!;
+    this.proxyTestBtn = this.el.querySelector('.rp-proxy-test')!;
+    this.gearBtn = this.el.querySelector('.rp-gear')!;
+    this.fileInputEl = this.el.querySelector('.rp-imp-file')!;
+
+    this.bindEvents();
+  }
+
+  private bindEvents(): void {
+    this.el.querySelector('.rp-sclose')!.addEventListener('click', () => {
+      this.hideSuggest();
+      this.handlers.onClose();
+    });
+
+    this.gearBtn.addEventListener('click', () => this.toggleSettings());
+
+    this.qClearBtn.addEventListener('click', () => {
+      this.qEl.value = '';
+      this.qClearBtn.classList.remove('rp-show');
+      this.hideSuggest();
+      this.qEl.focus();
+    });
+
+    this.goBtn.addEventListener('click', () => void this.doSearch());
+
+    this.qEl.addEventListener('input', () => {
+      const raw = this.qEl.value;
+      this.qClearBtn.classList.toggle('rp-show', raw.length > 0);
+      const trimmed = raw.trim();
+      if (this.sugTimer !== null) window.clearTimeout(this.sugTimer);
+      if (trimmed.length < 2 || /^[\w-]{11}$/.test(trimmed) || /youtu/.test(trimmed)) {
+        this.hideSuggest();
+        return;
+      }
+      this.sugTimer = window.setTimeout(() => void this.fetchSuggest(trimmed), 280);
+    });
+
+    this.qEl.addEventListener('keydown', (e) => {
+      const sugVisible = this.sugEl.classList.contains('rp-show') && this.sugItems.length > 0;
+      if (e.key === 'ArrowDown' && sugVisible) {
+        e.preventDefault();
+        this.sugActiveIdx = (this.sugActiveIdx + 1) % this.sugItems.length;
+        this.highlightSuggest();
+        return;
+      }
+      if (e.key === 'ArrowUp' && sugVisible) {
+        e.preventDefault();
+        this.sugActiveIdx = (this.sugActiveIdx - 1 + this.sugItems.length) % this.sugItems.length;
+        this.highlightSuggest();
+        return;
+      }
+      if (e.key === 'Escape') {
+        if (sugVisible) {
+          e.stopPropagation();
+          this.hideSuggest();
+        }
+        return;
+      }
+      if (e.key === 'Enter') {
+        if (sugVisible && this.sugActiveIdx >= 0) {
+          this.qEl.value = this.sugItems[this.sugActiveIdx];
+          this.qClearBtn.classList.add('rp-show');
+        }
+        this.hideSuggest();
+        void this.doSearch();
+      }
+    });
+
+    this.qEl.addEventListener('blur', () => {
+      window.setTimeout(() => this.hideSuggest(), 150);
+    });
+
+    // 粘贴 11 位 ID / 链接直接播放
+    this.qEl.addEventListener('change', () => {
+      const raw = this.qEl.value.trim();
+      const m = raw.match(/(?:v=|youtu\.be\/|shorts\/)([\w-]{11})/) || raw.match(/^([\w-]{11})$/);
+      if (m) {
+        this.qEl.value = '';
+        this.qClearBtn.classList.remove('rp-show');
+        this.hideSuggest();
+        this.handlers.onDirectPlayId(m[1]);
+      }
+    });
+
+    // 滚动分页
+    this.listEl.addEventListener('scroll', () => {
+      if (this.artistMode || !this.hasMore || this.busyMore) return;
+      if (this.listEl.scrollHeight - this.listEl.scrollTop - this.listEl.clientHeight <= 56) {
+        void this.loadMore();
+      }
+    });
+
+    // 设置抽屉交互
+    this.settingsEl.querySelectorAll<HTMLButtonElement>('[data-group="engine"] .rp-pill-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = btn.dataset.val as EngineMode;
+        this.handlers.onSaveSettingsPartial({ engineMode: val });
+        this.syncSettingsUI();
+      });
+    });
+    this.settingsEl.querySelectorAll<HTMLButtonElement>('[data-group="proxy"] .rp-pill-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = btn.dataset.val as ProxyMode;
+        this.handlers.onSaveSettingsPartial({ proxyMode: val });
+        this.syncSettingsUI();
+      });
+    });
+    this.proxyInputEl.addEventListener('change', () => {
+      this.handlers.onSaveSettingsPartial({ customProxy: this.proxyInputEl.value.trim() });
+      showToast('代理地址已保存', 'success');
+    });
+    this.apiInputEl.addEventListener('change', () => {
+      this.handlers.onSaveSettingsPartial({ apiKey: this.apiInputEl.value.trim() });
+      showToast('API Key 已保存', 'success');
+    });
+    this.proxyTestBtn.addEventListener('click', async () => {
+      this.proxyTestBtn.disabled = true;
+      this.proxyTestBtn.textContent = '…';
+      try {
+        const cur = this.handlers.getSettingsState();
+        const res = await this.handlers.onTestProxy(cur.proxyMode, this.proxyInputEl.value.trim());
+        showToast(res.message, res.ok ? 'success' : 'error');
+      } finally {
+        this.proxyTestBtn.disabled = false;
+        this.proxyTestBtn.textContent = '测速';
+      }
+    });
+    this.ytdlpBtn.addEventListener('click', async () => {
+      this.ytdlpBtn.disabled = true;
+      this.ytdlpBtn.textContent = '下载中…';
+      try {
+        const st = await this.handlers.onUpdateYtdlp();
+        this.ytdlpVerEl.textContent = st.installed ? `已就绪 ${st.version || ''}` : '未安装';
+        showToast(`yt-dlp 已就绪 ${st.version || ''}`, 'success');
+      } catch (e) {
+        showToast(`更新失败：${String(e)}`, 'error');
+      } finally {
+        this.ytdlpBtn.disabled = false;
+        this.ytdlpBtn.textContent = '下载/更新';
+      }
+    });
+    this.settingsEl.querySelector('.rp-exp-btn')!.addEventListener('click', () => {
+      void this.handlers.onExportBackup();
+    });
+    this.settingsEl.querySelector('.rp-imp-btn')!.addEventListener('click', () => {
+      this.fileInputEl.click();
+    });
+    this.fileInputEl.addEventListener('change', async () => {
+      const file = this.fileInputEl.files?.[0];
+      if (!file) return;
+      const text = await file.text();
+      await this.handlers.onImportBackup(text);
+      this.fileInputEl.value = '';
+    });
+    this.settingsEl.querySelector('.rp-clear-prog')!.addEventListener('click', () => {
+      void this.handlers.onClearProgress();
+    });
+  }
+
+  openForSearch(): void {
+    this.settingsEl.classList.remove('rp-show');
+    this.gearBtn.classList.remove('rp-active');
+    this.artistMode = false;
+    this.artistAuthor = '';
+    this.searchOriginal = [];
+    this.searchRendered = [];
+    this.hasMore = false;
+    this.renderSortBar();
+    this.renderHistory();
+    this.handlers.onLayoutChanged();
+    window.setTimeout(() => this.qEl.focus(), 80);
+  }
+
+  openForSettings(): void {
+    this.settingsEl.classList.add('rp-show');
+    this.gearBtn.classList.add('rp-active');
+    this.syncSettingsUI();
+    void this.refreshYtdlpStatus();
+    this.handlers.onLayoutChanged();
+  }
+
+  toggleSettings(force?: boolean): void {
+    const show = force !== undefined ? force : !this.settingsEl.classList.contains('rp-show');
+    this.settingsEl.classList.toggle('rp-show', show);
+    this.gearBtn.classList.toggle('rp-active', show);
+    if (show) {
+      this.syncSettingsUI();
+      void this.refreshYtdlpStatus();
+    }
+    this.handlers.onLayoutChanged();
+  }
+
+  syncSettingsUI(): void {
+    const cur = this.handlers.getSettingsState();
+    this.settingsEl.querySelectorAll<HTMLButtonElement>('[data-group="engine"] .rp-pill-btn').forEach((b) => {
+      b.classList.toggle('rp-active', b.dataset.val === cur.engineMode);
+    });
+    this.settingsEl.querySelectorAll<HTMLButtonElement>('[data-group="proxy"] .rp-pill-btn').forEach((b) => {
+      b.classList.toggle('rp-active', b.dataset.val === cur.proxyMode);
+    });
+    this.proxyInputEl.value = cur.customProxy;
+    this.apiInputEl.value = cur.apiKey;
+    const customRow = this.settingsEl.querySelector('.rp-custom-proxy-row') as HTMLElement;
+    customRow.style.opacity = cur.proxyMode === 'custom' ? '1' : '0.65';
+  }
+
+  async refreshYtdlpStatus(): Promise<void> {
+    try {
+      const st = await this.handlers.onCheckYtdlp();
+      this.ytdlpVerEl.textContent = st.installed ? `v${st.version || 'ok'}` : '未安装（使用 IFrame 兜底）';
+      this.ytdlpVerEl.title = st.version || '未检测到 yt-dlp';
+    } catch {
+      this.ytdlpVerEl.textContent = '检测失败';
+    }
+  }
+
+  showYtdlpStatus(installed: boolean, version: string | null): void {
+    this.ytdlpVerEl.textContent = installed ? `v${version || 'ok'}` : '未安装';
+  }
+
+  private async fetchSuggest(q: string): Promise<void> {
+    const seq = ++this.sugSeq;
+    try {
+      const list = await this.handlers.onSuggest(q);
+      if (seq !== this.sugSeq) return; // 丢弃过期响应
+      this.renderSuggest(list.slice(0, 8));
+    } catch {
+      // 联想失败静默
+    }
+  }
+
+  private renderSuggest(list: string[]): void {
+    this.sugItems = list;
+    this.sugActiveIdx = -1;
+    this.sugEl.textContent = '';
+    if (!list.length) {
+      this.sugEl.classList.remove('rp-show');
+      return;
+    }
+    list.forEach((s, idx) => {
+      const row = document.createElement('div');
+      row.className = 'rp-sug';
+      row.title = s;
+      const ico = document.createElement('span');
+      ico.className = 'rp-sugico';
+      ico.innerHTML = ICON_SEARCH;
+      const tx = document.createElement('span');
+      tx.className = 'rp-sugtx';
+      tx.textContent = s;
+      row.appendChild(ico);
+      row.appendChild(tx);
+      row.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        this.qEl.value = s;
+        this.qClearBtn.classList.add('rp-show');
+        this.sugActiveIdx = idx;
+        this.hideSuggest();
+        void this.doSearch();
+      });
+      this.sugEl.appendChild(row);
+    });
+    this.sugEl.classList.add('rp-show');
+  }
+
+  private highlightSuggest(): void {
+    Array.from(this.sugEl.children).forEach((el, i) => {
+      el.classList.toggle('rp-sug-act', i === this.sugActiveIdx);
+    });
+  }
+
+  private hideSuggest(): void {
+    this.sugEl.classList.remove('rp-show');
+    this.sugItems = [];
+    this.sugActiveIdx = -1;
+  }
+
+  private renderSkeleton(): void {
+    this.listEl.textContent = '';
+    for (let i = 0; i < 6; i++) {
+      const row = document.createElement('div');
+      row.className = 'rp-skrow';
+      row.innerHTML = `
+        <span class="rp-skthumb"></span>
+        <span class="rp-sklines">
+          <i class="rp-skline rp-l1"></i>
+          <i class="rp-skline rp-l2"></i>
+        </span>`;
+      this.listEl.appendChild(row);
+    }
+    this.handlers.onLayoutChanged();
+  }
+
+  /** 已拍板决策 #3：搜索框下方 24px 紧凑分段排序条 */
+  private renderSortBar(): void {
+    const hasResults = this.searchOriginal.length > 0;
+    this.sortBarEl.classList.toggle('rp-show', hasResults);
+    if (!hasResults) return;
+
+    this.sortSegEl.textContent = '';
+    if (this.artistMode) {
+      const cur = this.handlers.getArtistSort();
+      const opts: Array<{ id: ArtistSort; label: string }> = [
+        { id: 'hot', label: '热门' },
+        { id: 'new', label: '最新' },
+      ];
+      opts.forEach((o) => {
+        const b = document.createElement('button');
+        b.className = 'rp-sort-opt' + (cur === o.id ? ' rp-active' : '');
+        b.textContent = o.label;
+        b.addEventListener('click', () => {
+          this.handlers.onChangeArtistSort(o.id);
+          this.renderSortBar();
+          this.applySortAndRender();
+        });
+        this.sortSegEl.appendChild(b);
+      });
+      this.sortCtxEl.textContent = this.artistAuthor;
+    } else {
+      const opts: Array<{ id: SearchSort; label: string }> = [
+        { id: 'rel', label: '默认' },
+        { id: 'hot', label: '热门' },
+        { id: 'new', label: '最新' },
+      ];
+      opts.forEach((o) => {
+        const b = document.createElement('button');
+        b.className = 'rp-sort-opt' + (this.searchSort === o.id ? ' rp-active' : '');
+        b.textContent = o.label;
+        b.addEventListener('click', () => {
+          this.searchSort = o.id;
+          this.renderSortBar();
+          this.applySortAndRender();
+        });
+        this.sortSegEl.appendChild(b);
+      });
+      this.sortCtxEl.textContent = `${this.searchOriginal.length} 条`;
+    }
+  }
+
+  private applySortAndRender(): void {
+    // 严格保留 searchOriginal 原始获取序基准，避免多次排序后回不去默认序
+    const list = this.searchOriginal.slice();
+    if (this.artistMode) {
+      if (this.handlers.getArtistSort() === 'hot') {
+        list.sort((a, b) => (b.vc || 0) - (a.vc || 0));
+      }
+    } else {
+      if (this.searchSort === 'hot') {
+        list.sort((a, b) => (b.vc || 0) - (a.vc || 0));
+      } else if (this.searchSort === 'new') {
+        list.sort((a, b) => parseAge(a.pub) - parseAge(b.pub));
+      }
+    }
+    this.searchRendered = list;
+    this.listEl.textContent = '';
+    this.appendRows(list, this.artistMode);
+    this.updateMoreBar();
+    this.handlers.onLayoutChanged();
+  }
+
+  private appendRows(items: Track[], showViews: boolean): void {
+    items.forEach((it) => {
+      const row = document.createElement('div');
+      row.className = 'rp-item';
+      row.dataset.videoId = it.videoId;
+      row.dataset.views = showViews ? '1' : '';
+      row.title = it.title || it.videoId;
+
+      const thumb = document.createElement('img');
+      thumb.className = 'rp-thumb';
+      thumb.loading = 'lazy';
+      thumb.src = ytThumbUrl(it.videoId);
+      thumb.alt = '';
+      thumb.onerror = () => {
+        thumb.style.visibility = 'hidden';
+      };
+
+      const main = document.createElement('div');
+      main.className = 'rp-itemmain';
+      const title = document.createElement('div');
+      title.className = 'rp-itemtitle';
+      title.textContent = it.title || it.videoId;
+      const sub = document.createElement('div');
+      sub.className = 'rp-itemsub';
+      main.appendChild(title);
+      main.appendChild(sub);
+
+      const actBtn = document.createElement('button');
+      actBtn.className = 'rp-itembtn rp-addbtn';
+      actBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.handlers.onAddToQueue(it);
+      });
+
+      row.appendChild(thumb);
+      row.appendChild(main);
+      row.appendChild(actBtn);
+      row.addEventListener('click', () => {
+        this.handlers.onPlayTrack(it);
+      });
+
+      this.updateRowStateEl(row, it);
+      this.listEl.appendChild(row);
+    });
+  }
+
+  private updateRowStateEl(row: HTMLElement, it: Track): void {
+    const st = this.handlers.getRowState(it.videoId);
+    const showViews = row.dataset.views === '1';
+    row.classList.toggle('rp-rowplaying', st === 'playing');
+
+    const sub = row.querySelector('.rp-itemsub')!;
+    const vc = it.vc ? ` · ${fmtCount(it.vc)}` : '';
+    const dur = it.duration ? ` · ${it.duration}` : '';
+    if (st === 'playing') {
+      sub.innerHTML = `<span class="rp-badge-inline">正在播放</span>${vc}${dur}`;
+    } else if (st === 'queued') {
+      sub.textContent = `已在队列${vc}${dur}`;
+    } else if (showViews) {
+      sub.textContent = `${it.vc ? fmtCount(it.vc) : it.channel}${dur}`;
+    } else {
+      sub.textContent = `${it.channel}${vc}${dur}`;
+    }
+
+    const btn = row.querySelector('.rp-addbtn') as HTMLButtonElement;
+    if (st === 'playing') {
+      btn.classList.remove('rp-added');
+      btn.classList.add('rp-wave');
+      btn.innerHTML = ICON_WAVE;
+      btn.title = '正在播放';
+    } else if (st === 'queued') {
+      btn.classList.remove('rp-wave');
+      btn.classList.add('rp-added');
+      btn.innerHTML = ICON_PLUS;
+      btn.title = '已在队列';
+    } else {
+      btn.classList.remove('rp-wave', 'rp-added');
+      btn.innerHTML = ICON_PLUS;
+      btn.title = '加入队列';
+    }
+  }
+
+  syncRowStates(): void {
+    this.listEl.querySelectorAll<HTMLElement>('.rp-item').forEach((row) => {
+      const id = row.dataset.videoId;
+      const it = this.searchRendered.find((x) => x.videoId === id);
+      if (it) this.updateRowStateEl(row, it);
+    });
+  }
+
+  private updateMoreBar(): void {
+    const old = this.listEl.querySelector('.rp-morebar');
+    if (old) old.remove();
+    if (!this.artistMode && this.hasMore) {
+      const bar = document.createElement('div');
+      bar.className = 'rp-morebar';
+      bar.textContent = this.busyMore ? '加载更多中…' : '↓ 下滑加载更多';
+      this.listEl.appendChild(bar);
+    }
+  }
+
+  private async doSearch(): Promise<void> {
+    const q = this.qEl.value.trim();
+    if (!q) return;
+    this.hideSuggest();
+    const directId = q.match(/(?:v=|youtu\.be\/|shorts\/)([\w-]{11})/) || q.match(/^([\w-]{11})$/);
+    if (directId) {
+      this.qEl.value = '';
+      this.qClearBtn.classList.remove('rp-show');
+      this.handlers.onDirectPlayId(directId[1]);
+      return;
+    }
+
+    const hist = [q, ...this.handlers.getHistory().filter((x) => x !== q)].slice(0, 10);
+    this.handlers.onSaveHistory(hist);
+
+    this.artistMode = false;
+    this.artistAuthor = '';
+    this.searchSort = 'rel';
+    this.searchOriginal = [];
+    this.searchRendered = [];
+    this.hasMore = false;
+    this.renderSortBar();
+    this.renderSkeleton();
+    this.goBtn.disabled = true;
+
+    try {
+      const res = await this.handlers.onSearchSubmit(q);
+      this.searchOriginal = res.items.slice();
+      this.hasMore = res.hasMore;
+      if (!res.items.length) {
+        this.listEl.innerHTML = '<div class="rp-status">没有找到相关结果</div>';
+        this.handlers.onLayoutChanged();
+        return;
+      }
+      this.renderSortBar();
+      this.applySortAndRender();
+    } catch (e) {
+      this.listEl.innerHTML = `<div class="rp-status rp-err">搜索失败：${String(e)}</div>`;
+      this.handlers.onLayoutChanged();
+    } finally {
+      this.goBtn.disabled = false;
+    }
+  }
+
+  private async loadMore(): Promise<void> {
+    this.busyMore = true;
+    this.updateMoreBar();
+    try {
+      const res = await this.handlers.onSearchMore();
+      this.hasMore = res.hasMore;
+      if (res.items.length) {
+        this.searchOriginal.push(...res.items);
+        if (this.searchSort === 'rel') {
+          this.searchRendered.push(...res.items);
+          const old = this.listEl.querySelector('.rp-morebar');
+          if (old) old.remove();
+          this.appendRows(res.items, false);
+        } else {
+          this.applySortAndRender();
+        }
+        this.renderSortBar();
+      }
+    } catch {
+      // ignore
+    } finally {
+      this.busyMore = false;
+      this.updateMoreBar();
+      this.handlers.onLayoutChanged();
+    }
+  }
+
+  showArtistResults(author: string, loader: () => Promise<Track[]>): void {
+    this.settingsEl.classList.remove('rp-show');
+    this.gearBtn.classList.remove('rp-active');
+    this.qEl.value = author;
+    this.qClearBtn.classList.add('rp-show');
+    this.artistMode = true;
+    this.artistAuthor = author;
+    this.searchOriginal = [];
+    this.searchRendered = [];
+    this.hasMore = false;
+    this.renderSortBar();
+    this.renderSkeleton();
+
+    loader()
+      .then((items) => {
+        if (!items.length) {
+          this.listEl.innerHTML = '<div class="rp-status">未找到该作者的其他视频</div>';
+          this.handlers.onLayoutChanged();
+          return;
+        }
+        this.searchOriginal = items.slice();
+        this.renderSortBar();
+        this.applySortAndRender();
+      })
+      .catch((e) => {
+        this.artistMode = false;
+        this.listEl.innerHTML = `<div class="rp-status rp-err">获取作者作品失败：${String(e)}</div>`;
+        this.handlers.onLayoutChanged();
+      });
+  }
+
+  private renderHistory(): void {
+    const hist = this.handlers.getHistory();
+    this.listEl.textContent = '';
+    if (!hist.length) {
+      this.listEl.innerHTML = '<div class="rp-status">输入关键词搜索，或粘贴 YouTube 链接</div>';
+      return;
+    }
+
+    const hh = document.createElement('div');
+    hh.className = 'rp-hhrow';
+    const label = document.createElement('span');
+    label.style.flex = '1';
+    label.textContent = '搜索历史';
+    const clearBtn = document.createElement('button');
+    clearBtn.className = 'rp-itembtn';
+    clearBtn.innerHTML = ICON_TRASH;
+    clearBtn.title = '清空搜索历史';
+    clearBtn.addEventListener('click', () => {
+      if (!window.confirm('确定清空全部搜索历史吗？')) return;
+      this.handlers.onSaveHistory([]);
+      this.renderHistory();
+      this.handlers.onLayoutChanged();
+    });
+    hh.appendChild(label);
+    hh.appendChild(clearBtn);
+    this.listEl.appendChild(hh);
+
+    const wrap = document.createElement('div');
+    wrap.className = 'rp-histwrap';
+    hist.forEach((q) => {
+      const chip = document.createElement('span');
+      chip.className = 'rp-histchip';
+      chip.title = q;
+      const tx = document.createElement('span');
+      tx.className = 'rp-chiptext';
+      tx.textContent = q;
+      const x = document.createElement('span');
+      x.className = 'rp-chipx';
+      x.innerHTML = ICON_X;
+      x.title = '删除';
+      x.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.handlers.onSaveHistory(this.handlers.getHistory().filter((v) => v !== q));
+        this.renderHistory();
+        this.handlers.onLayoutChanged();
+      });
+      chip.appendChild(tx);
+      chip.appendChild(x);
+      chip.addEventListener('click', () => {
+        this.qEl.value = q;
+        this.qClearBtn.classList.add('rp-show');
+        void this.doSearch();
+      });
+      wrap.appendChild(chip);
+    });
+    this.listEl.appendChild(wrap);
+  }
+}

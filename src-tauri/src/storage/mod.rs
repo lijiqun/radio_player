@@ -1,0 +1,157 @@
+use crate::models::{AppSettings, LastSession, PersistedState, Track};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+pub fn state_file_path(app_data_dir: &Path) -> PathBuf {
+    app_data_dir.join("state.json")
+}
+
+pub fn load_state_from_path(path: &Path) -> PersistedState {
+    match fs::read_to_string(path) {
+        Ok(text) => serde_json::from_str::<PersistedState>(&text).unwrap_or_default(),
+        Err(_) => PersistedState::default(),
+    }
+}
+
+pub fn save_state_atomic(path: &Path, state: &PersistedState) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("创建数据目录失败: {}", e))?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    let json = serde_json::to_string_pretty(state).map_err(|e| format!("序列化状态失败: {}", e))?;
+    fs::write(&tmp, json).map_err(|e| format!("写入临时文件失败: {}", e))?;
+    if path.exists() {
+        // Windows 覆盖 rename 前先移除或使用 rename 替换
+        let _ = fs::remove_file(path);
+    }
+    fs::rename(&tmp, path).map_err(|e| format!("保存状态文件失败: {}", e))?;
+    Ok(())
+}
+
+/// 按显式 video_id 保存播放进度，彻底防止换曲瞬间串键
+pub fn set_progress(state: &mut PersistedState, video_id: &str, seconds: u64) {
+    let id = video_id.trim();
+    if id.is_empty() {
+        return;
+    }
+    if seconds == 0 {
+        state.progress_map.remove(id);
+    } else {
+        state.progress_map.insert(id.to_string(), seconds);
+    }
+}
+
+pub fn clear_progress(state: &mut PersistedState, video_id: &str) {
+    state.progress_map.remove(video_id.trim());
+}
+
+pub fn clear_all_progress(state: &mut PersistedState) -> usize {
+    let count = state.progress_map.len();
+    state.progress_map.clear();
+    count
+}
+
+pub fn set_queue(state: &mut PersistedState, queue: Vec<Track>, q_index: i32) {
+    state.queue = queue.into_iter().filter(|t| !t.video_id.is_empty()).collect();
+    if state.queue.is_empty() {
+        state.q_index = -1;
+    } else if q_index >= state.queue.len() as i32 {
+        state.q_index = 0;
+    } else {
+        state.q_index = q_index;
+    }
+}
+
+pub fn set_favorites(state: &mut PersistedState, favorites: Vec<Track>) {
+    state.favorites = favorites
+        .into_iter()
+        .filter(|t| !t.video_id.is_empty())
+        .collect();
+}
+
+pub fn set_search_history(state: &mut PersistedState, history: Vec<String>) {
+    state.search_history = history
+        .into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .take(10)
+        .collect();
+}
+
+pub fn set_settings(state: &mut PersistedState, settings: AppSettings) {
+    state.settings = settings;
+}
+
+pub fn set_last_session(state: &mut PersistedState, item: Option<Track>, ts: u64) {
+    state.last_session = item.map(|i| LastSession { item: i, ts });
+}
+
+pub fn apply_duration_to_lists(state: &mut PersistedState, video_id: &str, duration: &str) -> bool {
+    let mut dirty = false;
+    for t in &mut state.queue {
+        if t.video_id == video_id && t.duration != duration {
+            t.duration = duration.to_string();
+            dirty = true;
+        }
+    }
+    for t in &mut state.favorites {
+        if t.video_id == video_id && t.duration != duration {
+            t.duration = duration.to_string();
+            dirty = true;
+        }
+    }
+    if let Some(ref mut ls) = state.last_session {
+        if ls.item.video_id == video_id && ls.item.duration != duration {
+            ls.item.duration = duration.to_string();
+            dirty = true;
+        }
+    }
+    dirty
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn progress_saved_by_explicit_video_id_no_cross_contamination() {
+        let mut st = PersistedState::default();
+        set_progress(&mut st, "oldVideo123", 125);
+        set_progress(&mut st, "newVideo456", 0);
+        assert_eq!(st.progress_map.get("oldVideo123").copied(), Some(125));
+        assert_eq!(st.progress_map.get("newVideo456"), None);
+        clear_progress(&mut st, "oldVideo123");
+        assert!(st.progress_map.is_empty());
+    }
+
+    #[test]
+    fn atomic_save_and_reload_roundtrip() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("radio_player_test_{}.json", nonce));
+        let mut st = PersistedState::default();
+        st.settings.theme = "vinyl-hi-fi".to_string();
+        st.queue.push(Track {
+            video_id: "dQw4w9WgXcQ".to_string(),
+            title: "Test Track".to_string(),
+            channel: "Artist".to_string(),
+            duration: "3:33".to_string(),
+            vc: 1000,
+            pub_text: "1年前".to_string(),
+        });
+        st.q_index = 0;
+        set_progress(&mut st, "dQw4w9WgXcQ", 42);
+
+        save_state_atomic(&path, &st).unwrap();
+        let loaded = load_state_from_path(&path);
+        let _ = fs::remove_file(&path);
+
+        assert_eq!(loaded.settings.theme, "vinyl-hi-fi");
+        assert_eq!(loaded.queue.len(), 1);
+        assert_eq!(loaded.q_index, 0);
+        assert_eq!(loaded.progress_map.get("dQw4w9WgXcQ").copied(), Some(42));
+    }
+}

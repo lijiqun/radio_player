@@ -1,0 +1,449 @@
+import './styles/themes.css';
+import './styles/panel.css';
+import { listen, emit } from '@tauri-apps/api/event';
+import { PlayerDock } from './components/dock';
+import { FavoritesPanel } from './components/favorites-panel';
+import { QueuePanel } from './components/queue-panel';
+import { SearchPanel } from './components/search-panel';
+import { SkinPanel } from './components/skin-panel';
+import { showToast } from './components/toast';
+import { ipc } from './services/ipc';
+import type {
+  ArtistSort,
+  PersistedState,
+  PlaybackSnapshot,
+  PlayMode,
+  ToastPayload,
+  Track,
+  YtdlpStatus,
+} from './types/models';
+
+type ActivePopup = 'none' | 'search' | 'favorites' | 'queue' | 'skin';
+
+let state: PersistedState;
+let effectiveProxy: string | null = null;
+let snapshot: PlaybackSnapshot = {
+  item: null,
+  status: 'idle',
+  currentTime: 0,
+  duration: 0,
+  volume: 100,
+  muted: false,
+  engine: 'stream',
+  chapters: [],
+};
+let activePopup: ActivePopup = 'none';
+let backfillRunning = false;
+
+let dock: PlayerDock;
+let searchPanel: SearchPanel;
+let queuePanel: QueuePanel;
+let favPanel: FavoritesPanel;
+let skinPanel: SkinPanel;
+let popupSlot: HTMLElement;
+
+function applyTheme(id: string): void {
+  document.documentElement.dataset.ytjTheme = id || 'dark';
+}
+
+function getRowState(videoId: string): '' | 'playing' | 'queued' {
+  if (snapshot.item && snapshot.item.videoId === videoId) return 'playing';
+  if (state.queue.some((x) => x.videoId === videoId)) return 'queued';
+  return '';
+}
+
+function isFav(videoId?: string): boolean {
+  return !!videoId && state.favorites.some((x) => x.videoId === videoId);
+}
+
+function syncListsToPet(): void {
+  void emit('lists:sync-from-panel', {
+    queue: state.queue,
+    qIndex: state.qIndex,
+    favorites: state.favorites,
+  });
+}
+
+function refreshAllViews(): void {
+  dock.render(snapshot);
+  dock.syncFavState(isFav(snapshot.item?.videoId));
+  dock.syncThemeTitle(state.settings.theme);
+  queuePanel.render(state.queue, state.qIndex, state.favorites, state.settings.playMode);
+  favPanel.render(state.favorites);
+  searchPanel.syncRowStates();
+}
+
+let resizeTimer: number | null = null;
+function scheduleResize(): void {
+  if (resizeTimer !== null) window.clearTimeout(resizeTimer);
+  resizeTimer = window.setTimeout(() => {
+    const app = document.getElementById('panel-app');
+    if (!app) return;
+    const h = Math.ceil(app.getBoundingClientRect().height);
+    if (h > 0) void ipc.resizeAndAnchorPanel(h);
+  }, 24);
+}
+
+function setPopup(next: ActivePopup): void {
+  if (activePopup === 'skin' && next !== 'skin') {
+    skinPanel.clearPreview();
+  }
+  activePopup = next;
+  popupSlot.textContent = '';
+
+  if (next === 'search') {
+    popupSlot.appendChild(searchPanel.el);
+  } else if (next === 'favorites') {
+    favPanel.render(state.favorites);
+    popupSlot.appendChild(favPanel.el);
+    void backfillDurations();
+  } else if (next === 'queue') {
+    queuePanel.render(state.queue, state.qIndex, state.favorites, state.settings.playMode);
+    popupSlot.appendChild(queuePanel.el);
+    void backfillDurations();
+  } else if (next === 'skin') {
+    skinPanel.setCurrentTheme(state.settings.theme);
+    popupSlot.appendChild(skinPanel.el);
+  }
+
+  dock.syncActivePopup(next);
+  scheduleResize();
+}
+
+function togglePopup(target: Exclude<ActivePopup, 'none'>): void {
+  if (activePopup === target) {
+    setPopup('none');
+  } else {
+    setPopup(target);
+    if (target === 'search') searchPanel.openForSearch();
+  }
+}
+
+function playAndPromote(item: Track): void {
+  if (!item?.videoId) return;
+  const exist = state.queue.findIndex((x) => x.videoId === item.videoId);
+  if (exist >= 0) state.queue.splice(exist, 1);
+  state.queue.unshift({ ...item });
+  state.qIndex = 0;
+  void ipc.saveQueue(state.queue, state.qIndex);
+  syncListsToPet();
+  void emit('player:play-track', { item });
+  refreshAllViews();
+}
+
+function addToQueue(item: Track): void {
+  if (!snapshot.item) {
+    playAndPromote(item);
+    return;
+  }
+  if (state.queue.some((x) => x.videoId === item.videoId)) {
+    showToast(`已在队列中：${item.title.slice(0, 18)}`, 'info');
+    return;
+  }
+  state.queue.push({ ...item });
+  void ipc.saveQueue(state.queue, state.qIndex);
+  syncListsToPet();
+  refreshAllViews();
+  showToast(`已加入队列：${item.title.slice(0, 20)}`, 'success');
+}
+
+function toggleFavoriteItem(item: Track): void {
+  const idx = state.favorites.findIndex((x) => x.videoId === item.videoId);
+  if (idx >= 0) {
+    state.favorites.splice(idx, 1);
+    showToast('已取消收藏', 'info');
+  } else {
+    state.favorites.unshift({ ...item });
+    showToast('已收藏', 'success');
+  }
+  void ipc.saveFavorites(state.favorites);
+  syncListsToPet();
+  refreshAllViews();
+}
+
+async function backfillDurations(): Promise<void> {
+  if (backfillRunning) return;
+  const missing = new Set<string>();
+  state.queue.forEach((t) => {
+    if (!t.duration) missing.add(t.videoId);
+  });
+  state.favorites.forEach((t) => {
+    if (!t.duration) missing.add(t.videoId);
+  });
+  if (!missing.size) return;
+
+  backfillRunning = true;
+  try {
+    const filled = await ipc.batchFillDurations([...missing]);
+    const keys = Object.keys(filled);
+    if (!keys.length) return;
+    keys.forEach((id) => {
+      const dur = filled[id];
+      state.queue.forEach((t) => {
+        if (t.videoId === id) t.duration = dur;
+      });
+      state.favorites.forEach((t) => {
+        if (t.videoId === id) t.duration = dur;
+      });
+    });
+    syncListsToPet();
+    refreshAllViews();
+    showToast(`已补全 ${keys.length} 条曲目时长`, 'info');
+  } catch {
+    // 静默
+  } finally {
+    backfillRunning = false;
+  }
+}
+
+function bindLocalShortcuts(): void {
+  // 纠偏 M-1：Space / ← / → / Ctrl+→ 仅作为主面板聚焦且非输入框时的窗口内局部快捷键
+  window.addEventListener('keydown', (e) => {
+    const el = document.activeElement as HTMLElement | null;
+    const isInput =
+      el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
+
+    if (e.key === 'Escape' && !isInput) {
+      if (activePopup !== 'none') setPopup('none');
+      else void ipc.hidePanel();
+      return;
+    }
+    if (isInput) return;
+
+    if (e.code === 'Space') {
+      e.preventDefault();
+      void emit('player:media-command', 'toggle');
+    } else if (e.ctrlKey && e.code === 'ArrowRight') {
+      e.preventDefault();
+      void emit('player:media-command', 'next');
+    } else if (e.code === 'ArrowRight') {
+      e.preventDefault();
+      void emit('player:seek-by', { delta: 5 });
+    } else if (e.code === 'ArrowLeft') {
+      e.preventDefault();
+      void emit('player:seek-by', { delta: -5 });
+    }
+  });
+}
+
+async function bootstrap(): Promise<void> {
+  const payload = await ipc.getBootstrapState();
+  state = payload.state;
+  effectiveProxy = payload.effectiveProxy;
+  snapshot = await ipc.getPlaybackSnapshot();
+  applyTheme(state.settings.theme);
+
+  const root = document.getElementById('panel-app')!;
+  popupSlot = document.createElement('div');
+  popupSlot.className = 'rp-popup-slot';
+
+  dock = new PlayerDock({
+    onToggleSearch: () => togglePopup('search'),
+    onToggleFavorites: () => togglePopup('favorites'),
+    onToggleQueue: () => togglePopup('queue'),
+    onToggleSkin: () => togglePopup('skin'),
+    onMinimize: () => {
+      skinPanel.clearPreview();
+      void ipc.hidePanel();
+    },
+    onClose: () => {
+      void emit('player:media-command', 'close');
+      setPopup('none');
+      void ipc.hidePanel();
+    },
+    onShowArtist: (item) => {
+      setPopup('search');
+      searchPanel.showArtistResults(item.channel, () =>
+        ipc.getAuthorVideos(item.videoId, item.channel, state.settings.artistSort === 'hot')
+      );
+    },
+    onToggleFavCurrent: () => {
+      if (!snapshot.item) {
+        showToast('当前没有播放中的曲目', 'info');
+        return;
+      }
+      toggleFavoriteItem(snapshot.item);
+    },
+    onLayoutChanged: scheduleResize,
+  });
+
+  searchPanel = new SearchPanel({
+    onClose: () => setPopup('none'),
+    onPlayTrack: (it) => playAndPromote(it),
+    onAddToQueue: (it) => addToQueue(it),
+    onDirectPlayId: (vid) => {
+      playAndPromote({ videoId: vid, title: `视频 ${vid}`, channel: '', duration: '', vc: 0 });
+      showToast(`直接播放 ${vid}`, 'info');
+    },
+    onSearchSubmit: (q) => ipc.searchVideos(q),
+    onSearchMore: () => ipc.searchMore(),
+    onSuggest: (q) => ipc.searchSuggest(q),
+    getRowState,
+    getHistory: () => state.searchHistory,
+    onSaveHistory: (hist) => {
+      state.searchHistory = hist;
+      void ipc.saveSearchHistory(hist);
+    },
+    getArtistSort: () => state.settings.artistSort,
+    onChangeArtistSort: (sort: ArtistSort) => {
+      state.settings.artistSort = sort;
+      void ipc.saveSettings(state.settings);
+    },
+    getSettingsState: () => ({
+      engineMode: state.settings.engineMode,
+      proxyMode: state.settings.proxyMode,
+      customProxy: state.settings.customProxy,
+      apiKey: state.settings.apiKey,
+      effectiveProxy,
+    }),
+    onSaveSettingsPartial: (partial) => {
+      Object.assign(state.settings, partial);
+      void ipc.saveSettings(state.settings);
+    },
+    onCheckYtdlp: () => ipc.checkYtdlpStatus(),
+    onUpdateYtdlp: () => ipc.updateYtdlp(),
+    onTestProxy: (pm, cp) => ipc.testProxy(pm, cp),
+    onExportBackup: async () => {
+      const json = await ipc.exportBackup();
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `radio_player_backup_${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('已导出本地备份文件', 'success');
+    },
+    onImportBackup: async (json) => {
+      try {
+        state = await ipc.importBackup(json);
+        applyTheme(state.settings.theme);
+        syncListsToPet();
+        refreshAllViews();
+        showToast('备份导入成功', 'success');
+      } catch (e) {
+        showToast(`导入失败：${String(e)}`, 'error');
+      }
+    },
+    onClearProgress: async () => {
+      if (!window.confirm('清空所有曲目的断点续播进度吗？')) return;
+      const n = await ipc.clearAllProgress();
+      state.progressMap = {};
+      showToast(`已清空 ${n} 条播放进度`, 'success');
+    },
+    onLayoutChanged: scheduleResize,
+  });
+
+  queuePanel = new QueuePanel({
+    onClose: () => setPopup('none'),
+    onPlayIndex: (idx) => {
+      const item = state.queue[idx];
+      if (!item) return;
+      state.qIndex = idx;
+      void ipc.saveQueue(state.queue, state.qIndex);
+      syncListsToPet();
+      void emit('player:play-track', { item });
+      refreshAllViews();
+    },
+    onRemoveIndex: (idx) => {
+      state.queue.splice(idx, 1);
+      if (state.qIndex >= state.queue.length) state.qIndex = state.queue.length - 1;
+      void ipc.saveQueue(state.queue, state.qIndex);
+      syncListsToPet();
+      refreshAllViews();
+    },
+    onToggleFav: (item) => toggleFavoriteItem(item),
+    onClearAll: () => {
+      if (!state.queue.length) return;
+      if (!window.confirm(`确定清空播放队列（共 ${state.queue.length} 首）吗？`)) return;
+      state.queue = [];
+      state.qIndex = -1;
+      void ipc.saveQueue(state.queue, state.qIndex);
+      syncListsToPet();
+      refreshAllViews();
+    },
+    onCycleMode: () => {
+      const order: PlayMode[] = ['seq', 'all', 'one'];
+      const next = order[(order.indexOf(state.settings.playMode) + 1) % order.length];
+      state.settings.playMode = next;
+      void ipc.saveSettings(state.settings);
+      void emit('settings:playmode-changed', next);
+      const labels: Record<PlayMode, string> = { seq: '顺序播放', all: '列表循环', one: '单曲循环' };
+      refreshAllViews();
+      showToast(`播放模式：${labels[next]}`, 'info');
+    },
+  });
+
+  favPanel = new FavoritesPanel({
+    onClose: () => setPopup('none'),
+    onPlay: (item) => playAndPromote(item),
+    onRemove: (item) => toggleFavoriteItem(item),
+    getRowState,
+  });
+
+  skinPanel = new SkinPanel({
+    onClose: () => setPopup('none'),
+    onSelectTheme: (themeId) => {
+      state.settings.theme = themeId;
+      applyTheme(themeId);
+      dock.syncThemeTitle(themeId);
+      void ipc.saveSettings(state.settings);
+    },
+  });
+
+  root.appendChild(popupSlot);
+  root.appendChild(dock.el);
+
+  refreshAllViews();
+  bindLocalShortcuts();
+  scheduleResize();
+
+  // 全局事件监听
+  await listen<PlaybackSnapshot>('player:snapshot', (ev) => {
+    snapshot = ev.payload;
+    refreshAllViews();
+  });
+  await listen<{ queue: Track[]; qIndex: number; favorites: Track[] }>('lists:updated', (ev) => {
+    state.queue = ev.payload.queue;
+    state.qIndex = ev.payload.qIndex;
+    state.favorites = ev.payload.favorites;
+    refreshAllViews();
+  });
+  await listen<string>('theme:changed', (ev) => {
+    state.settings.theme = ev.payload;
+    applyTheme(ev.payload);
+    skinPanel.setCurrentTheme(ev.payload);
+    dock.syncThemeTitle(ev.payload);
+  });
+  await listen('theme:restore-preview', () => {
+    skinPanel.clearPreview();
+    applyTheme(state.settings.theme);
+  });
+  await listen<string>('settings:engine-changed', (ev) => {
+    state.settings.engineMode = ev.payload as PersistedState['settings']['engineMode'];
+    searchPanel.syncSettingsUI();
+  });
+  await listen<YtdlpStatus>('ytdlp:status-changed', (ev) => {
+    searchPanel.showYtdlpStatus(ev.payload.installed, ev.payload.version);
+  });
+  await listen<ToastPayload>('toast:notify', (ev) => {
+    if (ev.payload?.msg) showToast(ev.payload.msg, ev.payload.level || 'info');
+  });
+  await listen('shortcut:open-search', () => {
+    setPopup('search');
+    searchPanel.openForSearch();
+  });
+  await listen('shortcut:open-settings', () => {
+    setPopup('search');
+    searchPanel.openForSettings();
+  });
+  await listen<boolean>('panel:visibility-changed', (ev) => {
+    if (!ev.payload) {
+      skinPanel.clearPreview();
+    } else {
+      scheduleResize();
+    }
+  });
+}
+
+void bootstrap();

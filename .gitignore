@@ -9,6 +9,7 @@ src-tauri/gen/
 
 # 外部大体积二进制（如 yt-dlp.exe，避免误入仓）
 binaries/
+dist-windows/
 
 # 前端依赖与构建产物
 node_modules/
