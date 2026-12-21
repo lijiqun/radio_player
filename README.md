@@ -11,7 +11,7 @@
 
 ## 快速使用（Windows 10/11）
 
-直接双击运行 **`dist-windows/radio_player.exe`**（已加入 `.gitignore`，不入 Git）：
+直接双击运行 **`dist-windows/radio_player-v0.1.0-win-x64.exe`**（便携单文件，约 5.7 MB），或运行 **`dist-windows/radio_player-v0.1.0-win-x64-setup.exe`** 安装（NSIS，约 1.8 MB；`dist-windows/` 已加入 `.gitignore`，不入 Git）：
 - 自动读取 Windows 系统代理，也可在搜索面板设置抽屉切换自定义代理 / 直连并测速；
 - 默认开箱即用（自动降级 IFrame），点击设置抽屉「下载/更新」或托盘菜单「更新音频引擎」即可一键获取 `yt-dlp.exe` 启用纯音频流模式。
 
@@ -39,7 +39,7 @@ npm run typecheck && npm run build
 
 ## 当前状态与文档
 
-- **当前版本**：`v0.1.0` — 已完成 M0~M5 全部核心功能开发、测试与 Windows 64 位 Release 编译。
+- **仓库与云端构建**：[lijiqun/radio_player](https://github.com/lijiqun/radio_player)（Actions 自动产出 `radio-player-windows`）
 - 本地文档位于 `docs/`（已忽略不入库）：
   - `docs/方案与说明/01-桌面版架构与使用说明.md`
   - `docs/计划与复盘/设计稿评审与详细开发计划.md`
