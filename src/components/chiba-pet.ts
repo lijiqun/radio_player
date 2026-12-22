@@ -39,14 +39,19 @@ function resolveSkinPetImg(themeId: string): string {
 }
 
 /**
- * 1:1 官方切图版「柴音音」桌宠组件
- * - 4 态基础高清透明 WebP（idle / paused / loading / edge-peek）
- * - 10 套材质皮肤联动换色小柴犬高清透明 WebP（playing 态及外观悬停预览态实时切换）
- * - 叠加动态发光外圈进度弧+端点圆珠、贴边右缘竖向进度条与节拍律动
+ * 1:1 官方切图版「柴音音」灵动桌宠组件
+ * - 4 态基础高清透明 WebP + 10 套材质皮肤联动换色小柴犬 WebP
+ * - 叠加动态发光外圈进度弧+端点圆珠、贴边右缘竖向进度条、呼吸光晕、声波涟漪、浮升 Zzz/音符粒子
+ * - 支持点击/开播/换肤 Q 弹回弹粒子反馈（triggerBounce）及拖拽横向惯性倾斜（setDragging）
  */
 export function buildChibaPetMarkup(): string {
   return `
-    <div class="chiba-stage" data-state="idle">
+    <div class="chiba-stage" data-state="idle" data-dragging="0">
+      <div class="chiba-aura" aria-hidden="true"></div>
+      <div class="chiba-ripples" aria-hidden="true">
+        <span class="chiba-ripple r1"></span>
+        <span class="chiba-ripple r2"></span>
+      </div>
       <svg class="chiba-ring-svg" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
         <circle class="pet-ring-bg" cx="${RING_CX}" cy="${RING_CY}" r="${RING_RADIUS}" fill="none" stroke-width="2.6" />
         <circle
@@ -61,6 +66,17 @@ export function buildChibaPetMarkup(): string {
         <circle id="pet-ring-dot" class="pet-ring-dot" cx="${RING_CX}" cy="${RING_CY - RING_RADIUS}" r="3.8" fill="var(--pet-accent)" stroke="#FFFFFF" stroke-width="1.6" />
       </svg>
       <img class="chiba-img" src="${stateIdleImg}" alt="柴音音" draggable="false" />
+      <div class="chiba-fx-idle" aria-hidden="true">
+        <span class="chiba-z z1">Z</span>
+        <span class="chiba-z z2">z</span>
+        <span class="chiba-z z3">z</span>
+      </div>
+      <div class="chiba-fx-notes" aria-hidden="true">
+        <span class="chiba-note n1">♪</span>
+        <span class="chiba-note n2">♫</span>
+        <span class="chiba-note n3">♩</span>
+      </div>
+      <div class="chiba-fx-burst" aria-hidden="true"></div>
       <div class="edge-prog-track" aria-hidden="true">
         <div id="edge-prog-bar" class="edge-prog-bar"></div>
       </div>
@@ -75,8 +91,10 @@ export class ChibaPet {
   private ringFg: SVGCircleElement | null;
   private ringDot: SVGCircleElement | null;
   private edgeBar: HTMLElement | null;
+  private burstEl: HTMLElement | null;
   private toastEl: HTMLElement | null;
   private toastTimer: number | null = null;
+  private bounceTimer: number | null = null;
   private state: PetVisualState = 'idle';
   private themeId = 'dark';
   private previewThemeId: string | null = null;
@@ -88,7 +106,9 @@ export class ChibaPet {
     this.ringFg = container.querySelector('#pet-ring-fg');
     this.ringDot = container.querySelector('#pet-ring-dot');
     this.edgeBar = container.querySelector('#edge-prog-bar');
+    this.burstEl = container.querySelector('.chiba-fx-burst');
     this.toastEl = container.querySelector('#pet-toast');
+    this.stage.style.setProperty('--drag-tilt', '0deg');
     this.syncImage();
   }
 
@@ -145,6 +165,37 @@ export class ChibaPet {
   setPreviewTheme(themeId: string | null): void {
     this.previewThemeId = themeId;
     this.syncImage();
+  }
+
+  setDragging(active: boolean, tiltDeg = 0): void {
+    this.stage.dataset.dragging = active ? '1' : '0';
+    this.stage.style.setProperty('--drag-tilt', `${tiltDeg.toFixed(1)}deg`);
+  }
+
+  /** 触发果冻 Q 弹回弹，并可选喷出 1~2 颗轻盈上浮微粒子 */
+  triggerBounce(symbol?: string): void {
+    this.stage.classList.remove('rp-boing');
+    // 强制重排使连续点击也能立刻重播动画
+    void this.stage.offsetWidth;
+    this.stage.classList.add('rp-boing');
+    if (this.bounceTimer !== null) window.clearTimeout(this.bounceTimer);
+    this.bounceTimer = window.setTimeout(() => {
+      this.stage.classList.remove('rp-boing');
+      this.bounceTimer = null;
+    }, 440);
+
+    if (symbol && this.burstEl) {
+      const count = symbol === '✦' ? 2 : 1;
+      for (let i = 0; i < count; i++) {
+        const p = document.createElement('span');
+        p.className = 'chiba-burst-p';
+        p.textContent = symbol;
+        const offsetX = count === 2 ? (i === 0 ? -18 : 16) : (Math.random() > 0.5 ? 12 : -12);
+        p.style.setProperty('--bx', `${offsetX}px`);
+        this.burstEl.appendChild(p);
+        window.setTimeout(() => p.remove(), 780);
+      }
+    }
   }
 
   setProgress(ratio: number): void {

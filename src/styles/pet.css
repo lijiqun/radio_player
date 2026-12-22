@@ -37,12 +37,79 @@ body {
   align-items: center;
   justify-content: center;
   position: relative;
+  --drag-tilt: 0deg;
 }
 
 .chiba-stage[data-state='edge-peek'] {
   width: 64px;
   height: 104px;
   justify-content: flex-end;
+}
+
+/* 柔和主题色呼吸底晕（悬停/听歌/加载时浮现） */
+.chiba-aura {
+  position: absolute;
+  width: 78px;
+  height: 78px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--pet-glow) 0%, transparent 70%);
+  opacity: 0;
+  transform: scale(0.88);
+  transition: opacity 0.28s ease, transform 0.28s ease;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.chiba-stage:hover .chiba-aura {
+  opacity: 0.55;
+  transform: scale(1.06);
+}
+
+.chiba-stage[data-state='playing'] .chiba-aura {
+  opacity: calc(0.45 + var(--beat, 0) * 0.45);
+  transform: scale(calc(0.96 + var(--beat, 0) * 0.24));
+  animation: chibaAuraPulse 2.4s ease-in-out infinite;
+}
+
+.chiba-stage[data-state='loading'] .chiba-aura {
+  opacity: 0.48;
+  animation: chibaAuraPulse 1.3s ease-in-out infinite;
+}
+
+.chiba-stage[data-state='edge-peek'] .chiba-aura {
+  display: none;
+}
+
+/* 听歌态声波涟漪环 */
+.chiba-ripples {
+  position: absolute;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.chiba-stage[data-state='playing']:not([data-preview='1']) .chiba-ripples {
+  display: flex;
+}
+
+.chiba-ripple {
+  position: absolute;
+  width: 82px;
+  height: 82px;
+  border-radius: 50%;
+  border: 1.5px solid var(--pet-accent);
+  opacity: 0;
+}
+
+.chiba-ripple.r1 {
+  animation: chibaRipple 2.4s ease-out infinite;
+}
+
+.chiba-ripple.r2 {
+  animation: chibaRipple 2.4s ease-out infinite 1.2s;
 }
 
 /* 官方高清透明切图主体 */
@@ -56,12 +123,13 @@ body {
   -webkit-user-drag: none;
   user-select: none;
   filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.28));
-  transition: transform 0.16s ease;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), filter 0.18s ease;
   transform-origin: center bottom;
 }
 
 .chiba-stage:hover .chiba-img {
-  filter: drop-shadow(0 5px 12px rgba(0, 0, 0, 0.34));
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.34));
+  transform: translateY(-2px) scale(1.045);
 }
 
 .chiba-stage[data-state='edge-peek'] .chiba-img {
@@ -70,6 +138,24 @@ body {
   object-fit: contain;
   object-position: right center;
   transform-origin: right center;
+  animation: chibaEdgePeek 4.6s ease-in-out infinite;
+}
+
+.chiba-stage[data-state='edge-peek']:hover .chiba-img {
+  animation: none;
+  transform: translateX(-5px) scale(1.04);
+}
+
+/* 拖拽中：拎起放大 + 随横向速度平滑倾角 */
+.chiba-stage[data-dragging='1'] .chiba-img {
+  animation: none !important;
+  transform: translateY(-3px) scale(1.07) rotate(var(--drag-tilt, 0deg)) !important;
+  filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.38)) !important;
+}
+
+/* 果冻 Q 弹回弹（点击/开播/换肤触发） */
+.chiba-stage.rp-boing .chiba-img {
+  animation: chibaBoing 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) !important;
 }
 
 /* 外圈动态播放进度环（仅听歌态展示，预览换肤时隐藏保持干净） */
@@ -102,6 +188,92 @@ body {
   transition: cx 0.35s linear, cy 0.35s linear;
 }
 
+/* 分状态浮升粒子（idle Zzz / playing 音符 / 交互爆发粒子） */
+.chiba-fx-idle,
+.chiba-fx-notes,
+.chiba-fx-burst {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.chiba-fx-idle,
+.chiba-fx-notes {
+  display: none;
+}
+
+.chiba-stage[data-state='idle']:not([data-preview='1']) .chiba-fx-idle {
+  display: block;
+}
+
+.chiba-stage[data-state='playing']:not([data-preview='1']) .chiba-fx-notes {
+  display: block;
+}
+
+.chiba-z {
+  position: absolute;
+  right: 12px;
+  top: 26px;
+  font: 800 10px/1 system-ui, sans-serif;
+  color: var(--pet-accent);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+}
+
+.chiba-z.z1 {
+  font-size: 11px;
+  animation: chibaZzzFloat 2.8s ease-out infinite;
+}
+.chiba-z.z2 {
+  right: 8px;
+  font-size: 9px;
+  animation: chibaZzzFloat 2.8s ease-out infinite 0.9s;
+}
+.chiba-z.z3 {
+  right: 16px;
+  font-size: 8px;
+  animation: chibaZzzFloat 2.8s ease-out infinite 1.8s;
+}
+
+.chiba-note {
+  position: absolute;
+  font: 700 12px/1 system-ui, sans-serif;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.38);
+  opacity: 0;
+}
+
+.chiba-note.n1 {
+  right: 10px;
+  top: 28px;
+  color: var(--pet-accent);
+  animation: chibaNoteFloatR 2.2s ease-out infinite;
+}
+.chiba-note.n2 {
+  left: 10px;
+  top: 32px;
+  font-size: 11px;
+  color: var(--pet-accent-2);
+  animation: chibaNoteFloatL 2.5s ease-out infinite 0.75s;
+}
+.chiba-note.n3 {
+  right: 18px;
+  top: 18px;
+  font-size: 10px;
+  color: var(--pet-scarf);
+  animation: chibaNoteFloatR 2.7s ease-out infinite 1.5s;
+}
+
+.chiba-burst-p {
+  position: absolute;
+  left: 50%;
+  top: 24px;
+  font: 700 13px/1 system-ui, sans-serif;
+  color: var(--pet-accent);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  animation: chibaBurst 0.76s ease-out forwards;
+}
+
 /* 贴边探头右缘磨砂槽内动态竖向进度条 */
 .edge-prog-track {
   position: absolute;
@@ -131,71 +303,188 @@ body {
   transition: height 0.35s linear;
 }
 
-/* 丝滑状态微动效 */
+/* 5 态鲜活微动效 */
 .chiba-stage[data-state='idle'] .chiba-img {
   animation: chibaBreathe 3.2s ease-in-out infinite;
 }
 
 .chiba-stage[data-state='playing'] .chiba-img {
-  width: 86px;
-  height: 86px;
-  animation: chibaGroove 1.15s ease-in-out infinite;
+  width: 84px;
+  height: 84px;
+  animation: chibaGroove 1.05s ease-in-out infinite;
 }
 
 .chiba-stage[data-state='paused'] .chiba-img {
-  animation: chibaFloat 3s ease-in-out infinite;
+  animation: chibaPeekTilt 4.8s ease-in-out infinite;
 }
 
 .chiba-stage[data-state='loading'] .chiba-img {
-  animation: chibaWaitTilt 1.6s ease-in-out infinite;
+  animation: chibaWaitBounce 1.15s ease-in-out infinite;
 }
 
 .chiba-stage[data-preview='1'] .chiba-img {
   width: 94px;
   height: 94px;
-  animation: none;
+  animation: chibaBreathe 2.6s ease-in-out infinite;
   transform: scale(1.03);
 }
 
 @keyframes chibaBreathe {
   0%,
   100% {
-    transform: scaleY(1) translateY(0);
+    transform: scale(1.045, 0.96) translateY(1px);
   }
   50% {
-    transform: scaleY(1.028) translateY(-1.5px);
+    transform: scale(0.98, 1.045) translateY(-2.5px);
   }
 }
 
 @keyframes chibaGroove {
   0%,
   100% {
-    transform: translateY(calc(var(--beat, 0) * -2px))
-      scale(calc(1 + var(--beat, 0) * 0.045)) rotate(-2.5deg);
+    transform: translateY(calc(var(--beat, 0) * -2.5px))
+      scale(calc(1 + var(--beat, 0) * 0.055)) rotate(-4deg);
   }
   50% {
-    transform: translateY(calc(-2.4px - var(--beat, 0) * 3px))
-      scale(calc(1.015 + var(--beat, 0) * 0.045)) rotate(2.5deg);
+    transform: translateY(calc(-3.5px - var(--beat, 0) * 3.5px))
+      scale(calc(1.03 + var(--beat, 0) * 0.055)) rotate(4deg);
   }
 }
 
-@keyframes chibaFloat {
+@keyframes chibaPeekTilt {
   0%,
+  62%,
   100% {
-    transform: translateY(0);
+    transform: translateY(0) rotate(0deg);
   }
-  50% {
-    transform: translateY(-2.5px);
+  30% {
+    transform: translateY(-2.5px) rotate(0deg);
+  }
+  74% {
+    transform: translateY(-1.5px) rotate(-6.5deg);
+  }
+  88% {
+    transform: translateY(-1.5px) rotate(-5.5deg);
   }
 }
 
-@keyframes chibaWaitTilt {
+@keyframes chibaWaitBounce {
   0%,
   100% {
-    transform: rotate(-3deg);
+    transform: translateY(0) rotate(-4.5deg);
   }
   50% {
-    transform: rotate(3deg);
+    transform: translateY(-4px) rotate(4.5deg);
+  }
+}
+
+@keyframes chibaEdgePeek {
+  0%,
+  55%,
+  100% {
+    transform: translateX(0);
+  }
+  72% {
+    transform: translateX(-5.5px);
+  }
+  84% {
+    transform: translateX(-3px);
+  }
+}
+
+@keyframes chibaBoing {
+  0% {
+    transform: scale(1, 1) translateY(0);
+  }
+  28% {
+    transform: scale(1.14, 0.86) translateY(3px);
+  }
+  58% {
+    transform: scale(0.93, 1.1) translateY(-5px);
+  }
+  82% {
+    transform: scale(1.04, 0.96) translateY(-1px);
+  }
+  100% {
+    transform: scale(1, 1) translateY(0);
+  }
+}
+
+@keyframes chibaAuraPulse {
+  0%,
+  100% {
+    transform: scale(0.94);
+  }
+  50% {
+    transform: scale(1.12);
+  }
+}
+
+@keyframes chibaRipple {
+  0% {
+    opacity: 0.52;
+    transform: scale(0.84);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.24);
+  }
+}
+
+@keyframes chibaZzzFloat {
+  0% {
+    opacity: 0;
+    transform: translate(0, 6px) scale(0.75) rotate(-8deg);
+  }
+  25% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(8px, -22px) scale(1.18) rotate(12deg);
+  }
+}
+
+@keyframes chibaNoteFloatR {
+  0% {
+    opacity: 0;
+    transform: translate(0, 8px) scale(0.72) rotate(-10deg);
+  }
+  22% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(11px, -24px) scale(1.14) rotate(16deg);
+  }
+}
+
+@keyframes chibaNoteFloatL {
+  0% {
+    opacity: 0;
+    transform: translate(0, 8px) scale(0.72) rotate(10deg);
+  }
+  22% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-11px, -24px) scale(1.12) rotate(-16deg);
+  }
+}
+
+@keyframes chibaBurst {
+  0% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--bx, 0px)), 4px) scale(0.6);
+  }
+  22% {
+    opacity: 1;
+    transform: translate(calc(-50% + var(--bx, 0px)), -4px) scale(1.15);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--bx, 0px) * 1.4), -28px) scale(0.95);
   }
 }
 

@@ -465,9 +465,21 @@ pub async fn test_proxy(
         let guard = state.persisted.lock().await;
         guard.settings.clone()
     };
-    temp_settings.proxy_mode = proxy_mode;
+    temp_settings.proxy_mode = proxy_mode.clone();
     temp_settings.custom_proxy = custom_proxy;
     let effective = resolve_effective_proxy(&temp_settings);
+    if proxy_mode == "custom" && effective.is_none() {
+        return Ok(ProxyTestResult {
+            ok: false,
+            latency_ms: 0,
+            effective_proxy: None,
+            message: "请填写有效的自定义代理地址（如 http://127.0.0.1:7890）".to_string(),
+        });
+    }
+    let via = effective
+        .as_deref()
+        .map(|p| format!("经由 {}", p))
+        .unwrap_or_else(|| "直连".to_string());
     let client = match build_http_client(effective.as_deref(), 10) {
         Ok(c) => c,
         Err(e) => {
@@ -475,23 +487,26 @@ pub async fn test_proxy(
                 ok: false,
                 latency_ms: 0,
                 effective_proxy: effective,
-                message: e,
+                message: format!("{}失败：{}", via, e),
             });
         }
     };
     let t0 = Instant::now();
     match client.get("https://www.youtube.com/generate_204").send().await {
-        Ok(r) => Ok(ProxyTestResult {
-            ok: r.status().is_success() || r.status().as_u16() == 204,
-            latency_ms: t0.elapsed().as_millis() as u64,
-            effective_proxy: effective,
-            message: format!("连接成功（HTTP {}，{} ms）", r.status().as_u16(), t0.elapsed().as_millis()),
-        }),
+        Ok(r) => {
+            let ms = t0.elapsed().as_millis() as u64;
+            Ok(ProxyTestResult {
+                ok: r.status().is_success() || r.status().as_u16() == 204,
+                latency_ms: ms,
+                effective_proxy: effective,
+                message: format!("{}连接成功（HTTP {}，{} ms）", via, r.status().as_u16(), ms),
+            })
+        }
         Err(e) => Ok(ProxyTestResult {
             ok: false,
             latency_ms: t0.elapsed().as_millis() as u64,
             effective_proxy: effective,
-            message: format!("连接失败：{}", e),
+            message: format!("{}连接失败：{}", via, e),
         }),
     }
 }

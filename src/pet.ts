@@ -127,6 +127,7 @@ async function startPlayTrack(item: Track, forceIframe = false): Promise<void> {
   restoreChecked = false;
   currentStatus = 'loading';
   syncVisualState();
+  pet.triggerBounce('♪');
   pushSnapshot(true);
 
   const savedSec = state.progressMap[item.videoId] || 0;
@@ -323,6 +324,7 @@ function bindPetInteractions(container: HTMLElement): void {
   let startScreenY = 0;
   let latestScreenX = 0;
   let latestScreenY = 0;
+  let prevScreenX = 0;
   let originX = 0;
   let originY = 0;
   let originSf = 1;
@@ -385,6 +387,7 @@ function bindPetInteractions(container: HTMLElement): void {
     }
     pointerDown = false;
     activePointerId = null;
+    pet.setDragging(false, 0);
   };
 
   const finishPointer = (ev?: PointerEvent) => {
@@ -403,9 +406,11 @@ function bindPetInteractions(container: HTMLElement): void {
       if (isEdgeDocked) {
         isEdgeDocked = false;
         syncVisualState();
+        pet.triggerBounce('♥');
         void ipc.setPetEdgeDock(false);
         return;
       }
+      pet.triggerBounce('♥');
       void ipc.togglePanel();
       return;
     }
@@ -438,6 +443,7 @@ function bindPetInteractions(container: HTMLElement): void {
     startScreenY = e.screenY;
     latestScreenX = e.screenX;
     latestScreenY = e.screenY;
+    prevScreenX = e.screenX;
     originReady = false;
     expandPromise = null;
     originPromise = null;
@@ -484,6 +490,10 @@ function bindPetInteractions(container: HTMLElement): void {
     }
 
     if (expandPromise && !originReady) return;
+    const vx = e.screenX - prevScreenX;
+    prevScreenX = e.screenX;
+    const tilt = Math.max(-14, Math.min(14, vx * 0.9));
+    pet.setDragging(true, tilt);
     if (originReady) {
       scheduleMove();
     } else {
@@ -709,6 +719,7 @@ async function bootstrap(): Promise<void> {
     applyTheme(activeTheme);
     pet.setTheme(activeTheme);
     pet.setPreviewTheme(null);
+    pet.triggerBounce('✦');
   });
   await listen('theme:restore-preview', () => {
     applyTheme(activeTheme);

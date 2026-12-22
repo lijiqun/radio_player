@@ -271,8 +271,15 @@ export class SearchPanel {
       });
     });
     this.proxyInputEl.addEventListener('change', () => {
-      this.handlers.onSaveSettingsPartial({ customProxy: this.proxyInputEl.value.trim() });
-      showToast('代理地址已保存', 'success');
+      const val = this.proxyInputEl.value.trim();
+      if (val) {
+        this.handlers.onSaveSettingsPartial({ proxyMode: 'custom', customProxy: val });
+        this.syncSettingsUI();
+        showToast(`已切换为自定义代理：${val}`, 'success');
+      } else {
+        this.handlers.onSaveSettingsPartial({ customProxy: '' });
+        showToast('代理地址已清空', 'info');
+      }
     });
     this.apiInputEl.addEventListener('change', () => {
       this.handlers.onSaveSettingsPartial({ apiKey: this.apiInputEl.value.trim() });
@@ -282,8 +289,17 @@ export class SearchPanel {
       this.proxyTestBtn.disabled = true;
       this.proxyTestBtn.textContent = '…';
       try {
-        const cur = this.handlers.getSettingsState();
-        const res = await this.handlers.onTestProxy(cur.proxyMode, this.proxyInputEl.value.trim());
+        const raw = this.proxyInputEl.value.trim();
+        let cur = this.handlers.getSettingsState();
+        let mode: ProxyMode = cur.proxyMode;
+        if (raw && cur.proxyMode === 'system') {
+          mode = 'custom';
+          this.handlers.onSaveSettingsPartial({ proxyMode: 'custom', customProxy: raw });
+          this.syncSettingsUI();
+        } else if (cur.proxyMode === 'custom') {
+          this.handlers.onSaveSettingsPartial({ customProxy: raw });
+        }
+        const res = await this.handlers.onTestProxy(mode, raw);
         showToast(res.message, res.ok ? 'success' : 'error');
       } finally {
         this.proxyTestBtn.disabled = false;
@@ -381,8 +397,14 @@ export class SearchPanel {
     });
     this.proxyInputEl.value = cur.customProxy;
     this.apiInputEl.value = cur.apiKey;
+    this.proxyInputEl.placeholder =
+      cur.proxyMode === 'system'
+        ? cur.effectiveProxy
+          ? `当前系统代理: ${cur.effectiveProxy}`
+          : '未检测到系统代理（可输入自定义）'
+        : 'http://127.0.0.1:7890';
     const customRow = this.settingsEl.querySelector('.rp-custom-proxy-row') as HTMLElement;
-    customRow.style.opacity = cur.proxyMode === 'custom' ? '1' : '0.65';
+    customRow.style.opacity = cur.proxyMode === 'custom' ? '1' : '0.78';
   }
 
   async refreshYtdlpStatus(): Promise<void> {
