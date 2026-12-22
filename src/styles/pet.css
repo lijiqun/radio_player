@@ -472,6 +472,17 @@ body {
   opacity: 1;
 }
 
+/* 听歌态偶尔睁开亮眼（与头部刚性绑定同步运动，仅在 full 听歌且非换肤预览时显现） */
+.play-open-eyes {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.07s ease;
+}
+
+.chiba-stage[data-pet-style='full'][data-display='playing']:not([data-preview='1']).is-eyes-open .play-open-eyes {
+  opacity: 1;
+}
+
 /* ═════════════════ 1. 待机打盹（静帧零重绘，悬停轻呼吸/摇尾/浮云） ═════════════════ */
 .rig-idle {
   inset: 8px;

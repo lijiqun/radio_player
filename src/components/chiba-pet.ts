@@ -103,6 +103,30 @@ const RING_CY = 60;
 const RING_RADIUS = 54;
 const RING_CIRCUMFERENCE = +(2 * Math.PI * RING_RADIUS).toFixed(2);
 
+interface SkinEyeSpec {
+  lx: number;
+  ly: number;
+  rx: number;
+  ry: number;
+  furTop: string;
+  furBot: string;
+}
+
+const SKIN_EYE_MAP: Record<string, SkinEyeSpec> = {
+  dark: { lx: 84, ly: 83.5, rx: 131.5, ry: 86, furTop: '#ECA454', furBot: '#EAA659' },
+  'obsidian-glass': { lx: 84, ly: 87, rx: 128.5, ry: 90, furTop: '#DBAE82', furBot: '#D6B496' },
+  'teenage-deck': { lx: 84, ly: 84, rx: 132, ry: 87, furTop: '#ECA554', furBot: '#E9A85F' },
+  'vinyl-hi-fi': { lx: 84, ly: 83.5, rx: 131.5, ry: 86, furTop: '#E9A14F', furBot: '#E7A65B' },
+  'matcha-paper': { lx: 84, ly: 83.5, rx: 132, ry: 86, furTop: '#EAA251', furBot: '#ECA858' },
+  'cyber-cassette': { lx: 84, ly: 84, rx: 130, ry: 87, furTop: '#E8A46B', furBot: '#E9A875' },
+  'crimson-nocturne': { lx: 85, ly: 84, rx: 131, ry: 85, furTop: '#EAA556', furBot: '#E9A65C' },
+  'porcelain-mist': { lx: 84, ly: 82.5, rx: 131, ry: 86, furTop: '#EAA150', furBot: '#EAA654' },
+  'ink-stone': { lx: 85, ly: 84, rx: 131, ry: 85.5, furTop: '#EAA251', furBot: '#EBA963' },
+  'ebony-gold': { lx: 85, ly: 81.5, rx: 132, ry: 85, furTop: '#EBA457', furBot: '#E8A355' },
+};
+
+const OPEN_EYE_ACTIONS = new Set(['act-yarn', 'act-tilt', 'act-butterfly']);
+
 const PLAY_ACTIONS = [
   { name: 'act-yarn', durationMs: 3600 },
   { name: 'act-tilt', durationMs: 2800 },
@@ -206,7 +230,34 @@ function buildFullRigMarkup(): string {
           <div class="play-rig">
             <img class="rig-layer play-tail" src="${skinDarkTail}" alt="" draggable="false" />
             <img class="rig-layer play-body" src="${skinDarkBody}" alt="" draggable="false" />
-            <img class="rig-layer play-head" src="${skinDarkHead}" alt="柴音音听歌" draggable="false" />
+            <div class="rig-layer play-head">
+              <img class="rig-layer play-head-img" src="${skinDarkHead}" alt="柴音音听歌" draggable="false" />
+              <svg class="rig-layer play-open-eyes" viewBox="0 0 240 240" aria-hidden="true">
+                <defs>
+                  <linearGradient id="play-eye-fur" x1="0" y1="0" x2="0" y2="1">
+                    <stop id="play-eye-fur-top" offset="0%" stop-color="#ECA454" />
+                    <stop id="play-eye-fur-bot" offset="100%" stop-color="#EAA659" />
+                  </linearGradient>
+                  <radialGradient id="play-eye-iris" cx="42%" cy="38%" r="68%">
+                    <stop offset="0%" stop-color="#5E3219" />
+                    <stop offset="62%" stop-color="#3A1B0B" />
+                    <stop offset="100%" stop-color="#281105" />
+                  </radialGradient>
+                </defs>
+                <g id="play-eye-l" transform="translate(84 83.5)">
+                  <ellipse cx="0" cy="0" rx="11.5" ry="6.8" fill="url(#play-eye-fur)" />
+                  <ellipse cx="0" cy="0.2" rx="7.4" ry="7.8" fill="url(#play-eye-iris)" stroke="#3A1B0B" stroke-width="0.6" />
+                  <circle cx="-2.4" cy="-2.7" r="2.55" fill="#FFFFFF" />
+                  <circle cx="2.4" cy="2.4" r="1.15" fill="#FFFFFF" opacity="0.92" />
+                </g>
+                <g id="play-eye-r" transform="translate(131.5 86)">
+                  <ellipse cx="0" cy="0" rx="11.5" ry="6.8" fill="url(#play-eye-fur)" />
+                  <ellipse cx="0" cy="0.2" rx="7.4" ry="7.8" fill="url(#play-eye-iris)" stroke="#3A1B0B" stroke-width="0.6" />
+                  <circle cx="-2.4" cy="-2.7" r="2.55" fill="#FFFFFF" />
+                  <circle cx="2.4" cy="2.4" r="1.15" fill="#FFFFFF" opacity="0.92" />
+                </g>
+              </svg>
+            </div>
             <img class="rig-layer play-notes" src="${skinDarkNotes}" alt="" draggable="false" />
             <div class="play-props" aria-hidden="true">
               <svg class="prop-yarn-ball" viewBox="0 0 24 24" width="20" height="20" xmlns="http://www.w3.org/2000/svg">
@@ -342,6 +393,10 @@ export class ChibaPet {
   private playBodyEl: HTMLImageElement | null = null;
   private playTailEl: HTMLImageElement | null = null;
   private playNotesEl: HTMLImageElement | null = null;
+  private playEyeL: SVGGElement | null = null;
+  private playEyeR: SVGGElement | null = null;
+  private playEyeFurTop: SVGStopElement | null = null;
+  private playEyeFurBot: SVGStopElement | null = null;
   private ringFg: SVGCircleElement | null = null;
   private ringDot: SVGCircleElement | null = null;
   private miniIconEl: HTMLImageElement | null;
@@ -356,6 +411,10 @@ export class ChibaPet {
   private blinkTimer: number | null = null;
   private actionTimer: number | null = null;
   private actionClearTimer: number | null = null;
+  private eyeOpenTimer: number | null = null;
+  private eyeDelayTimer: number | null = null;
+  private eyeCloseTimer: number | null = null;
+  private eyeBlinkMidTimer: number | null = null;
   private activeAction: string | null = null;
   private lastActionIdx = -1;
   private state: PetVisualState = 'idle';
@@ -382,10 +441,14 @@ export class ChibaPet {
     if (!this.fullRigHost) return;
     if (this.petStyle === 'full' && !this.fullRigMounted) {
       this.fullRigHost.innerHTML = buildFullRigMarkup();
-      this.playHeadEl = this.fullRigHost.querySelector('.play-head');
+      this.playHeadEl = this.fullRigHost.querySelector('.play-head-img');
       this.playBodyEl = this.fullRigHost.querySelector('.play-body');
       this.playTailEl = this.fullRigHost.querySelector('.play-tail');
       this.playNotesEl = this.fullRigHost.querySelector('.play-notes');
+      this.playEyeL = this.fullRigHost.querySelector('#play-eye-l');
+      this.playEyeR = this.fullRigHost.querySelector('#play-eye-r');
+      this.playEyeFurTop = this.fullRigHost.querySelector('#play-eye-fur-top');
+      this.playEyeFurBot = this.fullRigHost.querySelector('#play-eye-fur-bot');
       this.ringFg = this.fullRigHost.querySelector('#pet-ring-fg');
       this.ringDot = this.fullRigHost.querySelector('#pet-ring-dot');
       this.edgeBar = this.fullRigHost.querySelector('#edge-prog-bar');
@@ -397,6 +460,10 @@ export class ChibaPet {
       this.playBodyEl = null;
       this.playTailEl = null;
       this.playNotesEl = null;
+      this.playEyeL = null;
+      this.playEyeR = null;
+      this.playEyeFurTop = null;
+      this.playEyeFurBot = null;
       this.ringFg = null;
       this.ringDot = null;
       this.edgeBar = null;
@@ -415,9 +482,23 @@ export class ChibaPet {
       this.miniEdgeIconEl.setAttribute('src', iconSrc);
     }
     if (this.fullRigMounted) {
-      const activeRig = resolveSkinRig(isPreviewing ? this.previewThemeId! : this.themeId);
+      const effectiveTheme = isPreviewing ? this.previewThemeId! : this.themeId;
+      const activeRig = resolveSkinRig(effectiveTheme);
+      const eyeSpec = SKIN_EYE_MAP[effectiveTheme] || SKIN_EYE_MAP.dark;
       if (this.playHeadEl && this.playHeadEl.getAttribute('src') !== activeRig.head) {
         this.playHeadEl.setAttribute('src', activeRig.head);
+      }
+      if (this.playEyeL) {
+        this.playEyeL.setAttribute('transform', `translate(${eyeSpec.lx} ${eyeSpec.ly})`);
+      }
+      if (this.playEyeR) {
+        this.playEyeR.setAttribute('transform', `translate(${eyeSpec.rx} ${eyeSpec.ry})`);
+      }
+      if (this.playEyeFurTop) {
+        this.playEyeFurTop.setAttribute('stop-color', eyeSpec.furTop);
+      }
+      if (this.playEyeFurBot) {
+        this.playEyeFurBot.setAttribute('stop-color', eyeSpec.furBot);
       }
       if (this.playBodyEl && this.playBodyEl.getAttribute('src') !== activeRig.body) {
         this.playBodyEl.setAttribute('src', activeRig.body);
@@ -456,21 +537,105 @@ export class ChibaPet {
     }
   }
 
+  private setEyesOpen(open: boolean): void {
+    this.stage.classList.toggle('is-eyes-open', open);
+  }
+
+  private clearEyeTimers(): void {
+    if (this.eyeDelayTimer !== null) {
+      window.clearTimeout(this.eyeDelayTimer);
+      this.eyeDelayTimer = null;
+    }
+    if (this.eyeCloseTimer !== null) {
+      window.clearTimeout(this.eyeCloseTimer);
+      this.eyeCloseTimer = null;
+    }
+    if (this.eyeBlinkMidTimer !== null) {
+      window.clearTimeout(this.eyeBlinkMidTimer);
+      this.eyeBlinkMidTimer = null;
+    }
+  }
+
+  private openEyesFor(durationMs: number, withMidBlink = true): void {
+    this.clearEyeTimers();
+    if (!this.canRunPlayAction()) {
+      this.setEyesOpen(false);
+      return;
+    }
+    this.setEyesOpen(true);
+    if (withMidBlink && durationMs >= 1600) {
+      const midDelay = Math.round(durationMs * 0.52);
+      this.eyeBlinkMidTimer = window.setTimeout(() => {
+        this.eyeBlinkMidTimer = null;
+        if (!this.canRunPlayAction()) return;
+        this.setEyesOpen(false);
+        this.eyeBlinkMidTimer = window.setTimeout(() => {
+          this.eyeBlinkMidTimer = null;
+          if (this.canRunPlayAction() && this.eyeCloseTimer !== null) {
+            this.setEyesOpen(true);
+          }
+        }, 125);
+      }, midDelay);
+    }
+    this.eyeCloseTimer = window.setTimeout(() => {
+      this.eyeCloseTimer = null;
+      this.setEyesOpen(false);
+      if (this.canRunPlayAction() && this.eyeOpenTimer === null) {
+        this.scheduleNextEyePeek();
+      }
+    }, durationMs);
+  }
+
+  private scheduleNextEyePeek(): void {
+    if (this.eyeOpenTimer !== null) {
+      window.clearTimeout(this.eyeOpenTimer);
+      this.eyeOpenTimer = null;
+    }
+    if (!this.canRunPlayAction()) return;
+    const delay = 7200 + Math.floor(Math.random() * 4800);
+    this.eyeOpenTimer = window.setTimeout(() => {
+      this.eyeOpenTimer = null;
+      if (!this.canRunPlayAction()) return;
+      if (this.activeAction === null) {
+        this.openEyesFor(1800 + Math.floor(Math.random() * 1000), Math.random() < 0.55);
+      } else {
+        this.scheduleNextEyePeek();
+      }
+    }, delay);
+  }
+
   private stopActionLoop(): void {
     if (this.actionTimer !== null) {
       window.clearTimeout(this.actionTimer);
       this.actionTimer = null;
     }
+    if (this.eyeOpenTimer !== null) {
+      window.clearTimeout(this.eyeOpenTimer);
+      this.eyeOpenTimer = null;
+    }
+    this.clearEyeTimers();
+    this.setEyesOpen(false);
     this.clearActiveAction();
   }
 
   private playActionByIndex(idx: number): void {
     const act = PLAY_ACTIONS[idx % PLAY_ACTIONS.length];
     this.clearActiveAction();
+    this.clearEyeTimers();
     void this.stage.offsetWidth;
     this.lastActionIdx = idx % PLAY_ACTIONS.length;
     this.activeAction = act.name;
     this.stage.dataset.action = act.name;
+    if (OPEN_EYE_ACTIONS.has(act.name)) {
+      this.eyeDelayTimer = window.setTimeout(() => {
+        this.eyeDelayTimer = null;
+        if (this.activeAction === act.name && this.canRunPlayAction()) {
+          this.openEyesFor(Math.max(1200, act.durationMs - 560), true);
+        }
+      }, 240);
+    } else {
+      this.setEyesOpen(false);
+    }
     this.actionClearTimer = window.setTimeout(() => {
       this.actionClearTimer = null;
       this.activeAction = null;
@@ -511,6 +676,9 @@ export class ChibaPet {
     }
     if (this.activeAction === null && this.actionTimer === null) {
       this.scheduleNextAction(true);
+    }
+    if (this.eyeOpenTimer === null && this.eyeCloseTimer === null && this.eyeDelayTimer === null) {
+      this.scheduleNextEyePeek();
     }
   }
 
