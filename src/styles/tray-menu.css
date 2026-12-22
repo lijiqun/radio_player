@@ -39,7 +39,9 @@ body {
   -webkit-backdrop-filter: var(--ytj-blur);
   backdrop-filter: var(--ytj-blur);
   border: 1px solid var(--ytj-border-strong);
-  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.30);
+  box-shadow:
+    0 2px 5px rgba(0, 0, 0, 0.24),
+    0 0 0 1px rgba(12, 14, 22, 0.18);
   color: var(--ytj-fg);
   font: 12.5px/1.2 var(--ytj-font);
   padding: 6px 0 0;

@@ -33,7 +33,9 @@ body {
   backdrop-filter: var(--ytj-blur);
   border: var(--ytj-panel-border);
   border-radius: var(--ytj-radius);
-  box-shadow: var(--ytj-shadow);
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.24),
+    0 0 0 1px rgba(12, 14, 22, 0.20);
   color: var(--ytj-fg);
   overflow: hidden;
 }
@@ -51,7 +53,9 @@ body {
 }
 
 .rp-dock {
-  box-shadow: var(--ytj-shadow-dock);
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.24),
+    0 0 0 1px rgba(12, 14, 22, 0.20);
 }
 
 /* 通用头部与按钮 */
