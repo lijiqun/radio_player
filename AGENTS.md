@@ -36,5 +36,5 @@
 ## 五、Git 规范
 
 - 默认主分支为 **`main`**，根配置含 `.gitattributes`（`* text=auto`）。
-- 仓库在 `<WS_ROOT>/03config/local_knowledge/Git推送策略/个人项目.md` 登记前，按默认 **`commit-only`** 执行（仅本地 `git commit`，推送前需用户确认）。
+- 仓库已在 `<WS_ROOT>/03config/local_knowledge/Git推送策略/个人项目.md` 登记为 **`auto-push`**（推送分支：`main`）：每次需求改动提交后直接推送 GitHub 触发 Windows CI 构建，构建完成并下载最新产物至 `dist-windows/` 后再通知用户测试和使用。
 - 大体积外部二进制（如 `yt-dlp.exe`）、本地数据库及密钥/代理隐私配置严禁提交进 Git。
