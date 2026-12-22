@@ -1,6 +1,6 @@
 [package]
 name = "radio_player"
-version = "0.5.0"
+version = "0.6.0"
 description = "柴音音 · 多源桌面音频点唱机（YouTube / 哔哩哔哩）"
 authors = ["leequn"]
 edition = "2021"

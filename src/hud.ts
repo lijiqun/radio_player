@@ -69,7 +69,19 @@ async function bootstrap(): Promise<void> {
   const nextBtn = root.querySelector('.hud-next') as HTMLButtonElement;
 
   const renderSnap = (snap: PlaybackSnapshot) => {
-    const title = snap.item?.title || '未选择曲目';
+    let title = snap.item?.title || '未选择曲目';
+    const eps = snap.episodes || [];
+    if (eps.length >= 2) {
+      const vid = snap.activeEpisodeVideoId || snap.item?.videoId || '';
+      const pg = Math.max(1, snap.activeEpisodePage || 1);
+      const curEp =
+        eps.find((e) => e.videoId === vid && e.page === pg) ||
+        (snap.collectionKind === 'part' ? eps.find((e) => e.page === pg) : undefined) ||
+        eps.find((e) => e.videoId === vid);
+      if (curEp) {
+        title = `P${curEp.index} · ${curEp.title}`;
+      }
+    }
     if (title !== lastTitle) {
       lastTitle = title;
       titleEl.textContent = title;

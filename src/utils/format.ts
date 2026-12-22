@@ -74,11 +74,17 @@ export function resolveTrackSource(
 
 export function extractDirectMedia(
   raw: string
-): { source: MediaSource; videoId: string } | null {
+): { source: MediaSource; videoId: string; page?: number } | null {
   const trimmed = raw.trim();
   const bv = trimmed.match(/(?:bilibili\.com\/video\/|\b)(BV[0-9A-Za-z]{10})\b/i);
   if (bv) {
-    return { source: 'bilibili', videoId: 'BV' + bv[1].slice(2) };
+    const pm = trimmed.match(/[?&]p=(\d+)/i);
+    const pageNum = pm ? parseInt(pm[1], 10) : 1;
+    return {
+      source: 'bilibili',
+      videoId: 'BV' + bv[1].slice(2),
+      page: pageNum > 1 ? pageNum : undefined,
+    };
   }
   const yt = extractVideoId(trimmed);
   if (yt) {
@@ -96,10 +102,14 @@ export function trackThumbUrl(
 }
 
 export function trackExternalUrl(
-  track: Pick<Track, 'videoId' | 'source'>
+  track: Pick<Track, 'videoId' | 'source'>,
+  activeVideoId?: string,
+  activePage?: number
 ): string {
   if (resolveTrackSource(track) === 'bilibili') {
-    return `https://www.bilibili.com/video/${track.videoId}`;
+    const vid = activeVideoId || track.videoId;
+    const p = activePage && activePage > 1 ? `?p=${activePage}` : '';
+    return `https://www.bilibili.com/video/${vid}${p}`;
   }
   return `https://www.youtube.com/watch?v=${track.videoId}`;
 }

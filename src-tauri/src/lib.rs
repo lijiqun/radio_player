@@ -38,9 +38,45 @@ pub fn exit_app_cleanly(app: &tauri::AppHandle) {
     diag::log("app", "exit_app_cleanly requested");
     if let Some(st) = app.try_state::<AppState>() {
         st.is_exiting.store(true, Ordering::SeqCst);
+        // 退出前尽量原子落盘当前播放位置（使用 try_lock 防阻塞退出）
+        if let (Ok(snap), Ok(mut persisted)) = (st.playback.try_lock(), st.persisted.try_lock()) {
+            if let Some(item) = snap.item.as_ref() {
+                let sec = snap.current_time.max(0.0).floor() as u64;
+                let is_col = snap.episodes.len() >= 2
+                    || snap.active_episode_page > 1
+                    || (!snap.active_episode_video_id.is_empty()
+                        && snap.active_episode_video_id != item.video_id);
+                if is_col {
+                    let ep_vid = if snap.active_episode_video_id.is_empty() {
+                        item.video_id.clone()
+                    } else {
+                        snap.active_episode_video_id.clone()
+                    };
+                    let ep_page = snap.active_episode_page.max(1);
+                    let ep_title = snap
+                        .episodes
+                        .iter()
+                        .find(|e| e.video_id == ep_vid && e.page == ep_page)
+                        .map(|e| e.title.clone())
+                        .unwrap_or_default();
+                    let cp = models::CollectionProgress {
+                        video_id: ep_vid,
+                        page: ep_page,
+                        seconds: sec,
+                        title: ep_title,
+                        updated_at: window::now_ms(),
+                    };
+                    storage::set_collection_progress(&mut persisted, &item.video_id, Some(cp));
+                    let _ = storage::save_state_atomic(&st.state_path, &persisted);
+                } else if sec >= 3 {
+                    storage::set_progress(&mut persisted, &item.video_id, sec);
+                    let _ = storage::save_state_atomic(&st.state_path, &persisted);
+                }
+            }
+        }
     }
     let _ = engine::web_player::send_cmd(app, "stop", None);
-    for label in ["tray_menu", "hud", "panel", "yt_web", "pet"] {
+    for label in ["auth_web", "tray_menu", "hud", "panel", "yt_web", "pet"] {
         if let Some(win) = app.get_webview_window(label) {
             let _ = win.close();
         }
@@ -134,11 +170,14 @@ pub fn run() {
                     if !exiting {
                         api.prevent_close();
                         if let Some(wv) = win.app_handle().get_webview_window("yt_web") {
-                            let is_watch = wv
+                            let is_playing_page = wv
                                 .url()
-                                .map(|u| u.as_str().contains("/watch"))
+                                .map(|u| {
+                                    let s = u.as_str();
+                                    s.contains("/watch") || s.contains("/video/")
+                                })
                                 .unwrap_or(false);
-                            if is_watch {
+                            if is_playing_page {
                                 engine::web_player::park_background(&wv);
                             } else {
                                 engine::web_player::suspend_idle(&wv);
@@ -197,6 +236,7 @@ pub fn run() {
             commands::save_queue,
             commands::save_favorites,
             commands::save_progress,
+            commands::save_collection_progress,
             commands::clear_all_progress,
             commands::save_search_history,
             commands::save_last_session,

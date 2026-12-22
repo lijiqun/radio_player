@@ -1,6 +1,7 @@
-use crate::models::{Track, VideoDetail};
+use crate::models::{Episode, Track, VideoDetail};
 use crate::youtube::client::build_http_client;
 use serde_json::Value;
+use std::collections::HashSet;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::Mutex as AsyncMutex;
 
@@ -277,6 +278,7 @@ async fn bili_get_once(
     let client = build_http_client(proxy, 15)?;
     let mut req = client
         .get(url)
+        .header("Accept", "application/json, text/plain, */*")
         .header("Referer", "https://www.bilibili.com/")
         .header("Origin", "https://www.bilibili.com")
         .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8");
@@ -429,6 +431,7 @@ fn parse_search_items(data: &Value) -> (Vec<Track>, u64) {
                 pub_text,
                 source: "bilibili".to_string(),
                 thumb,
+                page: None,
             });
         }
     }
@@ -521,26 +524,17 @@ pub async fn fetch_suggest(q: &str, fallback_proxy: Option<&str>) -> Result<Vec<
     Ok(out)
 }
 
-pub async fn get_video_detail(
-    bvid: &str,
+pub async fn get_cookie_header(
+    session: &AsyncMutex<BiliSession>,
     fallback_proxy: Option<&str>,
-) -> Result<VideoDetail, String> {
-    let cid = canonical_bvid(bvid);
-    let url = format!(
-        "https://api.bilibili.com/x/web-interface/view?bvid={}",
-        urlencoding::encode(&cid)
-    );
-    let resp = bili_get(&url, "", fallback_proxy).await?;
-    let json: Value = resp
-        .json()
-        .await
-        .map_err(|e| format!("解析 B站视频详情失败: {}", e))?;
-    let code = json.get("code").and_then(|x| x.as_i64()).unwrap_or(-1);
-    if code != 0 {
-        let msg = json.get("message").and_then(|x| x.as_str()).unwrap_or("未知错误");
-        return Err(format!("获取 B站视频详情失败（code {}）：{}", code, msg));
+) -> String {
+    match ensure_session(session, fallback_proxy).await {
+        Ok((cookie, _, _)) => cookie,
+        Err(_) => String::new(),
     }
-    let data = json.get("data").unwrap_or(&Value::Null);
+}
+
+pub fn parse_video_detail_json(cid: &str, data: &Value) -> VideoDetail {
     let dur_secs = parse_u64_field(data.get("duration"));
     let duration = if dur_secs > 0 {
         Some(format_seconds(dur_secs))
@@ -565,8 +559,107 @@ pub async fn get_video_detail(
         .map(normalize_pic)
         .filter(|s| !s.is_empty());
 
-    Ok(VideoDetail {
-        video_id: cid,
+    let mut episodes = Vec::new();
+    let mut collection_kind = String::new();
+    let mut collection_key = String::new();
+    let mut collection_title: Option<String> = None;
+
+    if let Some(pages) = data.get("pages").and_then(|x| x.as_array()) {
+        if pages.len() >= 2 {
+            for (i, p) in pages.iter().enumerate() {
+                let page_num = parse_u64_field(p.get("page")).max((i + 1) as u64) as u32;
+                let part_title = p
+                    .get("part")
+                    .and_then(|x| x.as_str())
+                    .map(|s| s.trim())
+                    .filter(|s| !s.is_empty())
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|| format!("P{}", page_num));
+                let ep_dur = parse_u64_field(p.get("duration"));
+                episodes.push(Episode {
+                    index: (i + 1) as u32,
+                    video_id: cid.to_string(),
+                    page: page_num,
+                    title: part_title,
+                    duration: ep_dur,
+                });
+            }
+            collection_kind = "part".to_string();
+            collection_key = cid.to_string();
+            collection_title = Some("分P选集".to_string());
+        }
+    }
+
+    if episodes.is_empty() {
+        if let Some(season) = data.get("ugc_season") {
+            let season_id = parse_u64_field(season.get("id"));
+            let season_title = season
+                .get("title")
+                .and_then(|x| x.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            let mut seen = HashSet::new();
+            let mut list = Vec::new();
+            if let Some(sections) = season.get("sections").and_then(|x| x.as_array()) {
+                for sec in sections {
+                    if let Some(eps) = sec.get("episodes").and_then(|x| x.as_array()) {
+                        for ep in eps {
+                            let raw_bv = ep
+                                .get("bvid")
+                                .and_then(|x| x.as_str())
+                                .unwrap_or("")
+                                .trim();
+                            if raw_bv.is_empty() {
+                                continue;
+                            }
+                            let ep_bv = canonical_bvid(raw_bv);
+                            let page_obj = ep.get("page").unwrap_or(&Value::Null);
+                            let ep_page = parse_u64_field(page_obj.get("page")).max(1) as u32;
+                            if !seen.insert((ep_bv.clone(), ep_page)) {
+                                continue;
+                            }
+                            let arc = ep.get("arc").unwrap_or(&Value::Null);
+                            let ep_title = ep
+                                .get("title")
+                                .and_then(|x| x.as_str())
+                                .map(|s| s.trim())
+                                .filter(|s| !s.is_empty())
+                                .or_else(|| {
+                                    arc.get("title")
+                                        .and_then(|x| x.as_str())
+                                        .map(|s| s.trim())
+                                        .filter(|s| !s.is_empty())
+                                })
+                                .map(|s| s.to_string())
+                                .unwrap_or_else(|| ep_bv.clone());
+                            let ep_dur = parse_u64_field(arc.get("duration"))
+                                .max(parse_u64_field(page_obj.get("duration")));
+                            list.push(Episode {
+                                index: (list.len() + 1) as u32,
+                                video_id: ep_bv,
+                                page: ep_page,
+                                title: ep_title,
+                                duration: ep_dur,
+                            });
+                        }
+                    }
+                }
+            }
+            if list.len() >= 2 {
+                episodes = list;
+                collection_kind = "season".to_string();
+                collection_key = if season_id > 0 {
+                    format!("season:{}", season_id)
+                } else {
+                    cid.to_string()
+                };
+                collection_title = season_title;
+            }
+        }
+    }
+
+    VideoDetail {
+        video_id: cid.to_string(),
         chapters: Vec::new(),
         channel_id: if channel_id > 0 {
             Some(channel_id.to_string())
@@ -577,7 +670,72 @@ pub async fn get_video_detail(
         title,
         channel,
         thumb,
-    })
+        episodes,
+        collection_kind,
+        collection_key,
+        collection_title,
+    }
+}
+
+pub async fn get_video_detail_with_cookie(
+    bvid: &str,
+    cookie_header: &str,
+    fallback_proxy: Option<&str>,
+) -> Result<VideoDetail, String> {
+    let cid = canonical_bvid(bvid);
+    let url = format!(
+        "https://api.bilibili.com/x/web-interface/view?bvid={}",
+        urlencoding::encode(&cid)
+    );
+    let resp = bili_get(&url, cookie_header, fallback_proxy).await?;
+    let status = resp.status();
+    if status.as_u16() == 412 {
+        return Err("B站风控 HTTP 412".to_string());
+    }
+    if !status.is_success() {
+        return Err(format!("获取 B站视频详情失败：HTTP {}", status.as_u16()));
+    }
+    let text = resp
+        .text()
+        .await
+        .map_err(|e| format!("读取 B站视频详情失败: {}", e))?;
+    let json: Value =
+        serde_json::from_str(&text).map_err(|e| format!("解析 B站视频详情失败: {}", e))?;
+    let code = json.get("code").and_then(|x| x.as_i64()).unwrap_or(-1);
+    if code == -352 || code == -412 {
+        return Err(format!("B站风控 code {}", code));
+    }
+    if code != 0 {
+        let msg = json.get("message").and_then(|x| x.as_str()).unwrap_or("未知错误");
+        return Err(format!("获取 B站视频详情失败（code {}）：{}", code, msg));
+    }
+    let data = json.get("data").unwrap_or(&Value::Null);
+    Ok(parse_video_detail_json(&cid, data))
+}
+
+pub async fn get_video_detail(
+    session: &AsyncMutex<BiliSession>,
+    bvid: &str,
+    fallback_proxy: Option<&str>,
+) -> Result<VideoDetail, String> {
+    let mut cookie = get_cookie_header(session, fallback_proxy).await;
+    for attempt in 0..2 {
+        match get_video_detail_with_cookie(bvid, &cookie, fallback_proxy).await {
+            Ok(detail) => return Ok(detail),
+            Err(err)
+                if attempt == 0
+                    && (err.contains("412") || err.contains("-352")) =>
+            {
+                if let Ok((new_cookie, _, _)) = refresh_session(session, fallback_proxy, true).await {
+                    cookie = new_cookie;
+                    continue;
+                }
+                return Err(err);
+            }
+            Err(err) => return Err(err),
+        }
+    }
+    Err("获取 B站视频详情失败，请稍后重试".to_string())
 }
 
 pub async fn get_author_videos(
@@ -638,5 +796,77 @@ mod tests {
         assert_eq!(normalize_bili_duration("1:02:03"), "1:02:03");
         assert!(is_bvid("BV1q4FTeBEMj"));
         assert!(!is_bvid("dQw4w9WgXcQ"));
+    }
+
+    #[test]
+    fn parse_video_detail_handles_multi_part_pages() {
+        let data = serde_json::json!({
+            "title": "100首中文流行歌曲",
+            "duration": 27449,
+            "pic": "http://i0.hdslb.com/bfs/archive/test.png",
+            "owner": { "mid": 12345, "name": "老周音乐盘点" },
+            "pages": [
+                { "page": 1, "cid": 1162007308, "part": "夜曲", "duration": 228 },
+                { "page": 2, "cid": 1162007431, "part": "孤勇者", "duration": 257 },
+                { "page": 3, "cid": 1162007258, "part": "", "duration": 265 }
+            ]
+        });
+        let detail = parse_video_detail_json("BV17o4y1K7m1", &data);
+        assert_eq!(detail.collection_kind, "part");
+        assert_eq!(detail.collection_key, "BV17o4y1K7m1");
+        assert_eq!(detail.collection_title.as_deref(), Some("分P选集"));
+        assert_eq!(detail.episodes.len(), 3);
+        assert_eq!(detail.episodes[0].page, 1);
+        assert_eq!(detail.episodes[0].title, "夜曲");
+        assert_eq!(detail.episodes[1].duration, 257);
+        assert_eq!(detail.episodes[2].title, "P3");
+    }
+
+    #[test]
+    fn parse_video_detail_handles_ugc_season() {
+        let data = serde_json::json!({
+            "title": "工作BGM第一期",
+            "duration": 11307,
+            "pic": "//i1.hdslb.com/bfs/archive/cover.jpg",
+            "owner": { "mid": 888, "name": "Silent" },
+            "pages": [{ "page": 1, "part": "单P", "duration": 11307 }],
+            "ugc_season": {
+                "id": 2410056,
+                "title": "Silent Workspace",
+                "sections": [
+                    {
+                        "title": "正片",
+                        "episodes": [
+                            {
+                                "bvid": "BV1zvw4zcEGd",
+                                "title": "深度工作音乐",
+                                "page": { "page": 1, "duration": 11307 },
+                                "arc": { "title": "深度工作音乐", "duration": 11307 }
+                            },
+                            {
+                                "bvid": "bv1VMwbztE2e",
+                                "title": "",
+                                "page": { "page": 1 },
+                                "arc": { "title": "心如止水", "duration": 12730 }
+                            },
+                            {
+                                "bvid": "BV1zvw4zcEGd",
+                                "title": "重复项应去重",
+                                "page": { "page": 1 },
+                                "arc": { "duration": 100 }
+                            }
+                        ]
+                    }
+                ]
+            }
+        });
+        let detail = parse_video_detail_json("BV1zvw4zcEGd", &data);
+        assert_eq!(detail.collection_kind, "season");
+        assert_eq!(detail.collection_key, "season:2410056");
+        assert_eq!(detail.collection_title.as_deref(), Some("Silent Workspace"));
+        assert_eq!(detail.episodes.len(), 2);
+        assert_eq!(detail.episodes[1].video_id, "BV1VMwbztE2e");
+        assert_eq!(detail.episodes[1].title, "心如止水");
+        assert_eq!(detail.episodes[1].duration, 12730);
     }
 }

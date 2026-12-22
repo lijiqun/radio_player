@@ -4,6 +4,7 @@ use tauri::{
 };
 
 const WINDOW_LABEL: &str = "yt_web";
+const AUTH_WINDOW_LABEL: &str = "auth_web";
 const TITLE_PREFIX: &str = "__RP_YT__";
 const PARK_X: i32 = -24000;
 const PARK_Y: i32 = -24000;
@@ -43,6 +44,7 @@ const YT_WEB_BRIDGE_JS: &str = r#"
     let lastPlayTryAt = 0;
     let lastPlayErr = '';
     let lastVid = '';
+    let lastPg = 0;
     let lastEndedFor = '';
     let dmDisabledFor = '';
     let autoNextDisabledFor = '';
@@ -73,6 +75,15 @@ const YT_WEB_BRIDGE_JS: &str = r#"
         return m ? ('BV' + m[1].slice(2)) : '';
       } catch (e) {
         return '';
+      }
+    }
+
+    function currentBiliPage() {
+      try {
+        const p = Number(new URLSearchParams(location.search).get('p') || '1');
+        return Number.isFinite(p) && p >= 1 ? Math.floor(p) : 1;
+      } catch (e) {
+        return 1;
       }
     }
 
@@ -204,24 +215,29 @@ const YT_WEB_BRIDGE_JS: &str = r#"
           nextDelay = 2000;
           return;
         }
+        const pg = currentBiliPage();
+        const curKey = vid + '#p' + pg;
         syncBiliLiteMode(true);
 
         if (vid !== lastVid) {
           // 防止 B 站内部自动切到推荐下一视频，交给柴音音队列接管
-          if (lastVid && lastEndedFor !== lastVid) {
+          if (lastVid && lastEndedFor !== (lastVid + '#p' + (lastPg || 1))) {
             const prevVid = lastVid;
-            lastEndedFor = prevVid;
+            const prevPg = lastPg || 1;
+            lastEndedFor = prevVid + '#p' + prevPg;
             const vStop = getVideo();
             if (vStop) { try { vStop.pause(); } catch (e) {} }
             pushState({
-              v: prevVid, t: 0, d: 0, st: 'ended', title: '', author: '', login: false,
+              v: prevVid, pg: prevPg, t: 0, d: 0, st: 'ended', title: '', author: '', login: false,
               rs: 4, ns: 0, p: 1, ms: 0, ad: 0, hid: 0, err: 0, pe: '', adp: 0, ads: 0
             });
             lastVid = vid;
+            lastPg = pg;
             nextDelay = 1500;
             return;
           }
           lastVid = vid;
+          lastPg = pg;
           userPaused = false;
           appliedStartFor = '';
           playedOnceFor = '';
@@ -236,6 +252,18 @@ const YT_WEB_BRIDGE_JS: &str = r#"
           lastAppliedMuted = null;
           lastPushedSig = '';
           parseHash();
+        } else if (lastPg > 0 && pg !== lastPg) {
+          // 同 BVID 内切换分P（如 B 站自动连播下一 P）：重置单集状态，不报 ended
+          lastPg = pg;
+          pendingStart = 0;
+          appliedStartFor = '';
+          playedOnceFor = '';
+          autoPlayTries = 0;
+          lastPlayTryAt = 0;
+          lastEndedFor = '';
+          lastPushedSig = '';
+        } else if (lastPg === 0) {
+          lastPg = pg;
         }
 
         if (dmDisabledFor !== vid) {
@@ -260,7 +288,7 @@ const YT_WEB_BRIDGE_JS: &str = r#"
         const video = getVideo();
         if (!video) {
           pushState({
-            v: vid, t: 0, d: 0, st: 'loading', title: '', author: '', login: false,
+            v: vid, pg: pg, t: 0, d: 0, st: 'loading', title: '', author: '', login: false,
             rs: 0, ns: 0, p: 1, ms: -1, ad: 0, hid: 0, err: 0, pe: lastPlayErr, adp: 0, ads: 0
           });
           nextDelay = 500;
@@ -269,18 +297,18 @@ const YT_WEB_BRIDGE_JS: &str = r#"
 
         applyVolume(video);
 
-        if (pendingStart >= 3 && appliedStartFor !== vid && video.readyState >= 1) {
-          appliedStartFor = vid;
+        if (pendingStart >= 3 && appliedStartFor !== curKey && video.readyState >= 1) {
+          appliedStartFor = curKey;
           try { video.currentTime = pendingStart; } catch (e) {}
           pendingStart = 0;
         }
 
         if (!video.paused && video.readyState >= 2) {
-          playedOnceFor = vid;
+          playedOnceFor = curKey;
         }
 
         const now = Date.now();
-        if (!userPaused && playedOnceFor !== vid && !video.ended && video.paused && autoPlayTries < 25 && now - lastPlayTryAt >= 800) {
+        if (!userPaused && playedOnceFor !== curKey && !video.ended && video.paused && autoPlayTries < 25 && now - lastPlayTryAt >= 800) {
           autoPlayTries += 1;
           lastPlayTryAt = now;
           try {
@@ -300,14 +328,14 @@ const YT_WEB_BRIDGE_JS: &str = r#"
         let st = 'loading';
         if (video.ended) {
           st = 'ended';
-          if (lastEndedFor === vid) {
+          if (lastEndedFor === curKey) {
             nextDelay = 2000;
             return;
           }
-          lastEndedFor = vid;
+          lastEndedFor = curKey;
         } else if (!video.paused && video.readyState >= 2) {
           st = 'playing';
-        } else if (userPaused || (playedOnceFor === vid && video.paused && video.readyState >= 2)) {
+        } else if (userPaused || (playedOnceFor === curKey && video.paused && video.readyState >= 2)) {
           st = 'paused';
         } else {
           st = 'loading';
@@ -315,7 +343,7 @@ const YT_WEB_BRIDGE_JS: &str = r#"
 
         const rs = Number(video.readyState) || 0;
         const pFlag = video.paused ? 1 : 0;
-        const sig = [vid, st, Math.floor(cur), Math.floor(dur), rs, pFlag].join('|');
+        const sig = [vid, pg, st, Math.floor(cur), Math.floor(dur), rs, pFlag].join('|');
         if ((st === 'paused' || st === 'ended') && sig === lastPushedSig) {
           nextDelay = 2000;
           return;
@@ -325,6 +353,7 @@ const YT_WEB_BRIDGE_JS: &str = r#"
         const meta = extractBiliMeta(vid);
         pushState({
           v: vid,
+          pg: pg,
           t: cur,
           d: dur,
           st: st,
@@ -1036,6 +1065,7 @@ fn build_hidden_window(app: &AppHandle, initial_url: &str) -> Result<WebviewWind
                 let st = val.get("st").and_then(|x| x.as_str()).unwrap_or("");
                 let login = val.get("login").and_then(|x| x.as_bool()).unwrap_or(false);
                 let vid = val.get("v").and_then(|x| x.as_str()).unwrap_or("");
+                let pg = val.get("pg").and_then(|x| x.as_i64()).unwrap_or(0);
                 let rs = val.get("rs").and_then(|x| x.as_i64()).unwrap_or(-1);
                 let ns = val.get("ns").and_then(|x| x.as_i64()).unwrap_or(-1);
                 let p = val.get("p").and_then(|x| x.as_i64()).unwrap_or(-1);
@@ -1046,15 +1076,15 @@ fn build_hidden_window(app: &AppHandle, initial_url: &str) -> Result<WebviewWind
                 let pe = val.get("pe").and_then(|x| x.as_str()).unwrap_or("");
                 let adp = val.get("adp").and_then(|x| x.as_i64()).unwrap_or(0);
                 let ads = val.get("ads").and_then(|x| x.as_i64()).unwrap_or(0);
-                let key = format!("{}:{}:{}:{}:{}:{}:{}:{}", vid, st, login, rs, p, ms, ad, err);
+                let key = format!("{}:{}:{}:{}:{}:{}:{}:{}:{}", vid, pg, st, login, rs, p, ms, ad, err);
                 if let Ok(mut guard) = last_state.lock() {
                     if *guard != key {
                         *guard = key;
                         crate::diag::log(
                             "yt_web",
                             &format!(
-                                "state vid={} st={} login={} rs={} ns={} paused={} mp={} ad={} hid={} err={} pe={} adp={} ads={}",
-                                vid, st, login, rs, ns, p, ms, ad, hid, err, pe, adp, ads
+                                "state vid={} pg={} st={} login={} rs={} ns={} paused={} mp={} ad={} hid={} err={} pe={} adp={} ads={}",
+                                vid, pg, st, login, rs, ns, p, ms, ad, hid, err, pe, adp, ads
                             ),
                         );
                     }
@@ -1114,20 +1144,67 @@ pub fn load_video(
     start_seconds: u64,
     volume: u8,
     muted: bool,
+    page: u32,
 ) -> Result<(), String> {
     let is_bili = source == "bilibili" || crate::bilibili::is_bvid(video_id);
     if is_bili {
-        let url_str = format!(
-            "https://www.bilibili.com/video/{}/#rpvol={}&rpmute={}&rpstart={}",
-            urlencoding::encode(video_id),
-            volume.min(100),
-            if muted { 1 } else { 0 },
-            start_seconds
-        );
+        let page_num = page.max(1);
+        let url_str = if page_num > 1 {
+            format!(
+                "https://www.bilibili.com/video/{}/?p={}#rpvol={}&rpmute={}&rpstart={}",
+                urlencoding::encode(video_id),
+                page_num,
+                volume.min(100),
+                if muted { 1 } else { 0 },
+                start_seconds
+            )
+        } else {
+            format!(
+                "https://www.bilibili.com/video/{}/#rpvol={}&rpmute={}&rpstart={}",
+                urlencoding::encode(video_id),
+                volume.min(100),
+                if muted { 1 } else { 0 },
+                start_seconds
+            )
+        };
         let win = build_hidden_window(app, &url_str)?;
         if !win.is_visible().unwrap_or(false) || win.is_minimized().unwrap_or(false) {
             let _ = win.unminimize();
             park_background(&win);
+        }
+        let same_bili_ep = win
+            .url()
+            .ok()
+            .map(|u| {
+                let s = u.as_str();
+                if !s.contains(&format!("/video/{}", video_id)) {
+                    return false;
+                }
+                let cur_p = u
+                    .query_pairs()
+                    .find(|(k, _)| k == "p")
+                    .and_then(|(_, v)| v.parse::<u32>().ok())
+                    .unwrap_or(1);
+                cur_p == page_num
+            })
+            .unwrap_or(false);
+        if same_bili_ep {
+            let mute_cmd = if muted { "mute" } else { "unMute" };
+            let script = format!(
+                "if (window.__rpYtCmd) {{ window.__rpYtCmd('setVolume', {}); window.__rpYtCmd('{}'); window.__rpYtCmd('seekTo', {}); window.__rpYtCmd('play'); }}",
+                volume.min(100),
+                mute_cmd,
+                start_seconds
+            );
+            let _ = win.eval(&script);
+            crate::diag::log(
+                "yt_web",
+                &format!(
+                    "load_video(bili-reuse) vid={} p={} start={} vol={} muted={}",
+                    video_id, page_num, start_seconds, volume, muted
+                ),
+            );
+            return Ok(());
         }
         let parsed: Url = url_str
             .parse()
@@ -1137,8 +1214,8 @@ pub fn load_video(
         crate::diag::log(
             "yt_web",
             &format!(
-                "load_video(bili) vid={} start={} vol={} muted={}",
-                video_id, start_seconds, volume, muted
+                "load_video(bili) vid={} p={} start={} vol={} muted={}",
+                video_id, page_num, start_seconds, volume, muted
             ),
         );
         return Ok(());
@@ -1220,46 +1297,40 @@ pub fn send_cmd(app: &AppHandle, cmd: &str, arg: Option<f64>) -> Result<(), Stri
         .map_err(|e| format!("执行网页播放器指令失败: {}", e))
 }
 
-pub fn open_login_window(app: &AppHandle) -> Result<(), String> {
-    let win = build_hidden_window(app, "https://www.youtube.com")?;
-    if let Ok(cur) = win.url() {
-        if cur.as_str() == "about:blank" || !cur.as_str().contains("youtube.com") {
-            if let Ok(yt) = "https://www.youtube.com".parse::<Url>() {
-                let _ = win.navigate(yt);
-            }
-        }
+fn open_auth_window(app: &AppHandle, url_str: &str, title: &str) -> Result<(), String> {
+    let parsed: Url = url_str
+        .parse()
+        .map_err(|e| format!("解析登录 URL 失败: {}", e))?;
+    if let Some(win) = app.get_webview_window(AUTH_WINDOW_LABEL) {
+        let _ = win.set_title(title);
+        let _ = win.navigate(parsed);
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+        crate::diag::log("auth_web", &format!("reused auth window: {}", url_str));
+        return Ok(());
     }
-    let _ = win.set_ignore_cursor_events(false);
-    let _ = win.set_focusable(true);
-    let _ = win.set_decorations(true);
-    let _ = win.set_skip_taskbar(false);
-    let _ = win.set_size(LogicalSize::new(960.0, 680.0));
-    let _ = win.center();
-    let _ = win.unminimize();
-    let _ = win.show();
+    let builder = crate::window::apply_platform_webview_args(
+        WebviewWindowBuilder::new(app, AUTH_WINDOW_LABEL, WebviewUrl::External(parsed))
+            .title(title)
+            .inner_size(960.0, 680.0)
+            .center()
+            .decorations(true)
+            .skip_taskbar(false)
+            .visible(true),
+    );
+    let win = builder
+        .build()
+        .map_err(|e| format!("创建登录窗口失败: {}", e))?;
     let _ = win.set_focus();
-    crate::diag::log("yt_web", "opened youtube login window");
+    crate::diag::log("auth_web", &format!("opened standalone auth window: {}", url_str));
     Ok(())
 }
 
+pub fn open_login_window(app: &AppHandle) -> Result<(), String> {
+    open_auth_window(app, "https://www.youtube.com", "登录 YouTube 账号")
+}
+
 pub fn open_bilibili_login(app: &AppHandle) -> Result<(), String> {
-    let win = build_hidden_window(app, "https://www.bilibili.com")?;
-    if let Ok(cur) = win.url() {
-        if cur.as_str() == "about:blank" || !cur.as_str().contains("bilibili.com") {
-            if let Ok(url) = "https://www.bilibili.com".parse::<Url>() {
-                let _ = win.navigate(url);
-            }
-        }
-    }
-    let _ = win.set_ignore_cursor_events(false);
-    let _ = win.set_focusable(true);
-    let _ = win.set_decorations(true);
-    let _ = win.set_skip_taskbar(false);
-    let _ = win.set_size(LogicalSize::new(960.0, 680.0));
-    let _ = win.center();
-    let _ = win.unminimize();
-    let _ = win.show();
-    let _ = win.set_focus();
-    crate::diag::log("yt_web", "opened bilibili login window");
-    Ok(())
+    open_auth_window(app, "https://www.bilibili.com", "登录哔哩哔哩账号")
 }

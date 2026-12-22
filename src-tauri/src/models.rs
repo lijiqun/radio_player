@@ -4,6 +4,9 @@ use std::collections::HashMap;
 fn default_source() -> String {
     "youtube".to_string()
 }
+fn default_page() -> u32 {
+    1
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -22,6 +25,30 @@ pub struct Track {
     pub source: String,
     #[serde(default)]
     pub thumb: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Episode {
+    pub index: u32,
+    pub video_id: String,
+    pub page: u32,
+    pub title: String,
+    pub duration: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CollectionProgress {
+    pub video_id: String,
+    pub page: u32,
+    pub seconds: u64,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub updated_at: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -51,6 +78,14 @@ pub struct VideoDetail {
     pub channel: Option<String>,
     #[serde(default)]
     pub thumb: Option<String>,
+    #[serde(default)]
+    pub episodes: Vec<Episode>,
+    #[serde(default)]
+    pub collection_kind: String,
+    #[serde(default)]
+    pub collection_key: String,
+    #[serde(default)]
+    pub collection_title: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -147,6 +182,8 @@ pub struct PersistedState {
     #[serde(default)]
     pub progress_map: HashMap<String, u64>,
     #[serde(default)]
+    pub collection_progress: HashMap<String, CollectionProgress>,
+    #[serde(default)]
     pub search_history: Vec<String>,
     #[serde(default)]
     pub last_session: Option<LastSession>,
@@ -164,6 +201,7 @@ impl Default for PersistedState {
             q_index: -1,
             favorites: Vec::new(),
             progress_map: HashMap::new(),
+            collection_progress: HashMap::new(),
             search_history: Vec::new(),
             last_session: None,
         }
@@ -190,6 +228,16 @@ pub struct PlaybackSnapshot {
     /// stream | iframe
     pub engine: String,
     pub chapters: Vec<Chapter>,
+    #[serde(default)]
+    pub episodes: Vec<Episode>,
+    #[serde(default)]
+    pub active_episode_video_id: String,
+    #[serde(default = "default_page")]
+    pub active_episode_page: u32,
+    #[serde(default)]
+    pub collection_kind: String,
+    #[serde(default)]
+    pub collection_title: String,
 }
 
 impl Default for PlaybackSnapshot {
@@ -203,6 +251,11 @@ impl Default for PlaybackSnapshot {
             muted: false,
             engine: "iframe".to_string(),
             chapters: Vec::new(),
+            episodes: Vec::new(),
+            active_episode_video_id: String::new(),
+            active_episode_page: 1,
+            collection_kind: String::new(),
+            collection_title: String::new(),
         }
     }
 }

@@ -220,6 +220,7 @@ pub fn map_video_renders(raws: &[&Value]) -> Vec<Track> {
             pub_text,
             source: "youtube".to_string(),
             thumb: String::new(),
+            page: None,
         });
     }
     items

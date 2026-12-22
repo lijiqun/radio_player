@@ -9,6 +9,23 @@ export interface Track {
   pub?: string;
   source?: MediaSource;
   thumb?: string;
+  page?: number;
+}
+
+export interface Episode {
+  index: number;
+  videoId: string;
+  page: number;
+  title: string;
+  duration: number;
+}
+
+export interface CollectionProgress {
+  videoId: string;
+  page: number;
+  seconds: number;
+  title?: string;
+  updatedAt?: number;
 }
 
 export interface Chapter {
@@ -30,6 +47,10 @@ export interface VideoDetail {
   title?: string | null;
   channel?: string | null;
   thumb?: string | null;
+  episodes?: Episode[];
+  collectionKind?: 'part' | 'season' | '';
+  collectionKey?: string;
+  collectionTitle?: string | null;
 }
 
 export interface LastSession {
@@ -69,6 +90,7 @@ export interface PersistedState {
   qIndex: number;
   favorites: Track[];
   progressMap: Record<string, number>;
+  collectionProgress: Record<string, CollectionProgress>;
   searchHistory: string[];
   lastSession: LastSession | null;
 }
@@ -87,6 +109,11 @@ export interface PlaybackSnapshot {
   muted: boolean;
   engine: ActiveEngine;
   chapters: Chapter[];
+  episodes: Episode[];
+  activeEpisodeVideoId: string;
+  activeEpisodePage: number;
+  collectionKind: string;
+  collectionTitle: string;
 }
 
 export interface ProxyTestResult {
@@ -129,6 +156,7 @@ export function createDefaultPersistedState(): PersistedState {
     qIndex: -1,
     favorites: [],
     progressMap: {},
+    collectionProgress: {},
     searchHistory: [],
     lastSession: null,
   };

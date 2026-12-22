@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import type {
   AppSettings,
   BootstrapPayload,
+  CollectionProgress,
   MediaSource,
   PersistedState,
   PlaybackSnapshot,
@@ -37,6 +38,8 @@ export const ipc = {
   saveFavorites: (favorites: Track[]) => invoke<void>('save_favorites', { favorites }),
   saveProgress: (videoId: string, seconds: number) =>
     invoke<void>('save_progress', { videoId, seconds: Math.round(seconds) }),
+  saveCollectionProgress: (key: string, progress: CollectionProgress | null) =>
+    invoke<void>('save_collection_progress', { key, progress }),
   clearAllProgress: () => invoke<number>('clear_all_progress'),
   saveSearchHistory: (history: string[]) => invoke<void>('save_search_history', { history }),
   saveLastSession: (item: Track | null, ts: number) =>
@@ -63,7 +66,8 @@ export const ipc = {
     startSeconds: number,
     volume: number,
     muted: boolean,
-    source?: MediaSource
+    source?: MediaSource,
+    page?: number
   ) =>
     invoke<void>('web_player_load', {
       videoId,
@@ -71,6 +75,7 @@ export const ipc = {
       volume: Math.min(100, Math.max(0, Math.round(volume))),
       muted: !!muted,
       source: source ?? null,
+      page: page && page >= 1 ? Math.floor(page) : 1,
     }),
   webPlayerCmd: (cmd: string, arg?: number) =>
     invoke<void>('web_player_cmd', { cmd, arg: arg ?? null }),

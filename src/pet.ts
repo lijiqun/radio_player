@@ -8,6 +8,8 @@ import {
   createDefaultPersistedState,
   type ActiveEngine,
   type Chapter,
+  type CollectionProgress,
+  type Episode,
   type PersistedState,
   type PlaybackSnapshot,
   type PlaybackStatus,
@@ -54,6 +56,12 @@ let currentTime = 0;
 let currentDuration = 0;
 let currentEngine: ActiveEngine = 'iframe';
 let currentChapters: Chapter[] = [];
+let currentEpisodes: Episode[] = [];
+let activeEpisodeVideoId = '';
+let activeEpisodePage = 1;
+let currentCollectionKind = '';
+let currentCollectionKey = '';
+let currentCollectionTitle = '';
 let muted = false;
 let lastProgressSavedAt = 0;
 let restoreChecked = false;
@@ -83,6 +91,11 @@ function buildSnapshot(): PlaybackSnapshot {
     muted,
     engine: currentEngine,
     chapters: currentChapters,
+    episodes: currentEpisodes,
+    activeEpisodeVideoId,
+    activeEpisodePage,
+    collectionKind: currentCollectionKind,
+    collectionTitle: currentCollectionTitle,
   };
 }
 
@@ -92,7 +105,7 @@ let lastProgressRatio = -1;
 function pushSnapshot(force = false): void {
   const now = Date.now();
   const snap = buildSnapshot();
-  const sig = `${snap.item?.videoId || ''}|${snap.status}|${Math.floor(snap.currentTime)}|${Math.floor(snap.duration)}|${snap.volume}|${snap.muted ? 1 : 0}|${snap.engine}|${snap.chapters.length}`;
+  const sig = `${snap.item?.videoId || ''}|${snap.status}|${Math.floor(snap.currentTime)}|${Math.floor(snap.duration)}|${snap.volume}|${snap.muted ? 1 : 0}|${snap.engine}|${snap.chapters.length}|${snap.episodes.length}|${snap.activeEpisodeVideoId}|${snap.activeEpisodePage}`;
   if (!force) {
     if (now - lastSnapshotPush < 950) return;
     if (sig === lastSnapSig) return;
@@ -100,6 +113,30 @@ function pushSnapshot(force = false): void {
   lastSnapshotPush = now;
   lastSnapSig = sig;
   void ipc.syncPlaybackSnapshot(snap);
+}
+
+function isCollectionActive(): boolean {
+  return (
+    currentEpisodes.length >= 2 ||
+    activeEpisodePage > 1 ||
+    (!!currentItem && !!activeEpisodeVideoId && activeEpisodeVideoId !== currentItem.videoId)
+  );
+}
+
+function findEpisodeIndex(videoId: string, page: number): number {
+  if (!currentEpisodes.length) return -1;
+  let idx = currentEpisodes.findIndex((e) => e.videoId === videoId && e.page === page);
+  if (idx >= 0) return idx;
+  if (currentCollectionKind === 'part') {
+    idx = currentEpisodes.findIndex((e) => e.page === page);
+    if (idx >= 0) return idx;
+  }
+  return currentEpisodes.findIndex((e) => e.videoId === videoId);
+}
+
+function findActiveEpisode(): Episode | null {
+  const idx = findEpisodeIndex(activeEpisodeVideoId, activeEpisodePage);
+  return idx >= 0 ? currentEpisodes[idx] : null;
 }
 
 /** 换曲前严格按旧曲 ID 保存进度，彻底防止串键 */
@@ -111,10 +148,65 @@ function saveProgressFor(videoId: string, sec: number): void {
   void ipc.saveProgress(id, s);
 }
 
+function saveCollectionProgressFor(
+  anchorId: string,
+  colKey: string,
+  epVid: string,
+  epPage: number,
+  epTitle: string,
+  sec: number
+): void {
+  const a = (anchorId || '').trim();
+  if (!a) return;
+  const cp: CollectionProgress = {
+    videoId: (epVid || a).trim(),
+    page: Math.max(1, Math.floor(epPage || 1)),
+    seconds: Math.max(0, Math.floor(sec || 0)),
+    title: epTitle || '',
+    updatedAt: Date.now(),
+  };
+  if (!state.collectionProgress) state.collectionProgress = {};
+  state.collectionProgress[a] = cp;
+  void ipc.saveCollectionProgress(a, cp);
+  if (colKey && colKey !== a) {
+    state.collectionProgress[colKey] = cp;
+    void ipc.saveCollectionProgress(colKey, cp);
+  }
+}
+
+function saveCurrentPlaybackPosition(): void {
+  if (!currentItem) return;
+  if (isCollectionActive()) {
+    const ep = findActiveEpisode();
+    saveCollectionProgressFor(
+      currentItem.videoId,
+      currentCollectionKey,
+      activeEpisodeVideoId || currentItem.videoId,
+      activeEpisodePage || 1,
+      ep?.title || '',
+      currentTime
+    );
+  } else {
+    saveProgressFor(currentItem.videoId, currentTime);
+  }
+}
+
 function clearProgressFor(videoId: string): void {
   if (!videoId) return;
   delete state.progressMap[videoId];
   void ipc.saveProgress(videoId, 0);
+}
+
+function clearCollectionProgressFor(anchorId: string, colKey: string): void {
+  if (!state.collectionProgress) return;
+  if (anchorId) {
+    delete state.collectionProgress[anchorId];
+    void ipc.saveCollectionProgress(anchorId, null);
+  }
+  if (colKey && colKey !== anchorId) {
+    delete state.collectionProgress[colKey];
+    void ipc.saveCollectionProgress(colKey, null);
+  }
 }
 
 function notifyToast(msg: string, level: 'info' | 'success' | 'error' = 'info'): void {
@@ -122,20 +214,73 @@ function notifyToast(msg: string, level: 'info' | 'success' | 'error' = 'info'):
   void emit('toast:notify', { msg, level } satisfies ToastPayload);
 }
 
+function playEpisode(ep: Episode, startSec = 0): void {
+  if (!currentItem || !ep?.videoId) return;
+  const cleanStart = Math.max(0, Math.floor(startSec || 0));
+  activeEpisodeVideoId = ep.videoId;
+  activeEpisodePage = Math.max(1, ep.page || 1);
+  currentTime = cleanStart;
+  currentDuration = ep.duration || 0;
+  lastProgressRatio = -1;
+  restoreChecked = true;
+  currentStatus = 'loading';
+  syncVisualState();
+  pet.triggerBounce('♪');
+  saveCollectionProgressFor(
+    currentItem.videoId,
+    currentCollectionKey,
+    activeEpisodeVideoId,
+    activeEpisodePage,
+    ep.title,
+    cleanStart
+  );
+  pushSnapshot(true);
+  engine?.play(activeEpisodeVideoId, cleanStart, 'bilibili', activeEpisodePage);
+}
+
 async function startPlayTrack(item: Track): Promise<void> {
   if (!item?.videoId) return;
   const seq = ++activePlaySeq;
 
-  // 换曲瞬间先保存旧曲进度（使用 oldId，严禁写入新曲键）
+  // 换曲瞬间先保存旧曲/旧合集进度（使用旧锚点 ID，严禁串键）
   if (currentItem && currentItem.videoId !== item.videoId) {
-    saveProgressFor(currentItem.videoId, currentTime);
+    saveCurrentPlaybackPosition();
   }
 
   const src = resolveTrackSource(item);
-  currentItem = { ...item, source: src };
+  const explicitPage = item.page && item.page > 1 ? Math.floor(item.page) : 0;
+  const savedCol = !explicitPage ? state.collectionProgress?.[item.videoId] : undefined;
+  const singleSavedSec = state.progressMap[item.videoId] || 0;
+
+  let targetVid = item.videoId;
+  let targetPage = 1;
+  let startSec = 0;
+  let resumeLabel = '';
+
+  if (explicitPage > 0) {
+    targetPage = explicitPage;
+    startSec = 0;
+  } else if (savedCol) {
+    targetVid = savedCol.videoId || item.videoId;
+    targetPage = Math.max(1, savedCol.page || 1);
+    startSec = savedCol.seconds >= 3 ? savedCol.seconds : 0;
+    const epTag = savedCol.title ? `P${targetPage} · ${savedCol.title.slice(0, 14)}` : `P${targetPage}`;
+    resumeLabel = startSec >= 3 ? `已定位到 ${epTag}（${fmtTime(startSec)}）` : `已定位到 ${epTag}`;
+  } else if (singleSavedSec >= 3) {
+    startSec = singleSavedSec;
+    resumeLabel = `已从 ${fmtTime(singleSavedSec)} 续播`;
+  }
+
+  currentItem = { ...item, source: src, page: undefined };
   currentTime = 0;
   currentDuration = 0;
   currentChapters = [];
+  currentEpisodes = [];
+  activeEpisodeVideoId = targetVid;
+  activeEpisodePage = targetPage;
+  currentCollectionKind = '';
+  currentCollectionKey = '';
+  currentCollectionTitle = '';
   restoreChecked = false;
   lastProgressRatio = -1;
   currentStatus = 'loading';
@@ -144,14 +289,18 @@ async function startPlayTrack(item: Track): Promise<void> {
   pet.triggerBounce('♪');
   pushSnapshot(true);
 
-  const savedSec = state.progressMap[item.videoId] || 0;
   state.lastSession = { item: currentItem, ts: Date.now() };
   void ipc.saveLastSession(currentItem, Date.now());
 
-  // 后台并发抓取详情（章节 + 时长 + B站直链补全标题/作者/封面）
+  // 后台并发抓取详情（章节 + 分P/合集 + 时长 + B站直链补全标题/作者/封面）
   void ipc.getVideoDetail(item.videoId, src).then((detail) => {
     if (seq !== activePlaySeq || currentItem?.videoId !== item.videoId) return;
     currentChapters = detail.chapters || [];
+    currentEpisodes = detail.episodes || [];
+    currentCollectionKind = detail.collectionKind || '';
+    currentCollectionKey = detail.collectionKey || '';
+    currentCollectionTitle = detail.collectionTitle || '';
+
     let metaDirty = false;
     if (detail.title && (!currentItem.title || currentItem.title.startsWith('视频 '))) {
       currentItem.title = detail.title;
@@ -172,6 +321,42 @@ async function startPlayTrack(item: Track): Promise<void> {
     if (metaDirty) {
       backfillMetaInMemory(item.videoId, currentItem.title, currentItem.channel, currentItem.thumb || '');
     }
+
+    // 若未按入口 bvid 命中记录，但命中了 ugc_season 合集级历史位置且当前点的是首集，自动跳转到上次集数与进度
+    if (
+      !explicitPage &&
+      !savedCol &&
+      currentCollectionKey &&
+      currentEpisodes.length >= 2 &&
+      item.videoId === currentEpisodes[0].videoId
+    ) {
+      const seasonSaved = state.collectionProgress?.[currentCollectionKey];
+      if (
+        seasonSaved &&
+        (seasonSaved.videoId !== targetVid ||
+          (seasonSaved.page || 1) !== targetPage ||
+          seasonSaved.seconds >= 3)
+      ) {
+        const matchedIdx = findEpisodeIndex(seasonSaved.videoId, Math.max(1, seasonSaved.page || 1));
+        if (matchedIdx >= 0) {
+          const ep = currentEpisodes[matchedIdx];
+          const s = seasonSaved.seconds >= 3 ? seasonSaved.seconds : 0;
+          const tag = `P${ep.index} · ${ep.title.slice(0, 14)}`;
+          playEpisode(ep, s);
+          notifyToast(s >= 3 ? `已定位到 ${tag}（${fmtTime(s)}）` : `已定位到 ${tag}`, 'info');
+          return;
+        }
+      }
+    }
+
+    // 合集模式下修正单集总时长显示
+    if (currentEpisodes.length >= 2) {
+      const curEp = findActiveEpisode();
+      if (curEp && curEp.duration > 0 && currentDuration <= 0) {
+        currentDuration = curEp.duration;
+      }
+    }
+
     pushSnapshot(true);
   }).catch(() => {});
 
@@ -179,10 +364,10 @@ async function startPlayTrack(item: Track): Promise<void> {
     notifyToast('播放引擎正在初始化，请稍候', 'info');
     return;
   }
-  engine.play(item.videoId, savedSec >= 3 ? savedSec : 0, src);
-  if (savedSec >= 3) {
+  engine.play(targetVid, startSec, src, targetPage);
+  if (resumeLabel) {
     restoreChecked = true;
-    notifyToast(`已从 ${fmtTime(savedSec)} 续播`, 'info');
+    notifyToast(resumeLabel, 'info');
   }
   pushSnapshot(true);
 }
@@ -237,6 +422,35 @@ function backfillDurationInMemory(videoId: string, durStr: string): void {
 }
 
 function handleNextTrack(fromEnded: boolean): void {
+  if (fromEnded && state.settings.playMode === 'one' && currentItem) {
+    if (isCollectionActive()) {
+      const ep = findActiveEpisode();
+      if (ep) {
+        playEpisode(ep, 0);
+        return;
+      }
+    }
+    engine?.seekTo(0);
+    engine?.resume();
+    return;
+  }
+
+  // 合集/分P 优先步进下一集
+  if (currentEpisodes.length >= 2) {
+    const curIdx = findEpisodeIndex(activeEpisodeVideoId, activeEpisodePage);
+    if (curIdx >= 0 && curIdx + 1 < currentEpisodes.length) {
+      playEpisode(currentEpisodes[curIdx + 1], 0);
+      return;
+    }
+    if (fromEnded && state.settings.playMode === 'all' && state.queue.length <= 1) {
+      playEpisode(currentEpisodes[0], 0);
+      return;
+    }
+    if (fromEnded && currentItem) {
+      clearCollectionProgressFor(currentItem.videoId, currentCollectionKey);
+    }
+  }
+
   if (!state.queue.length) {
     if (fromEnded && currentItem) {
       clearProgressFor(currentItem.videoId);
@@ -244,12 +458,6 @@ function handleNextTrack(fromEnded: boolean): void {
     currentStatus = 'idle';
     syncVisualState();
     pushSnapshot(true);
-    return;
-  }
-
-  if (fromEnded && state.settings.playMode === 'one' && currentItem) {
-    engine?.seekTo(0);
-    engine?.resume();
     return;
   }
 
@@ -267,8 +475,12 @@ function handleNextTrack(fromEnded: boolean): void {
     void ipc.saveQueue(state.queue, state.qIndex);
     void emit('lists:updated', { queue: state.queue, qIndex: state.qIndex, favorites: state.favorites });
     if (currentItem && state.queue[0].videoId === currentItem.videoId) {
-      engine?.seekTo(0);
-      engine?.resume();
+      if (currentEpisodes.length >= 2) {
+        playEpisode(currentEpisodes[0], 0);
+      } else {
+        engine?.seekTo(0);
+        engine?.resume();
+      }
     } else {
       void startPlayTrack(state.queue[0]);
     }
@@ -282,11 +494,18 @@ function handleNextTrack(fromEnded: boolean): void {
 }
 
 function handlePrevTrack(): void {
-  if (!state.queue.length) return;
   if (currentTime > 4) {
     engine?.seekTo(0);
     return;
   }
+  if (currentEpisodes.length >= 2) {
+    const curIdx = findEpisodeIndex(activeEpisodeVideoId, activeEpisodePage);
+    if (curIdx > 0) {
+      playEpisode(currentEpisodes[curIdx - 1], 0);
+      return;
+    }
+  }
+  if (!state.queue.length) return;
   const prevIdx = Math.max(0, state.qIndex - 1);
   state.qIndex = prevIdx;
   void ipc.saveQueue(state.queue, state.qIndex);
@@ -311,9 +530,7 @@ function handleTogglePlay(): void {
 }
 
 function handleClosePlayback(): void {
-  if (currentItem) {
-    saveProgressFor(currentItem.videoId, currentTime);
-  }
+  saveCurrentPlaybackPosition();
   activePlaySeq++;
   engine?.stopAll();
   currentItem = null;
@@ -321,6 +538,12 @@ function handleClosePlayback(): void {
   currentTime = 0;
   currentDuration = 0;
   currentChapters = [];
+  currentEpisodes = [];
+  activeEpisodeVideoId = '';
+  activeEpisodePage = 1;
+  currentCollectionKind = '';
+  currentCollectionKey = '';
+  currentCollectionTitle = '';
   syncVisualState();
   pushSnapshot(true);
 }
@@ -571,13 +794,16 @@ async function bootstrap(): Promise<void> {
   engine = new DualAudioEngine({
     onStatus: (st) => {
       currentStatus = st;
+      if (st === 'paused' && currentItem && currentTime > 0) {
+        saveCurrentPlaybackPosition();
+      }
       syncVisualState();
       pushSnapshot(true);
     },
     onProgress: (cur, dur) => {
       currentTime = cur;
       if (dur > 0) currentDuration = dur;
-      if (!restoreChecked && dur > 0 && currentItem) {
+      if (!restoreChecked && dur > 0 && currentItem && !isCollectionActive()) {
         restoreChecked = true;
         const saved = state.progressMap[currentItem.videoId] || 0;
         if (saved >= 3 && saved < dur - 3 && cur < 2) {
@@ -594,11 +820,17 @@ async function bootstrap(): Promise<void> {
       const now = Date.now();
       if (currentItem && currentStatus === 'playing' && now - lastProgressSavedAt > 5000) {
         lastProgressSavedAt = now;
-        saveProgressFor(currentItem.videoId, cur);
+        saveCurrentPlaybackPosition();
       }
     },
     onMeta: (vid, title, channel, dur) => {
-      if (!currentItem || (vid && currentItem.videoId !== vid)) return;
+      if (!currentItem) return;
+      if (vid && activeEpisodeVideoId && vid !== activeEpisodeVideoId) return;
+      if (currentEpisodes.length >= 2) {
+        if (dur > 0) currentDuration = dur;
+        pushSnapshot(true);
+        return;
+      }
       if (title) currentItem.title = title;
       if (channel) currentItem.channel = channel;
       if (dur > 0) {
@@ -607,8 +839,31 @@ async function bootstrap(): Promise<void> {
       }
       pushSnapshot(true);
     },
+    onEpisodePageChanged: (vid, pg) => {
+      if (!currentItem || vid !== activeEpisodeVideoId) return;
+      if (state.settings.playMode === 'one') {
+        const oldEp = findActiveEpisode();
+        if (oldEp) {
+          playEpisode(oldEp, 0);
+          return;
+        }
+      }
+      activeEpisodePage = Math.max(1, pg);
+      currentTime = 0;
+      const ep = findActiveEpisode();
+      if (ep) currentDuration = ep.duration || 0;
+      saveCollectionProgressFor(
+        currentItem.videoId,
+        currentCollectionKey,
+        activeEpisodeVideoId,
+        activeEpisodePage,
+        ep?.title || '',
+        0
+      );
+      pushSnapshot(true);
+    },
     onEnded: () => {
-      if (currentItem) clearProgressFor(currentItem.videoId);
+      if (currentItem && !isCollectionActive()) clearProgressFor(currentItem.videoId);
       handleNextTrack(true);
     },
     onError: (msg) => {
@@ -630,6 +885,11 @@ async function bootstrap(): Promise<void> {
   // 监听来自面板 / 托盘 / SMTC 的指令
   await listen<{ item: Track }>('player:play-track', (ev) => {
     void startPlayTrack(ev.payload.item);
+  });
+  await listen<{ videoId: string; page: number }>('player:select-episode', (ev) => {
+    if (!currentItem || !currentEpisodes.length) return;
+    const idx = findEpisodeIndex(ev.payload.videoId, Math.max(1, ev.payload.page || 1));
+    if (idx >= 0) playEpisode(currentEpisodes[idx], 0);
   });
   await listen<string>('player:media-command', (ev) => {
     switch (ev.payload) {

@@ -10,10 +10,12 @@ export interface EngineCallbacks {
   onError: (msg: string) => void;
   onNotice?: (msg: string) => void;
   onDiag?: (msg: string) => void;
+  onEpisodePageChanged?: (videoId: string, page: number) => void;
 }
 
 interface YtWebStatePayload {
   v?: string;
+  pg?: number;
   t?: number;
   d?: number;
   st?: string;
@@ -33,6 +35,7 @@ export class DualAudioEngine {
   private muted = false;
   private status: PlaybackStatus = 'idle';
   private currentVideoId = '';
+  private currentPage = 1;
   private webCurrentTime = 0;
   private lastEndedVid = '';
   private loginNotifiedFor = '';
@@ -49,6 +52,17 @@ export class DualAudioEngine {
       const msg = ev.payload;
       if (!msg) return;
       if (msg.v && this.currentVideoId && msg.v !== this.currentVideoId) return;
+
+      if (
+        typeof msg.pg === 'number' &&
+        msg.pg >= 1 &&
+        msg.pg !== this.currentPage &&
+        msg.v === this.currentVideoId
+      ) {
+        this.currentPage = Math.floor(msg.pg);
+        this.lastEndedVid = '';
+        this.cb.onEpisodePageChanged?.(msg.v, this.currentPage);
+      }
 
       if (msg.login) {
         if (this.loginNotifiedFor !== this.currentVideoId) {
@@ -121,14 +135,15 @@ export class DualAudioEngine {
     return this.webCurrentTime;
   }
 
-  play(videoId: string, startSeconds = 0, source: MediaSource = 'youtube'): void {
+  play(videoId: string, startSeconds = 0, source: MediaSource = 'youtube', page = 1): void {
     this.currentVideoId = videoId;
+    this.currentPage = Math.max(1, Math.floor(page || 1));
     this.webCurrentTime = 0;
     this.lastEndedVid = '';
     this.loginNotifiedFor = '';
     this.adNotifiedFor = '';
     this.setStatus('loading');
-    void ipc.webPlayerLoad(videoId, startSeconds, this.volume, this.muted, source).catch((err) => {
+    void ipc.webPlayerLoad(videoId, startSeconds, this.volume, this.muted, source, this.currentPage).catch((err) => {
       this.cb.onDiag?.(`yt_web load failed: ${String(err)}`);
       this.setStatus('paused');
       this.cb.onError(`播放启动失败：${String(err)}`);
@@ -170,6 +185,7 @@ export class DualAudioEngine {
 
   stopAll(): void {
     this.currentVideoId = '';
+    this.currentPage = 1;
     this.webCurrentTime = 0;
     void ipc.webPlayerCmd('stop').catch(() => {});
   }

@@ -4,6 +4,7 @@ import type { PlaybackSnapshot, Track } from '../types/models';
 import { fmtTime, getThemeMeta, resolveTrackSource, trackExternalUrl } from '../utils/format';
 import {
   ICON_BOOKMARK,
+  ICON_CHEVRON,
   ICON_FLAG,
   ICON_FWD,
   ICON_HEART,
@@ -58,7 +59,16 @@ export class PlayerDock {
   private seekEl: HTMLInputElement;
   private curEl: HTMLElement;
   private durEl: HTMLElement;
+  private epNowEl: HTMLElement;
+  private epNowBadgeEl: HTMLElement;
+  private epNowTitleEl: HTMLElement;
   private chaptersEl: HTMLElement;
+  private episodesEl: HTMLElement;
+  private epHeadTitleEl: HTMLElement;
+  private epHeadCountEl: HTMLElement;
+  private epListEl: HTMLElement;
+  private epToggleBtn: HTMLButtonElement;
+  private epToggleTxEl: HTMLElement;
   private chBtn: HTMLButtonElement;
   private playBtn: HTMLButtonElement;
   private favBtn: HTMLButtonElement;
@@ -74,6 +84,8 @@ export class PlayerDock {
   private queueOpenBtn: HTMLButtonElement;
 
   private currentSnap: PlaybackSnapshot | null = null;
+  private lastChaptersSig = '';
+  private lastEpisodesSig = '';
   private dragging = false;
   private volValTimer: number | null = null;
   private handlers: DockHandlers;
@@ -105,12 +117,23 @@ export class PlayerDock {
         </div>
       </div>
       <div class="rp-dock-body">
+        <div class="rp-ep-now" title="点击展开/收起选集列表">
+          <span class="rp-ep-now-badge">P1</span>
+          <span class="rp-ep-now-title"></span>
+        </div>
         <div class="rp-seekrow">
           <span class="rp-time rp-cur">0:00</span>
           <input class="rp-seek" type="range" min="0" max="100" value="0" step="1" />
           <span class="rp-time rp-time-r rp-dur">0:00</span>
         </div>
         <div class="rp-chapters"></div>
+        <div class="rp-episodes">
+          <div class="rp-ep-head">
+            <span class="rp-ep-head-title">分P选集</span>
+            <span class="rp-ep-head-count"></span>
+          </div>
+          <div class="rp-ep-list"></div>
+        </div>
         <div class="rp-ctrlrow">
           <button class="rp-btn rp-rew" title="快退 5 秒">${ICON_REW}</button>
           <button class="rp-btn rp-play" title="播放/暂停">${ICON_PLAY}</button>
@@ -126,6 +149,10 @@ export class PlayerDock {
       </div>
       <div class="rp-dock-foot">
         <span class="rp-engine-pill"><i></i><span class="rp-engine-tx">待命</span></span>
+        <button class="rp-ep-toggle" title="展开/收起选集列表">
+          <span class="rp-ep-toggle-tx">选集</span>
+          <span class="rp-ep-chev">${ICON_CHEVRON}</span>
+        </button>
       </div>
     `;
 
@@ -133,10 +160,19 @@ export class PlayerDock {
     this.titleEl = this.el.querySelector('.rp-title')!;
     this.authorEl = this.el.querySelector('.rp-author')!;
     this.emptyHeroEl = this.el.querySelector('.rp-empty-hero')!;
+    this.epNowEl = this.el.querySelector('.rp-ep-now')!;
+    this.epNowBadgeEl = this.el.querySelector('.rp-ep-now-badge')!;
+    this.epNowTitleEl = this.el.querySelector('.rp-ep-now-title')!;
     this.seekEl = this.el.querySelector('.rp-seek')!;
     this.curEl = this.el.querySelector('.rp-cur')!;
     this.durEl = this.el.querySelector('.rp-dur')!;
     this.chaptersEl = this.el.querySelector('.rp-chapters')!;
+    this.episodesEl = this.el.querySelector('.rp-episodes')!;
+    this.epHeadTitleEl = this.el.querySelector('.rp-ep-head-title')!;
+    this.epHeadCountEl = this.el.querySelector('.rp-ep-head-count')!;
+    this.epListEl = this.el.querySelector('.rp-ep-list')!;
+    this.epToggleBtn = this.el.querySelector('.rp-ep-toggle')!;
+    this.epToggleTxEl = this.el.querySelector('.rp-ep-toggle-tx')!;
     this.chBtn = this.el.querySelector('.rp-chbtn')!;
     this.playBtn = this.el.querySelector('.rp-play')!;
     this.favBtn = this.el.querySelector('.rp-favbtn')!;
@@ -164,7 +200,15 @@ export class PlayerDock {
 
     this.titleEl.addEventListener('click', () => {
       const item = this.currentSnap?.item;
-      if (item?.videoId) void openUrl(trackExternalUrl(item));
+      if (item?.videoId) {
+        void openUrl(
+          trackExternalUrl(
+            item,
+            this.currentSnap?.activeEpisodeVideoId,
+            this.currentSnap?.activeEpisodePage
+          )
+        );
+      }
     });
     this.authorEl.addEventListener('click', () => {
       const item = this.currentSnap?.item;
@@ -184,11 +228,32 @@ export class PlayerDock {
 
     this.chBtn.addEventListener('click', () => {
       const open = !this.chaptersEl.classList.contains('rp-show');
+      if (open) {
+        this.episodesEl.classList.remove('rp-show');
+        this.epToggleBtn.classList.remove('rp-active');
+      }
       this.chaptersEl.classList.toggle('rp-show', open);
       this.chBtn.classList.toggle('rp-active', open);
-      if (open) this.renderChapters();
+      if (open) this.renderChapters(true);
       this.handlers.onLayoutChanged();
     });
+
+    const toggleEpisodes = () => {
+      if ((this.currentSnap?.episodes?.length || 0) < 2) return;
+      const open = !this.episodesEl.classList.contains('rp-show');
+      if (open) {
+        this.chaptersEl.classList.remove('rp-show');
+        this.chBtn.classList.remove('rp-active');
+      }
+      this.episodesEl.classList.toggle('rp-show', open);
+      this.epToggleBtn.classList.toggle('rp-active', open);
+      if (open) {
+        this.renderEpisodes(true);
+      }
+      this.handlers.onLayoutChanged();
+    };
+    this.epToggleBtn.addEventListener('click', toggleEpisodes);
+    this.epNowEl.addEventListener('click', toggleEpisodes);
 
     this.seekEl.addEventListener('input', () => {
       this.dragging = true;
@@ -244,31 +309,104 @@ export class PlayerDock {
     this.seekEl.style.setProperty('--ytj-pct', `${pct.toFixed(1)}%`);
   }
 
-  private renderChapters(): void {
+  private renderChapters(forceRebuild = false): void {
     const chapters = this.currentSnap?.chapters || [];
     const cur = this.currentSnap?.currentTime || 0;
-    this.chaptersEl.textContent = '';
+    const sig = chapters.map((c) => `${c.t}:${c.title}`).join('|');
+    if (forceRebuild || sig !== this.lastChaptersSig) {
+      this.lastChaptersSig = sig;
+      this.chaptersEl.textContent = '';
+      chapters.forEach((c) => {
+        const row = document.createElement('div');
+        row.className = 'rp-chrow';
+        const ts = document.createElement('span');
+        ts.className = 'rp-chtime';
+        ts.textContent = fmtTime(c.t);
+        const tx = document.createElement('span');
+        tx.className = 'rp-chtitle';
+        tx.textContent = c.title;
+        tx.title = c.title;
+        row.appendChild(ts);
+        row.appendChild(tx);
+        row.addEventListener('click', () => {
+          void emit('player:seek-to', { seconds: c.t });
+        });
+        this.chaptersEl.appendChild(row);
+      });
+    }
     let activeIdx = -1;
     chapters.forEach((c, i) => {
       if (cur >= c.t) activeIdx = i;
     });
-    chapters.forEach((c, i) => {
-      const row = document.createElement('div');
-      row.className = 'rp-chrow' + (i === activeIdx ? ' rp-ch-cur' : '');
-      const ts = document.createElement('span');
-      ts.className = 'rp-chtime';
-      ts.textContent = fmtTime(c.t);
-      const tx = document.createElement('span');
-      tx.className = 'rp-chtitle';
-      tx.textContent = c.title;
-      tx.title = c.title;
-      row.appendChild(ts);
-      row.appendChild(tx);
-      row.addEventListener('click', () => {
-        void emit('player:seek-to', { seconds: c.t });
+    const rows = this.chaptersEl.querySelectorAll('.rp-chrow');
+    rows.forEach((r, i) => r.classList.toggle('rp-ch-cur', i === activeIdx));
+  }
+
+  private findActiveEpisodeIdx(snap: PlaybackSnapshot): number {
+    const eps = snap.episodes || [];
+    if (!eps.length) return -1;
+    const vid = snap.activeEpisodeVideoId || snap.item?.videoId || '';
+    const pg = Math.max(1, snap.activeEpisodePage || 1);
+    let idx = eps.findIndex((e) => e.videoId === vid && e.page === pg);
+    if (idx >= 0) return idx;
+    if (snap.collectionKind === 'part') {
+      idx = eps.findIndex((e) => e.page === pg);
+      if (idx >= 0) return idx;
+    }
+    return eps.findIndex((e) => e.videoId === vid);
+  }
+
+  private renderEpisodes(scrollToCurrent = false): void {
+    const snap = this.currentSnap;
+    const eps = snap?.episodes || [];
+    if (!snap || eps.length < 2) return;
+
+    this.epHeadTitleEl.textContent = snap.collectionTitle || (snap.collectionKind === 'season' ? '视频合集' : '分P选集');
+    this.epHeadTitleEl.title = this.epHeadTitleEl.textContent;
+    this.epHeadCountEl.textContent = `共 ${eps.length} 集`;
+
+    const sig = `${snap.item?.videoId || ''}|${eps.length}|${eps[0]?.videoId || ''}|${eps[0]?.page || 1}|${eps[eps.length - 1]?.videoId || ''}`;
+    if (sig !== this.lastEpisodesSig) {
+      this.lastEpisodesSig = sig;
+      this.epListEl.textContent = '';
+      eps.forEach((ep) => {
+        const row = document.createElement('div');
+        row.className = 'rp-eprow';
+        row.dataset.vid = ep.videoId;
+        row.dataset.page = String(ep.page);
+        const idxEl = document.createElement('span');
+        idxEl.className = 'rp-epidx';
+        idxEl.textContent = `P${ep.index}`;
+        const tx = document.createElement('span');
+        tx.className = 'rp-eptitle';
+        tx.textContent = ep.title;
+        tx.title = `P${ep.index} · ${ep.title}`;
+        const durEl = document.createElement('span');
+        durEl.className = 'rp-epdur';
+        durEl.textContent = ep.duration > 0 ? fmtTime(ep.duration) : '';
+        row.appendChild(idxEl);
+        row.appendChild(tx);
+        row.appendChild(durEl);
+        row.addEventListener('click', () => {
+          void emit('player:select-episode', { videoId: ep.videoId, page: ep.page });
+        });
+        this.epListEl.appendChild(row);
       });
-      this.chaptersEl.appendChild(row);
+    }
+
+    const activeIdx = this.findActiveEpisodeIdx(snap);
+    const rows = this.epListEl.querySelectorAll('.rp-eprow');
+    let activeRow: Element | null = null;
+    rows.forEach((r, i) => {
+      const isCur = i === activeIdx;
+      r.classList.toggle('rp-ep-cur', isCur);
+      if (isCur) activeRow = r;
     });
+    if (scrollToCurrent && activeRow) {
+      window.requestAnimationFrame(() => {
+        (activeRow as HTMLElement).scrollIntoView({ block: 'center', behavior: 'auto' });
+      });
+    }
   }
 
   syncActivePopup(active: 'none' | 'search' | 'favorites' | 'queue' | 'skin'): void {
@@ -291,11 +429,15 @@ export class PlayerDock {
   collapseChapters(): void {
     this.chaptersEl.classList.remove('rp-show');
     this.chBtn.classList.remove('rp-active');
+    this.episodesEl.classList.remove('rp-show');
+    this.epToggleBtn.classList.remove('rp-active');
   }
 
   render(snap: PlaybackSnapshot): void {
     const prevId = this.currentSnap?.item?.videoId;
     const prevHadChapters = (this.currentSnap?.chapters.length || 0) >= 2;
+    const prevHadEpisodes = (this.currentSnap?.episodes?.length || 0) >= 2;
+    const prevEpKey = `${this.currentSnap?.activeEpisodeVideoId || ''}#${this.currentSnap?.activeEpisodePage || 1}`;
     this.currentSnap = snap;
 
     const hasTrack = !!snap.item;
@@ -314,6 +456,8 @@ export class PlayerDock {
       this.authorEl.textContent = '从搜索选一首开始播放';
       this.authorEl.title = '';
       this.chaptersEl.classList.remove('rp-show');
+      this.episodesEl.classList.remove('rp-show');
+      this.epToggleBtn.classList.remove('rp-active');
     }
 
     this.dotEl.classList.toggle('rp-on', snap.status === 'playing');
@@ -346,7 +490,28 @@ export class PlayerDock {
       this.chaptersEl.classList.remove('rp-show');
       this.chBtn.classList.remove('rp-active');
     } else if (this.chaptersEl.classList.contains('rp-show')) {
-      this.renderChapters();
+      this.renderChapters(false);
+    }
+
+    // B站分P / 视频合集选集指示与折叠抽屉
+    const eps = snap.episodes || [];
+    const hasEpisodes = hasTrack && eps.length >= 2;
+    this.epNowEl.classList.toggle('rp-show', hasEpisodes);
+    this.epToggleBtn.classList.toggle('rp-show', hasEpisodes);
+    const curEpKey = `${snap.activeEpisodeVideoId || ''}#${snap.activeEpisodePage || 1}`;
+    if (hasEpisodes) {
+      const epIdx = Math.max(0, this.findActiveEpisodeIdx(snap));
+      const curEp = eps[epIdx];
+      this.epNowBadgeEl.textContent = `P${curEp.index}`;
+      this.epNowTitleEl.textContent = curEp.title;
+      this.epNowEl.title = `当前播放：P${curEp.index} · ${curEp.title}（点击展开/收起选集）`;
+      this.epToggleTxEl.textContent = `选集 ${epIdx + 1}/${eps.length}`;
+      if (this.episodesEl.classList.contains('rp-show')) {
+        this.renderEpisodes(prevEpKey !== curEpKey);
+      }
+    } else {
+      this.episodesEl.classList.remove('rp-show');
+      this.epToggleBtn.classList.remove('rp-active');
     }
 
     // 真实状态微标（含音源来源，无虚标）
@@ -363,7 +528,11 @@ export class PlayerDock {
       this.engineTextEl.textContent = `${srcLabel} · 已暂停`;
     }
 
-    if (prevId !== snap.item?.videoId || prevHadChapters !== hasChapters) {
+    if (
+      prevId !== snap.item?.videoId ||
+      prevHadChapters !== hasChapters ||
+      prevHadEpisodes !== hasEpisodes
+    ) {
       this.handlers.onLayoutChanged();
     }
   }

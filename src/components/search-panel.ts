@@ -7,7 +7,7 @@ export interface SearchPanelHandlers {
   onClose: () => void;
   onPlayTrack: (item: Track) => void;
   onAddToQueue: (item: Track) => void;
-  onDirectPlayId: (videoId: string, source: MediaSource) => void;
+  onDirectPlayId: (videoId: string, source: MediaSource, page?: number) => void;
   onSearchSubmit: (q: string, source: MediaSource) => Promise<{ items: Track[]; hasMore: boolean }>;
   onSearchMore: () => Promise<{ items: Track[]; hasMore: boolean }>;
   onSuggest: (q: string, source: MediaSource) => Promise<string[]>;
@@ -254,7 +254,7 @@ export class SearchPanel {
         this.qEl.value = '';
         this.qClearBtn.classList.remove('rp-show');
         this.hideSuggest();
-        this.handlers.onDirectPlayId(direct.videoId, direct.source);
+        this.handlers.onDirectPlayId(direct.videoId, direct.source, direct.page);
       }
     });
 
@@ -660,7 +660,7 @@ export class SearchPanel {
     if (direct) {
       this.qEl.value = '';
       this.qClearBtn.classList.remove('rp-show');
-      this.handlers.onDirectPlayId(direct.videoId, direct.source);
+      this.handlers.onDirectPlayId(direct.videoId, direct.source, direct.page);
       return;
     }
 

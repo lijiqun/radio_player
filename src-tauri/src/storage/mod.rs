@@ -1,4 +1,4 @@
-use crate::models::{AppSettings, LastSession, PersistedState, Track};
+use crate::models::{AppSettings, CollectionProgress, LastSession, PersistedState, Track};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -46,9 +46,29 @@ pub fn clear_progress(state: &mut PersistedState, video_id: &str) {
 }
 
 pub fn clear_all_progress(state: &mut PersistedState) -> usize {
-    let count = state.progress_map.len();
+    let count = state.progress_map.len() + state.collection_progress.len();
     state.progress_map.clear();
+    state.collection_progress.clear();
     count
+}
+
+pub fn set_collection_progress(
+    state: &mut PersistedState,
+    key: &str,
+    progress: Option<CollectionProgress>,
+) {
+    let k = key.trim();
+    if k.is_empty() {
+        return;
+    }
+    match progress {
+        Some(p) => {
+            state.collection_progress.insert(k.to_string(), p);
+        }
+        None => {
+            state.collection_progress.remove(k);
+        }
+    }
 }
 
 pub fn set_queue(state: &mut PersistedState, queue: Vec<Track>, q_index: i32) {
@@ -143,6 +163,7 @@ mod tests {
             pub_text: "1年前".to_string(),
             source: "youtube".to_string(),
             thumb: String::new(),
+            page: None,
         });
         st.q_index = 0;
         set_progress(&mut st, "dQw4w9WgXcQ", 42);
@@ -155,5 +176,57 @@ mod tests {
         assert_eq!(loaded.queue.len(), 1);
         assert_eq!(loaded.q_index, 0);
         assert_eq!(loaded.progress_map.get("dQw4w9WgXcQ").copied(), Some(42));
+    }
+
+    #[test]
+    fn collection_progress_roundtrip_and_clear() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("radio_player_col_test_{}.json", nonce));
+        let mut st = PersistedState::default();
+        set_progress(&mut st, "single123", 15);
+        set_collection_progress(
+            &mut st,
+            "BV17o4y1K7m1",
+            Some(CollectionProgress {
+                video_id: "BV17o4y1K7m1".to_string(),
+                page: 35,
+                seconds: 102,
+                title: "青花瓷".to_string(),
+                updated_at: 1700000000,
+            }),
+        );
+        save_state_atomic(&path, &st).unwrap();
+        let mut loaded = load_state_from_path(&path);
+        let _ = fs::remove_file(&path);
+
+        let cp = loaded
+            .collection_progress
+            .get("BV17o4y1K7m1")
+            .expect("missing collection progress");
+        assert_eq!(cp.page, 35);
+        assert_eq!(cp.seconds, 102);
+        assert_eq!(cp.title, "青花瓷");
+
+        set_collection_progress(&mut loaded, "BV17o4y1K7m1", None);
+        assert!(loaded.collection_progress.is_empty());
+
+        set_collection_progress(
+            &mut loaded,
+            "season:2410056",
+            Some(CollectionProgress {
+                video_id: "BV1VMwbztE2e".to_string(),
+                page: 1,
+                seconds: 88,
+                title: "第二集".to_string(),
+                updated_at: 1700000100,
+            }),
+        );
+        let cleared = clear_all_progress(&mut loaded);
+        assert_eq!(cleared, 2);
+        assert!(loaded.progress_map.is_empty());
+        assert!(loaded.collection_progress.is_empty());
     }
 }

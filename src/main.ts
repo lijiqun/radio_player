@@ -68,6 +68,11 @@ let snapshot: PlaybackSnapshot = {
   muted: false,
   engine: 'iframe',
   chapters: [],
+  episodes: [],
+  activeEpisodeVideoId: '',
+  activeEpisodePage: 1,
+  collectionKind: '',
+  collectionTitle: '',
 };
 let activePopup: ActivePopup = 'none';
 let backfillRunning = false;
@@ -329,9 +334,18 @@ async function bootstrap(): Promise<void> {
     onClose: () => setPopup('none'),
     onPlayTrack: (it) => playAndPromote(it),
     onAddToQueue: (it) => addToQueue(it),
-    onDirectPlayId: (vid, src) => {
-      playAndPromote({ videoId: vid, source: src, title: `视频 ${vid}`, channel: '', duration: '', vc: 0 });
-      showToast(`直接播放 ${src === 'bilibili' ? 'B站 ' : ''}${vid}`, 'info');
+    onDirectPlayId: (vid, src, page) => {
+      playAndPromote({
+        videoId: vid,
+        source: src,
+        title: `视频 ${vid}`,
+        channel: '',
+        duration: '',
+        vc: 0,
+        page,
+      });
+      const pTip = page && page > 1 ? ` P${page}` : '';
+      showToast(`直接播放 ${src === 'bilibili' ? 'B站 ' : ''}${vid}${pTip}`, 'info');
     },
     onSearchSubmit: (q, src) => ipc.searchVideos(q, src),
     onSearchMore: () => ipc.searchMore(),
@@ -400,9 +414,10 @@ async function bootstrap(): Promise<void> {
       }
     },
     onClearProgress: async () => {
-      if (!window.confirm('清空所有曲目的断点续播进度吗？')) return;
+      if (!window.confirm('清空所有曲目与合集的断点续播进度吗？')) return;
       const n = await ipc.clearAllProgress();
       state.progressMap = {};
+      state.collectionProgress = {};
       showToast(`已清空 ${n} 条播放进度`, 'success');
     },
     onLayoutChanged: scheduleResize,
@@ -497,7 +512,10 @@ async function bootstrap(): Promise<void> {
       prev.item?.videoId === snapshot.item?.videoId &&
       prev.status === snapshot.status &&
       prev.engine === snapshot.engine &&
-      prev.chapters.length === snapshot.chapters.length;
+      prev.chapters.length === snapshot.chapters.length &&
+      prev.episodes.length === snapshot.episodes.length &&
+      prev.activeEpisodeVideoId === snapshot.activeEpisodeVideoId &&
+      prev.activeEpisodePage === snapshot.activeEpisodePage;
     if (onlyProgressChanged) {
       dock.render(snapshot);
     } else {

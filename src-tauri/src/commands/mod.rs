@@ -343,7 +343,8 @@ pub async fn get_video_detail(
         resolve_effective_proxy(&guard.settings)
     };
     if source.as_deref() == Some("bilibili") || crate::bilibili::is_bvid(&video_id) {
-        return crate::bilibili::get_video_detail(&video_id, proxy.as_deref()).await;
+        return crate::bilibili::get_video_detail(&state.bili_session, &video_id, proxy.as_deref())
+            .await;
     }
     let url = format!("https://www.youtube.com/watch?v={}&hl=zh-CN", urlencoding::encode(&video_id));
     let html = fetch_html(&url, proxy.as_deref()).await?;
@@ -363,6 +364,10 @@ pub async fn get_video_detail(
         title: None,
         channel: None,
         thumb: None,
+        episodes: Vec::new(),
+        collection_kind: String::new(),
+        collection_key: String::new(),
+        collection_title: None,
     })
 }
 
@@ -469,15 +474,26 @@ pub async fn batch_fill_durations(
         return Ok(std::collections::HashMap::new());
     }
 
+    let has_bili = unique.iter().any(|id| crate::bilibili::is_bvid(id));
+    let bili_cookie = if has_bili {
+        crate::bilibili::get_cookie_header(&state.bili_session, proxy.as_deref()).await
+    } else {
+        String::new()
+    };
+
     let sem = std::sync::Arc::new(Semaphore::new(3));
     let mut handles = Vec::new();
     for id in unique {
         let p = proxy.clone();
         let s = sem.clone();
+        let c = bili_cookie.clone();
         handles.push(tokio::spawn(async move {
             let _permit = s.acquire().await.ok()?;
             if crate::bilibili::is_bvid(&id) {
-                let detail = crate::bilibili::get_video_detail(&id, p.as_deref()).await.ok()?;
+                let detail =
+                    crate::bilibili::get_video_detail_with_cookie(&id, &c, p.as_deref())
+                        .await
+                        .ok()?;
                 let dur = detail.duration?;
                 return Some((id, dur));
             }
@@ -593,6 +609,17 @@ pub async fn save_progress(
 ) -> Result<(), String> {
     let mut guard = state.persisted.lock().await;
     storage::set_progress(&mut guard, &video_id, seconds);
+    storage::save_state_atomic(&state.state_path, &guard)
+}
+
+#[tauri::command]
+pub async fn save_collection_progress(
+    state: State<'_, AppState>,
+    key: String,
+    progress: Option<crate::models::CollectionProgress>,
+) -> Result<(), String> {
+    let mut guard = state.persisted.lock().await;
+    storage::set_collection_progress(&mut guard, &key, progress);
     storage::save_state_atomic(&state.state_path, &guard)
 }
 
@@ -850,9 +877,18 @@ pub async fn web_player_load(
     volume: u8,
     muted: bool,
     source: Option<String>,
+    page: Option<u32>,
 ) -> Result<(), String> {
     let src = source.as_deref().unwrap_or("youtube");
-    crate::engine::web_player::load_video(&app, src, video_id.trim(), start_seconds, volume, muted)
+    crate::engine::web_player::load_video(
+        &app,
+        src,
+        video_id.trim(),
+        start_seconds,
+        volume,
+        muted,
+        page.unwrap_or(1),
+    )
 }
 
 #[tauri::command]
