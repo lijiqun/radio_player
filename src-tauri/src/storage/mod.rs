@@ -141,6 +141,8 @@ mod tests {
             duration: "3:33".to_string(),
             vc: 1000,
             pub_text: "1年前".to_string(),
+            source: "youtube".to_string(),
+            thumb: String::new(),
         });
         st.q_index = 0;
         set_progress(&mut st, "dQw4w9WgXcQ", 42);

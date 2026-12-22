@@ -1,7 +1,7 @@
 [package]
 name = "radio_player"
-version = "0.4.1"
-description = "YouTube 音频点唱机 · 小柴犬柴音音桌面版"
+version = "0.5.0"
+description = "柴音音 · 多源桌面音频点唱机（YouTube / 哔哩哔哩）"
 authors = ["leequn"]
 edition = "2021"
 

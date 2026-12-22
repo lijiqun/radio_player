@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import type {
   AppSettings,
   BootstrapPayload,
+  MediaSource,
   PersistedState,
   PlaybackSnapshot,
   ProxyTestResult,
@@ -16,12 +17,15 @@ export const ipc = {
   syncPlaybackSnapshot: (snapshot: PlaybackSnapshot) =>
     invoke<void>('sync_playback_snapshot', { snapshot }),
 
-  searchVideos: (q: string) => invoke<SearchResponse>('search_videos', { q }),
+  searchVideos: (q: string, source?: MediaSource) =>
+    invoke<SearchResponse>('search_videos', { q, source: source ?? null }),
   searchMore: () => invoke<SearchResponse>('search_more'),
-  searchSuggest: (q: string) => invoke<string[]>('search_suggest', { q }),
-  getVideoDetail: (videoId: string) => invoke<VideoDetail>('get_video_detail', { videoId }),
-  getAuthorVideos: (videoId: string, author: string, preferHot: boolean) =>
-    invoke<Track[]>('get_author_videos', { videoId, author, preferHot }),
+  searchSuggest: (q: string, source?: MediaSource) =>
+    invoke<string[]>('search_suggest', { q, source: source ?? null }),
+  getVideoDetail: (videoId: string, source?: MediaSource) =>
+    invoke<VideoDetail>('get_video_detail', { videoId, source: source ?? null }),
+  getAuthorVideos: (videoId: string, author: string, preferHot: boolean, source?: MediaSource) =>
+    invoke<Track[]>('get_author_videos', { videoId, author, preferHot, source: source ?? null }),
   batchFillDurations: (videoIds: string[]) =>
     invoke<Record<string, string>>('batch_fill_durations', { videoIds }),
 
@@ -54,16 +58,24 @@ export const ipc = {
     invoke<void>('move_pet_window', { offsetX, offsetY }),
   finishPetDrag: () => invoke<boolean>('finish_pet_drag'),
   setPetEdgeDock: (dock: boolean) => invoke<void>('set_pet_edge_dock', { dock }),
-  webPlayerLoad: (videoId: string, startSeconds: number, volume: number, muted: boolean) =>
+  webPlayerLoad: (
+    videoId: string,
+    startSeconds: number,
+    volume: number,
+    muted: boolean,
+    source?: MediaSource
+  ) =>
     invoke<void>('web_player_load', {
       videoId,
       startSeconds: Math.floor(startSeconds || 0),
       volume: Math.min(100, Math.max(0, Math.round(volume))),
       muted: !!muted,
+      source: source ?? null,
     }),
   webPlayerCmd: (cmd: string, arg?: number) =>
     invoke<void>('web_player_cmd', { cmd, arg: arg ?? null }),
   openYoutubeLogin: () => invoke<void>('open_youtube_login'),
+  openBilibiliLogin: () => invoke<void>('open_bilibili_login'),
   logFrontendDiag: (windowLabel: string, message: string) =>
     invoke<void>('log_frontend_diag', { windowLabel, message }).catch(() => {}),
   quitApp: () => invoke<void>('quit_app'),

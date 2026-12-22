@@ -1,4 +1,4 @@
-import type { ThemeMeta } from '../types/models';
+import type { MediaSource, ThemeMeta, Track } from '../types/models';
 
 export const THEMES: ThemeMeta[] = [
   { id: 'dark', name: '经典深灰', orb: 'linear-gradient(135deg,#31384a 0%,#1f2430 56%,#06a7ff 57%,#2563eb 100%)' },
@@ -62,4 +62,44 @@ export function extractVideoId(raw: string): string | null {
 
 export function ytThumbUrl(videoId: string): string {
   return `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`;
+}
+
+export function resolveTrackSource(
+  track?: Pick<Track, 'videoId' | 'source'> | null
+): MediaSource {
+  if (track?.source === 'bilibili') return 'bilibili';
+  if (/^BV[0-9A-Za-z]{10}$/i.test(track?.videoId || '')) return 'bilibili';
+  return 'youtube';
+}
+
+export function extractDirectMedia(
+  raw: string
+): { source: MediaSource; videoId: string } | null {
+  const trimmed = raw.trim();
+  const bv = trimmed.match(/(?:bilibili\.com\/video\/|\b)(BV[0-9A-Za-z]{10})\b/i);
+  if (bv) {
+    return { source: 'bilibili', videoId: 'BV' + bv[1].slice(2) };
+  }
+  const yt = extractVideoId(trimmed);
+  if (yt) {
+    return { source: 'youtube', videoId: yt };
+  }
+  return null;
+}
+
+export function trackThumbUrl(
+  track: Pick<Track, 'videoId' | 'source' | 'thumb'>
+): string {
+  if (track.thumb) return track.thumb;
+  if (resolveTrackSource(track) === 'bilibili') return '';
+  return ytThumbUrl(track.videoId);
+}
+
+export function trackExternalUrl(
+  track: Pick<Track, 'videoId' | 'source'>
+): string {
+  if (resolveTrackSource(track) === 'bilibili') {
+    return `https://www.bilibili.com/video/${track.videoId}`;
+  }
+  return `https://www.youtube.com/watch?v=${track.videoId}`;
 }

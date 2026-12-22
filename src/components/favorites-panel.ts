@@ -1,4 +1,5 @@
 import type { RowState, Track } from '../types/models';
+import { resolveTrackSource } from '../utils/format';
 import { ICON_BOOKMARK, ICON_X } from '../utils/icons';
 
 export interface FavoritesPanelHandlers {
@@ -64,7 +65,11 @@ export class FavoritesPanel {
             : st === 'queued'
               ? '已在队列'
               : it.channel || '';
-      const parts = [label];
+      const parts = [];
+      if (resolveTrackSource(it) === 'bilibili') {
+        parts.push('B站');
+      }
+      if (label) parts.push(label);
       if (st && it.channel) parts.push(it.channel);
       if (it.duration) parts.push(it.duration);
       sub.textContent = parts.filter(Boolean).join(' · ');

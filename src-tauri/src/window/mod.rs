@@ -12,7 +12,7 @@ pub const PANEL_WIDTH: f64 = 324.0; // 300px 卡片 + 左右各 12px 阴影留�
 pub const HUD_WIDTH: f64 = 236.0;
 pub const HUD_HEIGHT: f64 = 54.0;
 pub const TRAY_MENU_WIDTH: f64 = 276.0;
-pub const TRAY_MENU_HEIGHT: f64 = 376.0;
+pub const TRAY_MENU_HEIGHT: f64 = 444.0;
 pub const GAP: f64 = 8.0;
 
 #[cfg(windows)]
@@ -205,7 +205,7 @@ pub fn create_app_windows(
 
     let panel_builder = apply_platform_webview_args(
         WebviewWindowBuilder::new(app, "panel", WebviewUrl::App("panel.html".into()))
-            .title("YouTube 音频点唱机")
+            .title("柴音音")
             .inner_size(PANEL_WIDTH, 220.0)
             .transparent(true)
             .decorations(false)

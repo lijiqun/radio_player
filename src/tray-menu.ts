@@ -1,5 +1,6 @@
 import './styles/themes.css';
 import './styles/tray-menu.css';
+import pkg from '../package.json';
 import { listen } from '@tauri-apps/api/event';
 import { ipc } from './services/ipc';
 import type { PersistedState, PlaybackSnapshot } from './types/models';
@@ -77,6 +78,11 @@ function render(): void {
 
   rootEl.innerHTML = `
     <div class="tm-card" role="menu">
+      <div class="tm-header">
+        <span class="tm-brand">柴音音</span>
+        <span class="tm-ver">v${pkg.version}</span>
+      </div>
+      <div class="tm-sep" role="separator"></div>
       <div class="tm-group">
         <button class="tm-item" type="button" data-action="toggle_pet" role="menuitem">
           <span class="tm-ico" id="tm-ico-pet">${petVisible ? ICON_EYE_OFF : ICON_EYE}</span>
@@ -124,6 +130,10 @@ function render(): void {
           <span class="tm-ico">${ICON_USER}</span>
           <span class="tm-label">登录 YouTube 账号</span>
         </button>
+        <button class="tm-item" type="button" data-action="bilibili_login" role="menuitem">
+          <span class="tm-ico">${ICON_USER}</span>
+          <span class="tm-label">登录哔哩哔哩账号</span>
+        </button>
         <button class="tm-item" type="button" data-action="open_data_dir" role="menuitem">
           <span class="tm-ico">${ICON_FOLDER}</span>
           <span class="tm-label">打开诊断日志目录</span>
@@ -140,7 +150,7 @@ function render(): void {
         <span class="tm-vsep" aria-hidden="true"></span>
         <button class="tm-foot-btn tm-quit" type="button" data-action="quit" role="menuitem">
           <span class="tm-ico">${ICON_LOGOUT}</span>
-          <span>退出点唱机</span>
+          <span>退出柴音音</span>
         </button>
       </div>
 

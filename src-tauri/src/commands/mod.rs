@@ -53,12 +53,14 @@ async fn search_scrape(state: &AppState, q: &str, proxy_url: Option<&str>) -> Re
 
     {
         let mut ctx = state.search_ctx.lock().await;
+        ctx.source = "youtube".to_string();
         ctx.q = q.to_string();
         ctx.mode = "scrape".to_string();
         ctx.token = token;
         ctx.api_key = api_key;
         ctx.client_ver = client_ver;
         ctx.api_token.clear();
+        ctx.bili_page = 1;
         ctx.done = !has_more;
     }
 
@@ -168,7 +170,11 @@ pub async fn sync_playback_snapshot(
 }
 
 #[tauri::command]
-pub async fn search_videos(state: State<'_, AppState>, q: String) -> Result<SearchResponse, String> {
+pub async fn search_videos(
+    state: State<'_, AppState>,
+    q: String,
+    source: Option<String>,
+) -> Result<SearchResponse, String> {
     let query = q.trim().to_string();
     if query.is_empty() {
         return Ok(SearchResponse {
@@ -177,22 +183,59 @@ pub async fn search_videos(state: State<'_, AppState>, q: String) -> Result<Sear
             mode: "scrape".to_string(),
         });
     }
-    let (api_key, proxy) = {
+    let (api_key, proxy, default_src) = {
         let guard = state.persisted.lock().await;
-        (guard.settings.api_key.trim().to_string(), resolve_effective_proxy(&guard.settings))
+        (
+            guard.settings.api_key.trim().to_string(),
+            resolve_effective_proxy(&guard.settings),
+            guard.settings.source.clone(),
+        )
     };
+    let active_src = source
+        .map(|s| s.trim().to_lowercase())
+        .filter(|s| s == "youtube" || s == "bilibili")
+        .unwrap_or_else(|| {
+            if default_src == "bilibili" {
+                "bilibili".to_string()
+            } else {
+                "youtube".to_string()
+            }
+        });
+
+    if active_src == "bilibili" {
+        let (items, has_more) =
+            crate::bilibili::search_videos(&state.bili_session, &query, 1, None, proxy.as_deref())
+                .await?;
+        {
+            let mut ctx = state.search_ctx.lock().await;
+            ctx.source = "bilibili".to_string();
+            ctx.q = query;
+            ctx.mode = "bilibili".to_string();
+            ctx.token.clear();
+            ctx.api_token.clear();
+            ctx.bili_page = 1;
+            ctx.done = !has_more;
+        }
+        return Ok(SearchResponse {
+            items,
+            has_more,
+            mode: "bilibili".to_string(),
+        });
+    }
 
     if !api_key.is_empty() {
         if let Ok((items, next_token)) = api_v3::search_api_v3(&query, &api_key, "", proxy.as_deref()).await {
             let has_more = !next_token.is_empty();
             {
                 let mut ctx = state.search_ctx.lock().await;
+                ctx.source = "youtube".to_string();
                 ctx.q = query;
                 ctx.mode = "api".to_string();
                 ctx.token.clear();
                 ctx.api_key = api_key;
                 ctx.client_ver.clear();
                 ctx.api_token = next_token;
+                ctx.bili_page = 1;
                 ctx.done = !has_more;
             }
             return Ok(SearchResponse {
@@ -212,15 +255,42 @@ pub async fn search_more(state: State<'_, AppState>) -> Result<SearchResponse, S
         let guard = state.persisted.lock().await;
         resolve_effective_proxy(&guard.settings)
     };
-    let (mode, q, api_key, api_token, done) = {
+    let (source, mode, q, api_key, api_token, bili_page, done) = {
         let ctx = state.search_ctx.lock().await;
-        (ctx.mode.clone(), ctx.q.clone(), ctx.api_key.clone(), ctx.api_token.clone(), ctx.done)
+        (
+            ctx.source.clone(),
+            ctx.mode.clone(),
+            ctx.q.clone(),
+            ctx.api_key.clone(),
+            ctx.api_token.clone(),
+            ctx.bili_page,
+            ctx.done,
+        )
     };
     if done || q.is_empty() {
         return Ok(SearchResponse {
             items: Vec::new(),
             has_more: false,
             mode,
+        });
+    }
+    if source == "bilibili" {
+        let next_page = bili_page.saturating_add(1).max(2);
+        let (items, has_more) = crate::bilibili::search_videos(
+            &state.bili_session,
+            &q,
+            next_page,
+            None,
+            proxy.as_deref(),
+        )
+        .await?;
+        let mut ctx = state.search_ctx.lock().await;
+        ctx.bili_page = next_page;
+        ctx.done = !has_more;
+        return Ok(SearchResponse {
+            items,
+            has_more,
+            mode: "bilibili".to_string(),
         });
     }
     if mode == "api" {
@@ -240,20 +310,41 @@ pub async fn search_more(state: State<'_, AppState>) -> Result<SearchResponse, S
 }
 
 #[tauri::command]
-pub async fn search_suggest(state: State<'_, AppState>, q: String) -> Result<Vec<String>, String> {
-    let proxy = {
+pub async fn search_suggest(
+    state: State<'_, AppState>,
+    q: String,
+    source: Option<String>,
+) -> Result<Vec<String>, String> {
+    let (proxy, default_src) = {
         let guard = state.persisted.lock().await;
-        resolve_effective_proxy(&guard.settings)
+        (
+            resolve_effective_proxy(&guard.settings),
+            guard.settings.source.clone(),
+        )
     };
+    let active_src = source
+        .map(|s| s.trim().to_lowercase())
+        .filter(|s| s == "youtube" || s == "bilibili")
+        .unwrap_or(default_src);
+    if active_src == "bilibili" {
+        return crate::bilibili::fetch_suggest(q.trim(), proxy.as_deref()).await;
+    }
     suggest::fetch_suggest(q.trim(), proxy.as_deref()).await
 }
 
 #[tauri::command]
-pub async fn get_video_detail(state: State<'_, AppState>, video_id: String) -> Result<VideoDetail, String> {
+pub async fn get_video_detail(
+    state: State<'_, AppState>,
+    video_id: String,
+    source: Option<String>,
+) -> Result<VideoDetail, String> {
     let proxy = {
         let guard = state.persisted.lock().await;
         resolve_effective_proxy(&guard.settings)
     };
+    if source.as_deref() == Some("bilibili") || crate::bilibili::is_bvid(&video_id) {
+        return crate::bilibili::get_video_detail(&video_id, proxy.as_deref()).await;
+    }
     let url = format!("https://www.youtube.com/watch?v={}&hl=zh-CN", urlencoding::encode(&video_id));
     let html = fetch_html(&url, proxy.as_deref()).await?;
     let chapters = parser::extract_chapters(&html);
@@ -269,6 +360,9 @@ pub async fn get_video_detail(state: State<'_, AppState>, video_id: String) -> R
         chapters,
         channel_id,
         duration,
+        title: None,
+        channel: None,
+        thumb: None,
     })
 }
 
@@ -278,11 +372,23 @@ pub async fn get_author_videos(
     video_id: String,
     author: String,
     prefer_hot: bool,
+    source: Option<String>,
 ) -> Result<Vec<Track>, String> {
     let proxy = {
         let guard = state.persisted.lock().await;
         resolve_effective_proxy(&guard.settings)
     };
+
+    if source.as_deref() == Some("bilibili") || crate::bilibili::is_bvid(&video_id) {
+        return crate::bilibili::get_author_videos(
+            &state.bili_session,
+            &video_id,
+            &author,
+            prefer_hot,
+            proxy.as_deref(),
+        )
+        .await;
+    }
 
     let cached_cid = state.channel_id_cache.lock().await.get(&video_id).cloned();
     let cid = if cached_cid.is_some() {
@@ -370,6 +476,11 @@ pub async fn batch_fill_durations(
         let s = sem.clone();
         handles.push(tokio::spawn(async move {
             let _permit = s.acquire().await.ok()?;
+            if crate::bilibili::is_bvid(&id) {
+                let detail = crate::bilibili::get_video_detail(&id, p.as_deref()).await.ok()?;
+                let dur = detail.duration?;
+                return Some((id, dur));
+            }
             let url = format!("https://www.youtube.com/watch?v={}&hl=zh-CN", urlencoding::encode(&id));
             let html = fetch_html(&url, p.as_deref()).await.ok()?;
             let dur = parser::extract_duration_from_watch(&html)?;
@@ -645,6 +756,9 @@ pub async fn tray_menu_action(
         "youtube_login" => {
             let _ = crate::engine::web_player::open_login_window(&app);
         }
+        "bilibili_login" => {
+            let _ = crate::engine::web_player::open_bilibili_login(&app);
+        }
         "open_data_dir" => {
             let dir = state.app_data_dir.clone();
             let _ = std::fs::create_dir_all(&dir);
@@ -735,8 +849,10 @@ pub async fn web_player_load(
     start_seconds: u64,
     volume: u8,
     muted: bool,
+    source: Option<String>,
 ) -> Result<(), String> {
-    crate::engine::web_player::load_video(&app, video_id.trim(), start_seconds, volume, muted)
+    let src = source.as_deref().unwrap_or("youtube");
+    crate::engine::web_player::load_video(&app, src, video_id.trim(), start_seconds, volume, muted)
 }
 
 #[tauri::command]
@@ -747,6 +863,11 @@ pub async fn web_player_cmd(app: AppHandle, cmd: String, arg: Option<f64>) -> Re
 #[tauri::command]
 pub async fn open_youtube_login(app: AppHandle) -> Result<(), String> {
     crate::engine::web_player::open_login_window(&app)
+}
+
+#[tauri::command]
+pub async fn open_bilibili_login(app: AppHandle) -> Result<(), String> {
+    crate::engine::web_player::open_bilibili_login(&app)
 }
 
 #[tauri::command]

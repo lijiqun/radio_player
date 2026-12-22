@@ -1,3 +1,5 @@
+export type MediaSource = 'youtube' | 'bilibili';
+
 export interface Track {
   videoId: string;
   title: string;
@@ -5,6 +7,8 @@ export interface Track {
   duration: string;
   vc: number;
   pub?: string;
+  source?: MediaSource;
+  thumb?: string;
 }
 
 export interface Chapter {
@@ -23,6 +27,9 @@ export interface VideoDetail {
   chapters: Chapter[];
   channelId: string | null;
   duration: string | null;
+  title?: string | null;
+  channel?: string | null;
+  thumb?: string | null;
 }
 
 export interface LastSession {
@@ -53,6 +60,7 @@ export interface AppSettings {
   petY: number | null;
   petEdgeDocked: boolean;
   ytdlpCookieSource?: string;
+  source: MediaSource;
 }
 
 export interface PersistedState {
@@ -115,6 +123,7 @@ export function createDefaultPersistedState(): PersistedState {
       petY: null,
       petEdgeDocked: false,
       ytdlpCookieSource: 'none',
+      source: 'youtube',
     },
     queue: [],
     qIndex: -1,

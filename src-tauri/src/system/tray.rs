@@ -9,7 +9,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
 
     TrayIconBuilder::with_id("main-tray")
         .icon(icon)
-        .tooltip("YouTube 音频点唱机 · 柴音音")
+        .tooltip("柴音音 · 桌面音频点唱机")
         .on_tray_icon_event(|tray, event| match event {
             TrayIconEvent::Click {
                 button: MouseButton::Left,

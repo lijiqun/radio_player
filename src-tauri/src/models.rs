@@ -1,6 +1,10 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+fn default_source() -> String {
+    "youtube".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Track {
@@ -14,6 +18,10 @@ pub struct Track {
     pub vc: u64,
     #[serde(default, rename = "pub")]
     pub pub_text: String,
+    #[serde(default = "default_source")]
+    pub source: String,
+    #[serde(default)]
+    pub thumb: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -37,6 +45,12 @@ pub struct VideoDetail {
     pub chapters: Vec<Chapter>,
     pub channel_id: Option<String>,
     pub duration: Option<String>,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub channel: Option<String>,
+    #[serde(default)]
+    pub thumb: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -94,6 +108,8 @@ pub struct AppSettings {
     pub pet_edge_docked: bool,
     #[serde(default)]
     pub ytdlp_cookie_source: String,
+    #[serde(default = "default_source")]
+    pub source: String,
 }
 
 impl Default for AppSettings {
@@ -112,6 +128,7 @@ impl Default for AppSettings {
             pet_y: None,
             pet_edge_docked: false,
             ytdlp_cookie_source: String::new(),
+            source: default_source(),
         }
     }
 }
@@ -202,24 +219,28 @@ pub struct ProxyTestResult {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchCtx {
+    pub source: String,
     pub q: String,
     pub mode: String,
     pub token: String,
     pub api_key: String,
     pub client_ver: String,
     pub api_token: String,
+    pub bili_page: u32,
     pub done: bool,
 }
 
 impl Default for SearchCtx {
     fn default() -> Self {
         Self {
+            source: String::new(),
             q: String::new(),
             mode: String::new(),
             token: String::new(),
             api_key: String::new(),
             client_ver: String::new(),
             api_token: String::new(),
+            bili_page: 1,
             done: true,
         }
     }

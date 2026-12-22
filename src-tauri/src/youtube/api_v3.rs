@@ -84,6 +84,8 @@ pub async fn search_api_v3(
                 duration: String::new(),
                 vc: 0,
                 pub_text,
+                source: "youtube".to_string(),
+                thumb: String::new(),
             });
         }
     }

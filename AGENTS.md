@@ -4,10 +4,10 @@
 
 ## 一、项目定位
 
-- **项目名称**：`radio_player`（YouTube 音频点唱机 Windows 桌面版）
+- **项目名称**：**柴音音**（仓库名 `radio_player`，多源桌面音频点唱机：YouTube / 哔哩哔哩）
 - **源参考脚本**：`<WS_ROOT>/02personal/userscript_dev/YouTube音频点唱机/YouTube音频点唱机.user.js`（v1.2.75，研究与版本记录见同目录 `研究与实现记录.md`）
 - **目标平台**：优先 **Windows 10/11**（复用系统自带 WebView2）
-- **技术架构**：**Rust + Tauri v2** + 前端 WebView（纯音频流 `yt-dlp` + 本地 `127.0.0.1` 隐藏 YouTube IFrame 双保险）
+- **技术架构**：**Rust + Tauri v2** + 前端 WebView（离屏双源官方网页引擎 `youtube.com` / `bilibili.com`）
 - **核心形态**：矢量 Q 版可换肤桌宠（SVG 分层动画，支持 6 态切换与音频律动）+ 300px 播放坞 + 4 个互斥弹窗
 
 ## 二、开发与协作边界

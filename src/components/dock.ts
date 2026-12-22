@@ -1,7 +1,7 @@
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { emit } from '@tauri-apps/api/event';
 import type { PlaybackSnapshot, Track } from '../types/models';
-import { fmtTime, getThemeMeta } from '../utils/format';
+import { fmtTime, getThemeMeta, resolveTrackSource, trackExternalUrl } from '../utils/format';
 import {
   ICON_BOOKMARK,
   ICON_FLAG,
@@ -101,7 +101,7 @@ export class PlayerDock {
         ${EMPTY_SHIBA_VINYL}
         <div class="rp-empty-copy">
           <div class="rp-empty-title">柴音音待命中</div>
-          <div class="rp-empty-sub">搜关键词或粘贴 YouTube 链接开听</div>
+          <div class="rp-empty-sub">搜关键词，或粘贴 YouTube / B站链接开听</div>
         </div>
       </div>
       <div class="rp-dock-body">
@@ -163,8 +163,8 @@ export class PlayerDock {
     this.themeBtn.addEventListener('click', () => this.handlers.onToggleSkin());
 
     this.titleEl.addEventListener('click', () => {
-      const id = this.currentSnap?.item?.videoId;
-      if (id) void openUrl(`https://www.youtube.com/watch?v=${id}`);
+      const item = this.currentSnap?.item;
+      if (item?.videoId) void openUrl(trackExternalUrl(item));
     });
     this.authorEl.addEventListener('click', () => {
       const item = this.currentSnap?.item;
@@ -349,17 +349,18 @@ export class PlayerDock {
       this.renderChapters();
     }
 
-    // 真实状态微标（无虚标）
+    // 真实状态微标（含音源来源，无虚标）
+    const srcLabel = snap.item ? (resolveTrackSource(snap.item) === 'bilibili' ? 'B站' : 'YouTube') : '';
     this.enginePillEl.classList.toggle('rp-iframe', hasTrack && snap.status === 'loading');
     this.enginePillEl.classList.toggle('rp-playing', hasTrack && snap.status === 'playing');
     if (!hasTrack) {
       this.engineTextEl.textContent = '待命';
     } else if (snap.status === 'loading') {
-      this.engineTextEl.textContent = '加载中…';
+      this.engineTextEl.textContent = `${srcLabel} · 加载中…`;
     } else if (snap.status === 'playing') {
-      this.engineTextEl.textContent = '播放中';
+      this.engineTextEl.textContent = `${srcLabel} · 播放中`;
     } else {
-      this.engineTextEl.textContent = '已暂停';
+      this.engineTextEl.textContent = `${srcLabel} · 已暂停`;
     }
 
     if (prevId !== snap.item?.videoId || prevHadChapters !== hasChapters) {

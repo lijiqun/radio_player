@@ -14,7 +14,7 @@ import {
   type ToastPayload,
   type Track,
 } from './types/models';
-import { fmtTime } from './utils/format';
+import { fmtTime, resolveTrackSource } from './utils/format';
 
 let state: PersistedState = createDefaultPersistedState();
 let engine: DualAudioEngine | null = null;
@@ -131,7 +131,8 @@ async function startPlayTrack(item: Track): Promise<void> {
     saveProgressFor(currentItem.videoId, currentTime);
   }
 
-  currentItem = { ...item };
+  const src = resolveTrackSource(item);
+  currentItem = { ...item, source: src };
   currentTime = 0;
   currentDuration = 0;
   currentChapters = [];
@@ -147,13 +148,29 @@ async function startPlayTrack(item: Track): Promise<void> {
   state.lastSession = { item: currentItem, ts: Date.now() };
   void ipc.saveLastSession(currentItem, Date.now());
 
-  // 后台并发抓取详情（章节 + 时长）
-  void ipc.getVideoDetail(item.videoId).then((detail) => {
+  // 后台并发抓取详情（章节 + 时长 + B站直链补全标题/作者/封面）
+  void ipc.getVideoDetail(item.videoId, src).then((detail) => {
     if (seq !== activePlaySeq || currentItem?.videoId !== item.videoId) return;
     currentChapters = detail.chapters || [];
+    let metaDirty = false;
+    if (detail.title && (!currentItem.title || currentItem.title.startsWith('视频 '))) {
+      currentItem.title = detail.title;
+      metaDirty = true;
+    }
+    if (detail.channel && !currentItem.channel) {
+      currentItem.channel = detail.channel;
+      metaDirty = true;
+    }
+    if (detail.thumb && !currentItem.thumb) {
+      currentItem.thumb = detail.thumb;
+      metaDirty = true;
+    }
     if (detail.duration && currentItem && currentItem.duration !== detail.duration) {
       currentItem.duration = detail.duration;
       backfillDurationInMemory(item.videoId, detail.duration);
+    }
+    if (metaDirty) {
+      backfillMetaInMemory(item.videoId, currentItem.title, currentItem.channel, currentItem.thumb || '');
     }
     pushSnapshot(true);
   }).catch(() => {});
@@ -162,12 +179,40 @@ async function startPlayTrack(item: Track): Promise<void> {
     notifyToast('播放引擎正在初始化，请稍候', 'info');
     return;
   }
-  engine.play(item.videoId, savedSec >= 3 ? savedSec : 0);
+  engine.play(item.videoId, savedSec >= 3 ? savedSec : 0, src);
   if (savedSec >= 3) {
     restoreChecked = true;
     notifyToast(`已从 ${fmtTime(savedSec)} 续播`, 'info');
   }
   pushSnapshot(true);
+}
+
+function backfillMetaInMemory(videoId: string, title: string, channel: string, thumb: string): void {
+  let dirty = false;
+  const apply = (list: Track[]) => {
+    for (const t of list) {
+      if (t.videoId !== videoId) continue;
+      if (title && (!t.title || t.title.startsWith('视频 '))) {
+        t.title = title;
+        dirty = true;
+      }
+      if (channel && !t.channel) {
+        t.channel = channel;
+        dirty = true;
+      }
+      if (thumb && !t.thumb) {
+        t.thumb = thumb;
+        dirty = true;
+      }
+    }
+  };
+  apply(state.queue);
+  apply(state.favorites);
+  if (dirty) {
+    void ipc.saveQueue(state.queue, state.qIndex);
+    void ipc.saveFavorites(state.favorites);
+    void emit('lists:updated', { queue: state.queue, qIndex: state.qIndex, favorites: state.favorites });
+  }
 }
 
 function backfillDurationInMemory(videoId: string, durStr: string): void {

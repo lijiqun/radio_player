@@ -38,7 +38,7 @@ mod inner {
 
             let config = PlatformConfig {
                 dbus_name: "radio_player",
-                display_name: "YouTube音频点唱机",
+                display_name: "柴音音",
                 hwnd,
             };
 
@@ -92,7 +92,7 @@ mod inner {
                 let _ = c.set_metadata(MediaMetadata {
                     title: Some(title),
                     artist: if artist.is_empty() { None } else { Some(artist) },
-                    album: Some("YouTube 音频点唱机"),
+                    album: Some("柴音音"),
                     cover_url: None,
                     duration: None,
                 });

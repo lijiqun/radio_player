@@ -10,15 +10,18 @@ const PARK_Y: i32 = -24000;
 const PARK_W: f64 = 160.0;
 const PARK_H: f64 = 90.0;
 
-/// 注入到官方 https://www.youtube.com 页面的轻量状态桥（零远程 IPC 暴露，免疫 CSP/CORS/Error 150）
+/// 注入到官方 YouTube / 哔哩哔哩 网页的轻量状态桥（零远程 IPC 暴露，免疫 CSP/CORS/Error 150）
 /// 状态通过 document.title 前缀 `__RP_YT__` 单向回传给 Rust `on_document_title_changed`
 const YT_WEB_BRIDGE_JS: &str = r#"
 (function () {
-  if (!location.hostname || !location.hostname.endsWith('youtube.com')) return;
+  const host = (location.hostname || '').toLowerCase();
+  const isYoutube = host.endsWith('youtube.com');
+  const isBilibili = host.endsWith('bilibili.com');
+  if (!isYoutube && !isBilibili) return;
   if (window.__rpYtBridgeInstalled) return;
   window.__rpYtBridgeInstalled = true;
 
-  // 伪装页面可见性，避免后台/离屏窗口被 YouTube 播放器延迟起播或自动暂停
+  // 伪装页面可见性，避免后台/离屏窗口被播放器延迟起播或自动暂停
   try {
     Object.defineProperty(document, 'hidden', { get: function () { return false; }, configurable: true });
     Object.defineProperty(document, 'visibilityState', { get: function () { return 'visible'; }, configurable: true });
@@ -27,6 +30,330 @@ const YT_WEB_BRIDGE_JS: &str = r#"
     document.addEventListener('visibilitychange', function (e) { e.stopImmediatePropagation(); }, true);
     window.addEventListener('visibilitychange', function (e) { e.stopImmediatePropagation(); }, true);
   } catch (e) {}
+
+  if (isBilibili) {
+    let seq = 0;
+    let desiredVol = 100;
+    let desiredMuted = false;
+    let pendingStart = 0;
+    let appliedStartFor = '';
+    let userPaused = false;
+    let playedOnceFor = '';
+    let autoPlayTries = 0;
+    let lastPlayTryAt = 0;
+    let lastPlayErr = '';
+    let lastVid = '';
+    let lastEndedFor = '';
+    let dmDisabledFor = '';
+    let autoNextDisabledFor = '';
+    let cachedMetaVid = '';
+    let cachedTitle = '';
+    let cachedAuthor = '';
+    let lastAppliedVol = -1;
+    let lastAppliedMuted = null;
+    let lastPushedSig = '';
+
+    function parseHash() {
+      try {
+        const h = (location.hash || '').replace(/^#/, '');
+        if (!h) return;
+        const p = new URLSearchParams(h);
+        const v = p.get('rpvol');
+        const m = p.get('rpmute');
+        const s = p.get('rpstart');
+        if (v !== null && v !== '') desiredVol = Math.max(0, Math.min(100, Number(v) || 0));
+        if (m !== null && m !== '') desiredMuted = m === '1' || m === 'true';
+        if (s !== null && s !== '') pendingStart = Math.max(0, Math.floor(Number(s) || 0));
+      } catch (e) {}
+    }
+
+    function currentBvid() {
+      try {
+        const m = (location.pathname || '').match(/\/video\/(BV[0-9A-Za-z]{10})/i);
+        return m ? ('BV' + m[1].slice(2)) : '';
+      } catch (e) {
+        return '';
+      }
+    }
+
+    function getVideo() {
+      return (
+        document.querySelector('.bpx-player-video-wrap video') ||
+        document.querySelector('bwp-video') ||
+        document.querySelector('video')
+      );
+    }
+
+    function syncBiliLiteMode(isVideo) {
+      try {
+        const existing = document.getElementById('rp-bili-lite-style');
+        if (!isVideo) {
+          if (existing) existing.remove();
+          return;
+        }
+        if (!existing && document.head) {
+          const style = document.createElement('style');
+          style.id = 'rp-bili-lite-style';
+          style.textContent =
+            '#commentapp,.right-container,.left-container-under-player,.bpx-player-dm-wrap,.bpx-player-sending-area,#biliMainHeader,.pop-live-small-mode,.video-card-ad-small{display:none!important;}';
+          document.head.appendChild(style);
+        }
+      } catch (e) {}
+    }
+
+    function applyVolume(video) {
+      try {
+        if (!video) return;
+        const targetVol = Math.max(0, Math.min(1, desiredVol / 100));
+        const targetMuted = !!desiredMuted;
+        if (
+          lastAppliedVol === desiredVol &&
+          lastAppliedMuted === targetMuted &&
+          Math.abs(video.volume - targetVol) < 0.01 &&
+          video.muted === targetMuted
+        ) {
+          return;
+        }
+        video.volume = targetVol;
+        video.muted = targetMuted;
+        lastAppliedVol = desiredVol;
+        lastAppliedMuted = targetMuted;
+      } catch (e) {}
+    }
+
+    function extractBiliMeta(vid) {
+      if (cachedMetaVid === vid && cachedTitle && cachedAuthor) {
+        return { title: cachedTitle, author: cachedAuthor };
+      }
+      let title = '';
+      let author = '';
+      try {
+        const h1 = document.querySelector('h1.video-title, h1[title], .video-title');
+        if (h1 && h1.textContent) title = h1.textContent.trim();
+        const up = document.querySelector('.up-name, .up-detail-top .up-name, a.username');
+        if (up && up.textContent) author = up.textContent.trim();
+      } catch (e) {}
+      if (title || author) {
+        cachedMetaVid = vid;
+        if (title) cachedTitle = title;
+        if (author) cachedAuthor = author;
+      }
+      return { title: cachedTitle || title, author: cachedAuthor || author };
+    }
+
+    function pushState(payload) {
+      try {
+        seq += 1;
+        payload.n = seq;
+        document.title = '__RP_YT__' + JSON.stringify(payload);
+      } catch (e) {}
+    }
+
+    window.__rpYtCmd = function (cmd, arg) {
+      const video = getVideo();
+      lastPushedSig = '';
+      try {
+        switch (cmd) {
+          case 'play':
+            userPaused = false;
+            autoPlayTries = 0;
+            lastPlayTryAt = 0;
+            if (video && video.paused) video.play().catch(function () {});
+            break;
+          case 'pause':
+            userPaused = true;
+            if (video && !video.paused) video.pause();
+            break;
+          case 'seekTo': {
+            const sec = Math.max(0, Number(arg) || 0);
+            if (video) video.currentTime = sec;
+            break;
+          }
+          case 'setVolume':
+            desiredVol = Math.max(0, Math.min(100, Number(arg) || 0));
+            lastAppliedVol = -1;
+            applyVolume(video);
+            break;
+          case 'mute':
+            desiredMuted = true;
+            lastAppliedMuted = null;
+            applyVolume(video);
+            break;
+          case 'unMute':
+            desiredMuted = false;
+            lastAppliedMuted = null;
+            applyVolume(video);
+            break;
+          case 'stop':
+            userPaused = true;
+            if (video) video.pause();
+            break;
+        }
+      } catch (e) {}
+    };
+
+    parseHash();
+    window.addEventListener('hashchange', parseHash);
+
+    function biliTick() {
+      let nextDelay = 1000;
+      try {
+        const vid = currentBvid();
+        if (!vid) {
+          syncBiliLiteMode(false);
+          nextDelay = 2000;
+          return;
+        }
+        syncBiliLiteMode(true);
+
+        if (vid !== lastVid) {
+          // 防止 B 站内部自动切到推荐下一视频，交给柴音音队列接管
+          if (lastVid && lastEndedFor !== lastVid) {
+            const prevVid = lastVid;
+            lastEndedFor = prevVid;
+            const vStop = getVideo();
+            if (vStop) { try { vStop.pause(); } catch (e) {} }
+            pushState({
+              v: prevVid, t: 0, d: 0, st: 'ended', title: '', author: '', login: false,
+              rs: 4, ns: 0, p: 1, ms: 0, ad: 0, hid: 0, err: 0, pe: '', adp: 0, ads: 0
+            });
+            lastVid = vid;
+            nextDelay = 1500;
+            return;
+          }
+          lastVid = vid;
+          userPaused = false;
+          appliedStartFor = '';
+          playedOnceFor = '';
+          autoPlayTries = 0;
+          lastPlayTryAt = 0;
+          lastPlayErr = '';
+          lastEndedFor = '';
+          cachedMetaVid = '';
+          cachedTitle = '';
+          cachedAuthor = '';
+          lastAppliedVol = -1;
+          lastAppliedMuted = null;
+          lastPushedSig = '';
+          parseHash();
+        }
+
+        if (dmDisabledFor !== vid) {
+          try {
+            const dmInput = document.querySelector('.bpx-player-dm-switch input');
+            if (dmInput) {
+              if (dmInput.checked) dmInput.click();
+              dmDisabledFor = vid;
+            }
+          } catch (e) {}
+        }
+        if (autoNextDisabledFor !== vid) {
+          try {
+            const autoBtn = document.querySelector('.next-play .switch-button.on, .continuous-btn .switch-button.on');
+            if (autoBtn) {
+              autoBtn.click();
+              autoNextDisabledFor = vid;
+            }
+          } catch (e) {}
+        }
+
+        const video = getVideo();
+        if (!video) {
+          pushState({
+            v: vid, t: 0, d: 0, st: 'loading', title: '', author: '', login: false,
+            rs: 0, ns: 0, p: 1, ms: -1, ad: 0, hid: 0, err: 0, pe: lastPlayErr, adp: 0, ads: 0
+          });
+          nextDelay = 500;
+          return;
+        }
+
+        applyVolume(video);
+
+        if (pendingStart >= 3 && appliedStartFor !== vid && video.readyState >= 1) {
+          appliedStartFor = vid;
+          try { video.currentTime = pendingStart; } catch (e) {}
+          pendingStart = 0;
+        }
+
+        if (!video.paused && video.readyState >= 2) {
+          playedOnceFor = vid;
+        }
+
+        const now = Date.now();
+        if (!userPaused && playedOnceFor !== vid && !video.ended && video.paused && autoPlayTries < 25 && now - lastPlayTryAt >= 800) {
+          autoPlayTries += 1;
+          lastPlayTryAt = now;
+          try {
+            const p = video.play();
+            if (p && typeof p.catch === 'function') {
+              p.catch(function (err) {
+                lastPlayErr = String((err && err.name) || err || '');
+              });
+            }
+          } catch (e) {
+            lastPlayErr = String((e && e.name) || e || '');
+          }
+        }
+
+        const cur = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+        const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+        let st = 'loading';
+        if (video.ended) {
+          st = 'ended';
+          if (lastEndedFor === vid) {
+            nextDelay = 2000;
+            return;
+          }
+          lastEndedFor = vid;
+        } else if (!video.paused && video.readyState >= 2) {
+          st = 'playing';
+        } else if (userPaused || (playedOnceFor === vid && video.paused && video.readyState >= 2)) {
+          st = 'paused';
+        } else {
+          st = 'loading';
+        }
+
+        const rs = Number(video.readyState) || 0;
+        const pFlag = video.paused ? 1 : 0;
+        const sig = [vid, st, Math.floor(cur), Math.floor(dur), rs, pFlag].join('|');
+        if ((st === 'paused' || st === 'ended') && sig === lastPushedSig) {
+          nextDelay = 2000;
+          return;
+        }
+        lastPushedSig = sig;
+
+        const meta = extractBiliMeta(vid);
+        pushState({
+          v: vid,
+          t: cur,
+          d: dur,
+          st: st,
+          title: meta.title,
+          author: meta.author,
+          login: false,
+          rs: rs,
+          ns: Number(video.networkState) || 0,
+          p: pFlag,
+          ms: st === 'playing' ? 1 : (st === 'paused' ? 2 : 3),
+          ad: 0,
+          hid: 0,
+          err: video.error ? Number(video.error.code) || 0 : 0,
+          pe: lastPlayErr,
+          adp: 0,
+          ads: 0
+        });
+
+        if (st === 'loading') nextDelay = 500;
+        else if (st === 'playing') nextDelay = 1000;
+        else nextDelay = 2000;
+      } finally {
+        setTimeout(biliTick, nextDelay);
+      }
+    }
+
+    setTimeout(biliTick, 500);
+    return;
+  }
 
   let seq = 0;
   let adPrunedCount = 0;
@@ -694,7 +1021,7 @@ fn build_hidden_window(app: &AppHandle, initial_url: &str) -> Result<WebviewWind
     let last_state = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
     let builder = crate::window::apply_platform_webview_args(
         WebviewWindowBuilder::new(app, WINDOW_LABEL, WebviewUrl::External(parsed))
-            .title("YouTube 播放引擎（可在此登录 YouTube 账号）")
+            .title("柴音音播放引擎")
             .inner_size(PARK_W, PARK_H)
             .position(PARK_X as f64, PARK_Y as f64)
             .decorations(false)
@@ -782,11 +1109,41 @@ pub fn init_hidden_window(app: &AppHandle) {
 
 pub fn load_video(
     app: &AppHandle,
+    source: &str,
     video_id: &str,
     start_seconds: u64,
     volume: u8,
     muted: bool,
 ) -> Result<(), String> {
+    let is_bili = source == "bilibili" || crate::bilibili::is_bvid(video_id);
+    if is_bili {
+        let url_str = format!(
+            "https://www.bilibili.com/video/{}/#rpvol={}&rpmute={}&rpstart={}",
+            urlencoding::encode(video_id),
+            volume.min(100),
+            if muted { 1 } else { 0 },
+            start_seconds
+        );
+        let win = build_hidden_window(app, &url_str)?;
+        if !win.is_visible().unwrap_or(false) || win.is_minimized().unwrap_or(false) {
+            let _ = win.unminimize();
+            park_background(&win);
+        }
+        let parsed: Url = url_str
+            .parse()
+            .map_err(|e| format!("解析 B站 URL 失败: {}", e))?;
+        win.navigate(parsed)
+            .map_err(|e| format!("导航 B站 播放页失败: {}", e))?;
+        crate::diag::log(
+            "yt_web",
+            &format!(
+                "load_video(bili) vid={} start={} vol={} muted={}",
+                video_id, start_seconds, volume, muted
+            ),
+        );
+        return Ok(());
+    }
+
     let url_str = format!(
         "https://www.youtube.com/watch?v={}#rpvol={}&rpmute={}&rpstart={}",
         urlencoding::encode(video_id),
@@ -881,6 +1238,28 @@ pub fn open_login_window(app: &AppHandle) -> Result<(), String> {
     let _ = win.unminimize();
     let _ = win.show();
     let _ = win.set_focus();
-    crate::diag::log("yt_web", "opened login window");
+    crate::diag::log("yt_web", "opened youtube login window");
+    Ok(())
+}
+
+pub fn open_bilibili_login(app: &AppHandle) -> Result<(), String> {
+    let win = build_hidden_window(app, "https://www.bilibili.com")?;
+    if let Ok(cur) = win.url() {
+        if cur.as_str() == "about:blank" || !cur.as_str().contains("bilibili.com") {
+            if let Ok(url) = "https://www.bilibili.com".parse::<Url>() {
+                let _ = win.navigate(url);
+            }
+        }
+    }
+    let _ = win.set_ignore_cursor_events(false);
+    let _ = win.set_focusable(true);
+    let _ = win.set_decorations(true);
+    let _ = win.set_skip_taskbar(false);
+    let _ = win.set_size(LogicalSize::new(960.0, 680.0));
+    let _ = win.center();
+    let _ = win.unminimize();
+    let _ = win.show();
+    let _ = win.set_focus();
+    crate::diag::log("yt_web", "opened bilibili login window");
     Ok(())
 }

@@ -1,6 +1,6 @@
 import { listen } from '@tauri-apps/api/event';
 import { ipc } from './ipc';
-import type { ActiveEngine, PlaybackStatus } from '../types/models';
+import type { ActiveEngine, MediaSource, PlaybackStatus } from '../types/models';
 
 export interface EngineCallbacks {
   onStatus: (status: PlaybackStatus) => void;
@@ -25,8 +25,8 @@ interface YtWebStatePayload {
 }
 
 /**
- * 极简网页播放引擎宿主：
- * 直接驱动离屏官方 YouTube 网页窗口 (`yt_web`)，同页 SPA 秒切曲目，零 yt-dlp 等待。
+ * 双源网页播放引擎宿主：
+ * 直接驱动离屏官方 YouTube / 哔哩哔哩 网页窗口 (`yt_web`)，按音源自动切换。
  */
 export class DualAudioEngine {
   private volume = 100;
@@ -121,14 +121,14 @@ export class DualAudioEngine {
     return this.webCurrentTime;
   }
 
-  play(videoId: string, startSeconds = 0): void {
+  play(videoId: string, startSeconds = 0, source: MediaSource = 'youtube'): void {
     this.currentVideoId = videoId;
     this.webCurrentTime = 0;
     this.lastEndedVid = '';
     this.loginNotifiedFor = '';
     this.adNotifiedFor = '';
     this.setStatus('loading');
-    void ipc.webPlayerLoad(videoId, startSeconds, this.volume, this.muted).catch((err) => {
+    void ipc.webPlayerLoad(videoId, startSeconds, this.volume, this.muted, source).catch((err) => {
       this.cb.onDiag?.(`yt_web load failed: ${String(err)}`);
       this.setStatus('paused');
       this.cb.onError(`播放启动失败：${String(err)}`);

@@ -1,5 +1,5 @@
-import type { ArtistSort, ProxyMode, RowState, SearchSort, Track } from '../types/models';
-import { fmtCount, parseAge, ytThumbUrl } from '../utils/format';
+import type { ArtistSort, MediaSource, ProxyMode, RowState, SearchSort, Track } from '../types/models';
+import { extractDirectMedia, fmtCount, parseAge, trackThumbUrl } from '../utils/format';
 import { ICON_PLUS, ICON_SEARCH, ICON_SLIDERS, ICON_SPIN, ICON_TRASH, ICON_WAVE, ICON_X } from '../utils/icons';
 import { showToast } from './toast';
 
@@ -7,10 +7,12 @@ export interface SearchPanelHandlers {
   onClose: () => void;
   onPlayTrack: (item: Track) => void;
   onAddToQueue: (item: Track) => void;
-  onDirectPlayId: (videoId: string) => void;
-  onSearchSubmit: (q: string) => Promise<{ items: Track[]; hasMore: boolean }>;
+  onDirectPlayId: (videoId: string, source: MediaSource) => void;
+  onSearchSubmit: (q: string, source: MediaSource) => Promise<{ items: Track[]; hasMore: boolean }>;
   onSearchMore: () => Promise<{ items: Track[]; hasMore: boolean }>;
-  onSuggest: (q: string) => Promise<string[]>;
+  onSuggest: (q: string, source: MediaSource) => Promise<string[]>;
+  getSource: () => MediaSource;
+  onChangeSource: (source: MediaSource) => void;
   getRowState: (videoId: string) => RowState;
   getHistory: () => string[];
   onSaveHistory: (history: string[]) => void;
@@ -28,6 +30,7 @@ export interface SearchPanelHandlers {
     apiKey?: string;
   }) => void;
   onOpenYoutubeLogin: () => Promise<void>;
+  onOpenBilibiliLogin: () => Promise<void>;
   onTestProxy: (proxyMode: ProxyMode, customProxy: string) => Promise<{ ok: boolean; message: string }>;
   onExportBackup: () => Promise<void>;
   onImportBackup: (json: string) => Promise<void>;
@@ -71,7 +74,11 @@ export class SearchPanel {
     this.el.className = 'rp-card';
     this.el.innerHTML = `
       <div class="rp-phead">
-        <span class="rp-ptitle">YouTube 音频搜索</span>
+        <span class="rp-ptitle">音频搜索</span>
+        <div class="rp-src-seg" role="tablist" aria-label="音源切换">
+          <button class="rp-src-opt" data-src="youtube" type="button">YouTube</button>
+          <button class="rp-src-opt" data-src="bilibili" type="button">B站</button>
+        </div>
         <button class="rp-btn rp-gear" title="桌面设置">${ICON_SLIDERS}</button>
         <button class="rp-btn rp-sclose" title="关闭">${ICON_X}</button>
       </div>
@@ -96,7 +103,7 @@ export class SearchPanel {
           <button class="rp-mini-btn rp-clear-prog" title="清空全部断点进度">清空进度</button>
         </div>
         <div class="rp-set-row">
-          <span class="rp-set-label">网络代理</span>
+          <span class="rp-set-label">代理(YT)</span>
           <div class="rp-set-pills" data-group="proxy">
             <button class="rp-pill-btn" data-val="system">系统</button>
             <button class="rp-pill-btn" data-val="custom">自定义</button>
@@ -109,8 +116,11 @@ export class SearchPanel {
           <button class="rp-mini-btn rp-proxy-test">测速</button>
         </div>
         <div class="rp-set-row">
-          <span class="rp-set-label">YouTube</span>
-          <button class="rp-mini-btn rp-yt-login">登录账号（免校验/同步会员）</button>
+          <span class="rp-set-label">账号登录</span>
+          <div class="rp-login-btns">
+            <button class="rp-mini-btn rp-yt-login">YouTube</button>
+            <button class="rp-mini-btn rp-bili-login">哔哩哔哩</button>
+          </div>
         </div>
         <div class="rp-set-row">
           <span class="rp-set-label">API Key</span>
@@ -141,9 +151,38 @@ export class SearchPanel {
     this.fileInputEl = this.el.querySelector('.rp-imp-file')!;
 
     this.bindEvents();
+    this.syncSourceUI();
+  }
+
+  syncSourceUI(): void {
+    const src = this.handlers.getSource();
+    this.el.querySelectorAll<HTMLButtonElement>('.rp-src-opt').forEach((b) => {
+      b.classList.toggle('rp-active', b.dataset.src === src);
+    });
+    this.qEl.placeholder =
+      src === 'bilibili'
+        ? '搜 B站关键词，或粘贴 BV 号 / 链接'
+        : '搜 YouTube，或粘贴视频 ID / 链接';
   }
 
   private bindEvents(): void {
+    this.el.querySelectorAll<HTMLButtonElement>('.rp-src-opt').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = btn.dataset.src as MediaSource;
+        if (!next || next === this.handlers.getSource()) return;
+        this.handlers.onChangeSource(next);
+        this.syncSourceUI();
+        this.hideSuggest();
+        const q = this.qEl.value.trim();
+        if (q && !this.settingsEl.classList.contains('rp-show')) {
+          void this.doSearch();
+        } else if (!this.searchOriginal.length && !this.settingsEl.classList.contains('rp-show')) {
+          this.renderHistory();
+          this.handlers.onLayoutChanged();
+        }
+      });
+    });
+
     this.el.querySelector('.rp-sclose')!.addEventListener('click', () => {
       this.hideSuggest();
       this.handlers.onClose();
@@ -165,7 +204,7 @@ export class SearchPanel {
       this.qClearBtn.classList.toggle('rp-show', raw.length > 0);
       const trimmed = raw.trim();
       if (this.sugTimer !== null) window.clearTimeout(this.sugTimer);
-      if (trimmed.length < 2 || /^[\w-]{11}$/.test(trimmed) || /youtu/.test(trimmed)) {
+      if (trimmed.length < 2 || extractDirectMedia(trimmed) !== null) {
         this.hideSuggest();
         return;
       }
@@ -207,15 +246,15 @@ export class SearchPanel {
       window.setTimeout(() => this.hideSuggest(), 150);
     });
 
-    // 粘贴 11 位 ID / 链接直接播放
+    // 粘贴 YouTube / B站 ID 或链接直接播放
     this.qEl.addEventListener('change', () => {
       const raw = this.qEl.value.trim();
-      const m = raw.match(/(?:v=|youtu\.be\/|shorts\/)([\w-]{11})/) || raw.match(/^([\w-]{11})$/);
-      if (m) {
+      const direct = extractDirectMedia(raw);
+      if (direct) {
         this.qEl.value = '';
         this.qClearBtn.classList.remove('rp-show');
         this.hideSuggest();
-        this.handlers.onDirectPlayId(m[1]);
+        this.handlers.onDirectPlayId(direct.videoId, direct.source);
       }
     });
 
@@ -274,6 +313,9 @@ export class SearchPanel {
     this.settingsEl.querySelector('.rp-yt-login')!.addEventListener('click', () => {
       void this.handlers.onOpenYoutubeLogin();
     });
+    this.settingsEl.querySelector('.rp-bili-login')!.addEventListener('click', () => {
+      void this.handlers.onOpenBilibiliLogin();
+    });
     this.settingsEl.querySelector('.rp-exp-btn')!.addEventListener('click', () => {
       void this.handlers.onExportBackup();
     });
@@ -296,6 +338,7 @@ export class SearchPanel {
     this.el.classList.remove('rp-settings-open');
     this.settingsEl.classList.remove('rp-show');
     this.gearBtn.classList.remove('rp-active');
+    this.syncSourceUI();
     this.artistMode = false;
     this.artistAuthor = '';
     this.searchOriginal = [];
@@ -355,7 +398,7 @@ export class SearchPanel {
   private async fetchSuggest(q: string): Promise<void> {
     const seq = ++this.sugSeq;
     try {
-      const list = await this.handlers.onSuggest(q);
+      const list = await this.handlers.onSuggest(q, this.handlers.getSource());
       if (seq !== this.sugSeq) return; // 丢弃过期响应
       this.renderSuggest(list.slice(0, 8));
     } catch {
@@ -507,8 +550,14 @@ export class SearchPanel {
       const thumb = document.createElement('img');
       thumb.className = 'rp-thumb';
       thumb.loading = 'lazy';
-      thumb.src = ytThumbUrl(it.videoId);
+      thumb.referrerPolicy = 'no-referrer';
       thumb.alt = '';
+      const thumbSrc = trackThumbUrl(it);
+      if (thumbSrc) {
+        thumb.src = thumbSrc;
+      } else {
+        thumb.style.visibility = 'hidden';
+      }
       thumb.onerror = () => {
         thumb.style.visibility = 'hidden';
       };
@@ -607,11 +656,11 @@ export class SearchPanel {
     const q = this.qEl.value.trim();
     if (!q) return;
     this.hideSuggest();
-    const directId = q.match(/(?:v=|youtu\.be\/|shorts\/)([\w-]{11})/) || q.match(/^([\w-]{11})$/);
-    if (directId) {
+    const direct = extractDirectMedia(q);
+    if (direct) {
       this.qEl.value = '';
       this.qClearBtn.classList.remove('rp-show');
-      this.handlers.onDirectPlayId(directId[1]);
+      this.handlers.onDirectPlayId(direct.videoId, direct.source);
       return;
     }
 
@@ -629,7 +678,7 @@ export class SearchPanel {
     this.goBtn.disabled = true;
 
     try {
-      const res = await this.handlers.onSearchSubmit(q);
+      const res = await this.handlers.onSearchSubmit(q, this.handlers.getSource());
       this.searchOriginal = res.items.slice();
       this.hasMore = res.hasMore;
       if (!res.items.length) {
@@ -710,7 +759,10 @@ export class SearchPanel {
     const hist = this.handlers.getHistory();
     this.listEl.textContent = '';
     if (!hist.length) {
-      this.listEl.innerHTML = '<div class="rp-status">输入关键词搜索，或粘贴 YouTube 链接</div>';
+      this.listEl.innerHTML =
+        this.handlers.getSource() === 'bilibili'
+          ? '<div class="rp-status">输入关键词搜索 B站，或粘贴 BV 链接</div>'
+          : '<div class="rp-status">输入关键词搜索，或粘贴 YouTube 链接</div>';
       return;
     }
 

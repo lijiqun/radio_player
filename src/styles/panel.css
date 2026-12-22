@@ -459,7 +459,48 @@ body {
   background: var(--ytj-dot-on);
 }
 
-/* 搜索面板与 24px 紧凑分段排序条 */
+/* 搜索面板与音源/排序分段条 */
+.rp-src-seg {
+  display: inline-flex;
+  align-items: center;
+  background: var(--ytj-bg-chip);
+  border: 1px solid var(--ytj-border);
+  border-radius: 6px;
+  padding: 1px;
+  height: 22px;
+  flex: 0 0 auto;
+}
+
+.rp-src-opt {
+  border: 0;
+  background: transparent;
+  color: var(--ytj-muted);
+  font-size: 10px;
+  line-height: 1;
+  padding: 3px 7px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-family: inherit;
+  white-space: nowrap;
+  transition: background 0.12s, color 0.12s;
+}
+
+.rp-src-opt:hover {
+  color: var(--ytj-fg);
+}
+
+.rp-src-opt.rp-active {
+  background: var(--ytj-accent);
+  color: #fff;
+  font-weight: 500;
+}
+
+.rp-login-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
 .rp-searchwrap {
   position: relative;
   padding: 9px 10px 6px;

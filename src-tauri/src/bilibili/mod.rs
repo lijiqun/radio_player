@@ -1,0 +1,634 @@
+use crate::models::{Track, VideoDetail};
+use crate::youtube::client::build_http_client;
+use serde_json::Value;
+use std::time::{SystemTime, UNIX_EPOCH};
+use tokio::sync::Mutex as AsyncMutex;
+
+const MIXIN_KEY_ENC_TAB: [usize; 64] = [
+    46, 47, 18, 2, 53, 8, 23, 32, 15, 50, 10, 31, 58, 3, 45, 35,
+    27, 43, 5, 49, 33, 9, 42, 19, 29, 28, 14, 39, 12, 38, 41, 13,
+    37, 48, 7, 16, 24, 55, 40, 61, 26, 17, 0, 1, 60, 51, 30, 4,
+    22, 25, 54, 21, 56, 59, 6, 63, 57, 62, 11, 36, 20, 34, 44, 52,
+];
+
+const MD5_S: [u32; 64] = [
+    7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+    5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+    4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+    6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
+];
+
+const MD5_K: [u32; 64] = [
+    0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501,
+    0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821,
+    0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa, 0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8,
+    0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed, 0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a,
+    0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c, 0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70,
+    0x289b7ec6, 0xeaa127fa, 0xd4ef3085, 0x04881d05, 0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665,
+    0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92, 0xffeff47d, 0x85845dd1,
+    0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391,
+];
+
+#[derive(Default)]
+pub struct BiliSession {
+    pub cookie_header: String,
+    pub img_key: String,
+    pub sub_key: String,
+    pub wbi_fetched_at: u64,
+}
+
+fn unix_now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// 纯 Rust RFC 1321 MD5（零额外依赖）
+pub fn md5_hex(input: &[u8]) -> String {
+    let mut a0: u32 = 0x67452301;
+    let mut b0: u32 = 0xefcdab89;
+    let mut c0: u32 = 0x98badcfe;
+    let mut d0: u32 = 0x10325476;
+
+    let bit_len = (input.len() as u64) * 8;
+    let mut msg = input.to_vec();
+    msg.push(0x80);
+    while (msg.len() % 64) != 56 {
+        msg.push(0x00);
+    }
+    msg.extend_from_slice(&bit_len.to_le_bytes());
+
+    for chunk in msg.chunks_exact(64) {
+        let mut m = [0u32; 16];
+        for (i, w) in m.iter_mut().enumerate() {
+            let off = i * 4;
+            *w = u32::from_le_bytes([chunk[off], chunk[off + 1], chunk[off + 2], chunk[off + 3]]);
+        }
+
+        let mut a = a0;
+        let mut b = b0;
+        let mut c = c0;
+        let mut d = d0;
+
+        for i in 0..64 {
+            let (f, g) = match i {
+                0..=15 => ((b & c) | ((!b) & d), i),
+                16..=31 => ((d & b) | ((!d) & c), (5 * i + 1) % 16),
+                32..=47 => (b ^ c ^ d, (3 * i + 5) % 16),
+                _ => (c ^ (b | (!d)), (7 * i) % 16),
+            };
+            let f = f.wrapping_add(a).wrapping_add(MD5_K[i]).wrapping_add(m[g]);
+            a = d;
+            d = c;
+            c = b;
+            b = b.wrapping_add(f.rotate_left(MD5_S[i]));
+        }
+
+        a0 = a0.wrapping_add(a);
+        b0 = b0.wrapping_add(b);
+        c0 = c0.wrapping_add(c);
+        d0 = d0.wrapping_add(d);
+    }
+
+    let mut digest = [0u8; 16];
+    digest[0..4].copy_from_slice(&a0.to_le_bytes());
+    digest[4..8].copy_from_slice(&b0.to_le_bytes());
+    digest[8..12].copy_from_slice(&c0.to_le_bytes());
+    digest[12..16].copy_from_slice(&d0.to_le_bytes());
+    let mut out = String::with_capacity(32);
+    for b in digest {
+        out.push_str(&format!("{:02x}", b));
+    }
+    out
+}
+
+pub fn is_bvid(id: &str) -> bool {
+    let s = id.trim();
+    if s.len() != 12 {
+        return false;
+    }
+    let bytes = s.as_bytes();
+    (bytes[0] == b'B' || bytes[0] == b'b')
+        && (bytes[1] == b'V' || bytes[1] == b'v')
+        && bytes[2..].iter().all(|b| b.is_ascii_alphanumeric())
+}
+
+fn canonical_bvid(id: &str) -> String {
+    let s = id.trim();
+    if s.len() == 12 {
+        format!("BV{}", &s[2..])
+    } else {
+        s.to_string()
+    }
+}
+
+fn extract_key_from_url(url: &str) -> String {
+    url.rsplit('/')
+        .next()
+        .unwrap_or("")
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .to_string()
+}
+
+fn get_mixin_key(img_key: &str, sub_key: &str) -> String {
+    let orig: Vec<char> = format!("{}{}", img_key, sub_key).chars().collect();
+    let mut out = String::with_capacity(32);
+    for &idx in &MIXIN_KEY_ENC_TAB {
+        if let Some(&ch) = orig.get(idx) {
+            out.push(ch);
+            if out.len() >= 32 {
+                break;
+            }
+        }
+    }
+    out
+}
+
+fn sign_wbi_query(params: &[(&str, String)], img_key: &str, sub_key: &str) -> String {
+    let mixin = get_mixin_key(img_key, sub_key);
+    let mut pairs: Vec<(&str, String)> = params
+        .iter()
+        .map(|(k, v)| {
+            let cleaned: String = v
+                .chars()
+                .filter(|c| !matches!(c, '!' | '\'' | '(' | ')' | '*'))
+                .collect();
+            (*k, cleaned)
+        })
+        .collect();
+    pairs.push(("wts", unix_now_secs().to_string()));
+    pairs.sort_by(|a, b| a.0.cmp(b.0));
+
+    let query = pairs
+        .iter()
+        .map(|(k, v)| format!("{}={}", k, urlencoding::encode(v)))
+        .collect::<Vec<_>>()
+        .join("&");
+    let w_rid = md5_hex(format!("{}{}", query, mixin).as_bytes());
+    format!("{}&w_rid={}", query, w_rid)
+}
+
+pub fn strip_html_and_entities(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut in_tag = false;
+    for ch in raw.chars() {
+        if ch == '<' {
+            in_tag = true;
+        } else if ch == '>' {
+            in_tag = false;
+        } else if !in_tag {
+            out.push(ch);
+        }
+    }
+    out.replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&nbsp;", " ")
+        .trim()
+        .to_string()
+}
+
+pub fn format_seconds(sec: u64) -> String {
+    let h = sec / 3600;
+    let m = (sec % 3600) / 60;
+    let s = sec % 60;
+    if h > 0 {
+        format!("{}:{:02}:{:02}", h, m, s)
+    } else {
+        format!("{}:{:02}", m, s)
+    }
+}
+
+pub fn normalize_bili_duration(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let parts: Vec<u64> = trimmed
+        .split(':')
+        .filter_map(|p| p.trim().parse::<u64>().ok())
+        .collect();
+    let total = match parts.len() {
+        2 => parts[0] * 60 + parts[1],
+        3 => parts[0] * 3600 + parts[1] * 60 + parts[2],
+        1 => parts[0],
+        _ => return trimmed.to_string(),
+    };
+    format_seconds(total)
+}
+
+fn normalize_pic(raw: &str) -> String {
+    let s = raw.trim();
+    if s.is_empty() {
+        return String::new();
+    }
+    if s.starts_with("//") {
+        format!("https:{}", s)
+    } else if let Some(rest) = s.strip_prefix("http://") {
+        format!("https://{}", rest)
+    } else {
+        s.to_string()
+    }
+}
+
+fn relative_age_cn(pubdate: u64) -> String {
+    if pubdate == 0 {
+        return String::new();
+    }
+    let now = unix_now_secs();
+    if now <= pubdate {
+        return "刚刚".to_string();
+    }
+    let diff = now - pubdate;
+    if diff < 60 {
+        format!("{}秒前", diff)
+    } else if diff < 3600 {
+        format!("{}分钟前", diff / 60)
+    } else if diff < 86400 {
+        format!("{}小时前", diff / 3600)
+    } else if diff < 86400 * 30 {
+        format!("{}天前", diff / 86400)
+    } else if diff < 86400 * 365 {
+        format!("{}个月前", diff / (86400 * 30))
+    } else {
+        format!("{}年前", diff / (86400 * 365))
+    }
+}
+
+fn parse_u64_field(v: Option<&Value>) -> u64 {
+    match v {
+        Some(Value::Number(n)) => n.as_u64().unwrap_or(0),
+        Some(Value::String(s)) => s.trim().parse::<u64>().unwrap_or(0),
+        _ => 0,
+    }
+}
+
+/// 国内 B 站接口优先直连；若直连网络异常且配置了备用代理，自动回退代理重试一次
+async fn bili_get(
+    url: &str,
+    cookie_header: &str,
+    fallback_proxy: Option<&str>,
+) -> Result<reqwest::Response, String> {
+    let send_once = |proxy: Option<&str>| async {
+        let client = build_http_client(proxy, 15)?;
+        let mut req = client
+            .get(url)
+            .header("Referer", "https://www.bilibili.com/")
+            .header("Origin", "https://www.bilibili.com")
+            .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8");
+        if !cookie_header.is_empty() {
+            req = req.header("Cookie", cookie_header);
+        }
+        req.send().await.map_err(|e| format!("B站网络请求失败: {}", e))
+    };
+
+    match send_once(None).await {
+        Ok(resp) => Ok(resp),
+        Err(direct_err) => {
+            if let Some(p) = fallback_proxy {
+                send_once(Some(p)).await.map_err(|_| direct_err)
+            } else {
+                Err(direct_err)
+            }
+        }
+    }
+}
+
+fn extract_bili_cookies(resp: &reqwest::Response) -> String {
+    let mut pairs = Vec::new();
+    for val in resp.headers().get_all(reqwest::header::SET_COOKIE) {
+        if let Ok(s) = val.to_str() {
+            if let Some(kv) = s.split(';').next() {
+                let kv = kv.trim();
+                if kv.starts_with("buvid3=") || kv.starts_with("b_nut=") {
+                    pairs.push(kv.to_string());
+                }
+            }
+        }
+    }
+    pairs.join("; ")
+}
+
+async fn refresh_session(
+    session: &AsyncMutex<BiliSession>,
+    fallback_proxy: Option<&str>,
+    force_cookie: bool,
+) -> Result<(String, String, String), String> {
+    let existing_cookie = {
+        let guard = session.lock().await;
+        if force_cookie {
+            String::new()
+        } else {
+            guard.cookie_header.clone()
+        }
+    };
+
+    let cookie = if existing_cookie.is_empty() {
+        let home_resp = bili_get("https://www.bilibili.com/", "", fallback_proxy).await?;
+        extract_bili_cookies(&home_resp)
+    } else {
+        existing_cookie
+    };
+
+    let nav_resp = bili_get(
+        "https://api.bilibili.com/x/web-interface/nav",
+        &cookie,
+        fallback_proxy,
+    )
+    .await?;
+    let nav_json: Value = nav_resp
+        .json()
+        .await
+        .map_err(|e| format!("解析 B站 nav 响应失败: {}", e))?;
+
+    let wbi = nav_json
+        .get("data")
+        .and_then(|d| d.get("wbi_img"))
+        .ok_or_else(|| "未能获取 B站 WBI 密钥".to_string())?;
+    let img_url = wbi.get("img_url").and_then(|x| x.as_str()).unwrap_or("");
+    let sub_url = wbi.get("sub_url").and_then(|x| x.as_str()).unwrap_or("");
+    let img_key = extract_key_from_url(img_url);
+    let sub_key = extract_key_from_url(sub_url);
+    if img_key.is_empty() || sub_key.is_empty() {
+        return Err("B站 WBI 密钥为空".to_string());
+    }
+
+    let mut guard = session.lock().await;
+    if !cookie.is_empty() {
+        guard.cookie_header = cookie.clone();
+    }
+    guard.img_key = img_key.clone();
+    guard.sub_key = sub_key.clone();
+    guard.wbi_fetched_at = unix_now_secs();
+
+    Ok((guard.cookie_header.clone(), img_key, sub_key))
+}
+
+async fn ensure_session(
+    session: &AsyncMutex<BiliSession>,
+    fallback_proxy: Option<&str>,
+) -> Result<(String, String, String), String> {
+    let now = unix_now_secs();
+    {
+        let guard = session.lock().await;
+        if !guard.cookie_header.is_empty()
+            && !guard.img_key.is_empty()
+            && !guard.sub_key.is_empty()
+            && now.saturating_sub(guard.wbi_fetched_at) < 4 * 3600
+        {
+            return Ok((
+                guard.cookie_header.clone(),
+                guard.img_key.clone(),
+                guard.sub_key.clone(),
+            ));
+        }
+    }
+    refresh_session(session, fallback_proxy, false).await
+}
+
+fn parse_search_items(data: &Value) -> (Vec<Track>, u64) {
+    let num_pages = parse_u64_field(data.get("numPages"));
+    let mut items = Vec::new();
+    if let Some(arr) = data.get("result").and_then(|x| x.as_array()) {
+        for r in arr {
+            let bvid = r.get("bvid").and_then(|x| x.as_str()).unwrap_or("").trim();
+            if bvid.is_empty() {
+                continue;
+            }
+            let title_raw = r.get("title").and_then(|x| x.as_str()).unwrap_or("");
+            let title = strip_html_and_entities(title_raw);
+            let channel = strip_html_and_entities(
+                r.get("author").and_then(|x| x.as_str()).unwrap_or(""),
+            );
+            let duration = normalize_bili_duration(
+                r.get("duration").and_then(|x| x.as_str()).unwrap_or(""),
+            );
+            let vc = parse_u64_field(r.get("play"));
+            let pub_text = relative_age_cn(parse_u64_field(r.get("pubdate")));
+            let thumb = normalize_pic(r.get("pic").and_then(|x| x.as_str()).unwrap_or(""));
+            items.push(Track {
+                video_id: canonical_bvid(bvid),
+                title,
+                channel,
+                duration,
+                vc,
+                pub_text,
+                source: "bilibili".to_string(),
+                thumb,
+            });
+        }
+    }
+    (items, num_pages)
+}
+
+pub async fn search_videos(
+    session: &AsyncMutex<BiliSession>,
+    q: &str,
+    page: u32,
+    order: Option<&str>,
+    fallback_proxy: Option<&str>,
+) -> Result<(Vec<Track>, bool), String> {
+    let query_text = q.trim();
+    if query_text.is_empty() {
+        return Ok((Vec::new(), false));
+    }
+
+    let (mut cookie, mut img_key, mut sub_key) = ensure_session(session, fallback_proxy).await?;
+
+    for attempt in 0..2 {
+        let mut params = vec![
+            ("keyword", query_text.to_string()),
+            ("search_type", "video".to_string()),
+            ("page", page.max(1).to_string()),
+            ("page_size", "20".to_string()),
+        ];
+        if let Some(ord) = order {
+            if !ord.is_empty() {
+                params.push(("order", ord.to_string()));
+            }
+        }
+        let signed = sign_wbi_query(&params, &img_key, &sub_key);
+        let url = format!("https://api.bilibili.com/x/web-interface/wbi/search/type?{}", signed);
+        let resp = bili_get(&url, &cookie, fallback_proxy).await?;
+        let json: Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("解析 B站搜索结果失败: {}", e))?;
+        let code = json.get("code").and_then(|x| x.as_i64()).unwrap_or(-1);
+        if (code == -352 || code == -412) && attempt == 0 {
+            let refreshed = refresh_session(session, fallback_proxy, true).await?;
+            cookie = refreshed.0;
+            img_key = refreshed.1;
+            sub_key = refreshed.2;
+            continue;
+        }
+        if code != 0 {
+            let msg = json.get("message").and_then(|x| x.as_str()).unwrap_or("未知错误");
+            return Err(format!("B站搜索失败（code {}）：{}", code, msg));
+        }
+        let data = json.get("data").cloned().unwrap_or(Value::Null);
+        let (items, num_pages) = parse_search_items(&data);
+        let has_more = (page as u64) < num_pages && !items.is_empty();
+        return Ok((items, has_more));
+    }
+
+    Err("B站搜索风控校验失败，请稍后重试".to_string())
+}
+
+pub async fn fetch_suggest(q: &str, fallback_proxy: Option<&str>) -> Result<Vec<String>, String> {
+    let trimmed = q.trim();
+    if trimmed.is_empty() {
+        return Ok(Vec::new());
+    }
+    let url = format!(
+        "https://s.search.bilibili.com/main/suggest?term={}&main_ver=v1",
+        urlencoding::encode(trimmed)
+    );
+    let resp = bili_get(&url, "", fallback_proxy).await?;
+    let json: Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("解析 B站联想失败: {}", e))?;
+    let mut out = Vec::new();
+    if let Some(arr) = json
+        .get("result")
+        .and_then(|r| r.get("tag"))
+        .and_then(|t| t.as_array())
+    {
+        for item in arr.iter().take(8) {
+            if let Some(val) = item.get("value").and_then(|x| x.as_str()) {
+                let s = strip_html_and_entities(val);
+                if !s.is_empty() {
+                    out.push(s);
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+pub async fn get_video_detail(
+    bvid: &str,
+    fallback_proxy: Option<&str>,
+) -> Result<VideoDetail, String> {
+    let cid = canonical_bvid(bvid);
+    let url = format!(
+        "https://api.bilibili.com/x/web-interface/view?bvid={}",
+        urlencoding::encode(&cid)
+    );
+    let resp = bili_get(&url, "", fallback_proxy).await?;
+    let json: Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("解析 B站视频详情失败: {}", e))?;
+    let code = json.get("code").and_then(|x| x.as_i64()).unwrap_or(-1);
+    if code != 0 {
+        let msg = json.get("message").and_then(|x| x.as_str()).unwrap_or("未知错误");
+        return Err(format!("获取 B站视频详情失败（code {}）：{}", code, msg));
+    }
+    let data = json.get("data").unwrap_or(&Value::Null);
+    let dur_secs = parse_u64_field(data.get("duration"));
+    let duration = if dur_secs > 0 {
+        Some(format_seconds(dur_secs))
+    } else {
+        None
+    };
+    let owner = data.get("owner").unwrap_or(&Value::Null);
+    let channel_id = parse_u64_field(owner.get("mid"));
+    let channel = owner
+        .get("name")
+        .and_then(|x| x.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let title = data
+        .get("title")
+        .and_then(|x| x.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let thumb = data
+        .get("pic")
+        .and_then(|x| x.as_str())
+        .map(normalize_pic)
+        .filter(|s| !s.is_empty());
+
+    Ok(VideoDetail {
+        video_id: cid,
+        chapters: Vec::new(),
+        channel_id: if channel_id > 0 {
+            Some(channel_id.to_string())
+        } else {
+            None
+        },
+        duration,
+        title,
+        channel,
+        thumb,
+    })
+}
+
+pub async fn get_author_videos(
+    session: &AsyncMutex<BiliSession>,
+    bvid: &str,
+    author: &str,
+    prefer_hot: bool,
+    fallback_proxy: Option<&str>,
+) -> Result<Vec<Track>, String> {
+    let target_bvid = canonical_bvid(bvid);
+    let order = if prefer_hot { "click" } else { "pubdate" };
+    let (all, _) = search_videos(session, author, 1, Some(order), fallback_proxy).await?;
+    let exact: Vec<Track> = all
+        .iter()
+        .filter(|x| x.video_id != target_bvid && x.channel == author)
+        .cloned()
+        .collect();
+    if exact.len() >= 3 {
+        return Ok(exact);
+    }
+    let broad: Vec<Track> = all
+        .into_iter()
+        .filter(|x| x.video_id != target_bvid)
+        .collect();
+    if broad.is_empty() {
+        Err("未能获取该 UP 主的其他视频".to_string())
+    } else {
+        Ok(broad)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn md5_vectors_match_rfc1321() {
+        assert_eq!(md5_hex(b""), "d41d8cd98f00b204e9800998ecf8427e");
+        assert_eq!(md5_hex(b"abc"), "900150983cd24fb0d6963f7d28e17f72");
+        assert_eq!(
+            md5_hex(b"The quick brown fox jumps over the lazy dog"),
+            "9e107d9d372bb6826bd81d3542a419d6"
+        );
+    }
+
+    #[test]
+    fn strip_html_cleans_highlight_and_entities() {
+        assert_eq!(
+            strip_html_and_entities("【无损】<em class=\"keyword\">周杰伦</em> &amp; 精选"),
+            "【无损】周杰伦 & 精选"
+        );
+    }
+
+    #[test]
+    fn duration_normalization_handles_bili_formats() {
+        assert_eq!(normalize_bili_duration("419:2"), "6:59:02");
+        assert_eq!(normalize_bili_duration("3:5"), "3:05");
+        assert_eq!(normalize_bili_duration("1:02:03"), "1:02:03");
+        assert!(is_bvid("BV1q4FTeBEMj"));
+        assert!(!is_bvid("dQw4w9WgXcQ"));
+    }
+}

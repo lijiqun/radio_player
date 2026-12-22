@@ -11,6 +11,7 @@ import { ipc } from './services/ipc';
 import {
   createDefaultPersistedState,
   type ArtistSort,
+  type MediaSource,
   type PersistedState,
   type PlaybackSnapshot,
   type PlayMode,
@@ -18,6 +19,7 @@ import {
   type ToastPayload,
   type Track,
 } from './types/models';
+import { resolveTrackSource } from './utils/format';
 
 type ActivePopup = 'none' | 'search' | 'favorites' | 'queue' | 'skin';
 
@@ -305,7 +307,12 @@ async function bootstrap(): Promise<void> {
     onShowArtist: (item) => {
       setPopup('search');
       searchPanel.showArtistResults(item.channel, () =>
-        ipc.getAuthorVideos(item.videoId, item.channel, state.settings.artistSort === 'hot')
+        ipc.getAuthorVideos(
+          item.videoId,
+          item.channel,
+          state.settings.artistSort === 'hot',
+          resolveTrackSource(item)
+        )
       );
     },
     onToggleFavCurrent: () => {
@@ -322,13 +329,18 @@ async function bootstrap(): Promise<void> {
     onClose: () => setPopup('none'),
     onPlayTrack: (it) => playAndPromote(it),
     onAddToQueue: (it) => addToQueue(it),
-    onDirectPlayId: (vid) => {
-      playAndPromote({ videoId: vid, title: `视频 ${vid}`, channel: '', duration: '', vc: 0 });
-      showToast(`直接播放 ${vid}`, 'info');
+    onDirectPlayId: (vid, src) => {
+      playAndPromote({ videoId: vid, source: src, title: `视频 ${vid}`, channel: '', duration: '', vc: 0 });
+      showToast(`直接播放 ${src === 'bilibili' ? 'B站 ' : ''}${vid}`, 'info');
     },
-    onSearchSubmit: (q) => ipc.searchVideos(q),
+    onSearchSubmit: (q, src) => ipc.searchVideos(q, src),
     onSearchMore: () => ipc.searchMore(),
-    onSuggest: (q) => ipc.searchSuggest(q),
+    onSuggest: (q, src) => ipc.searchSuggest(q, src),
+    getSource: () => state.settings.source || 'youtube',
+    onChangeSource: (src: MediaSource) => {
+      state.settings.source = src;
+      void ipc.saveSettings(state.settings);
+    },
     getRowState,
     getHistory: () => state.searchHistory,
     onSaveHistory: (hist) => {
@@ -357,6 +369,13 @@ async function bootstrap(): Promise<void> {
         showToast(`打开登录窗口失败：${String(e)}`, 'error');
       }
     },
+    onOpenBilibiliLogin: async () => {
+      try {
+        await ipc.openBilibiliLogin();
+      } catch (e) {
+        showToast(`打开 B站登录窗口失败：${String(e)}`, 'error');
+      }
+    },
     onTestProxy: (pm, cp) => ipc.testProxy(pm, cp),
     onExportBackup: async () => {
       const json = await ipc.exportBackup();
@@ -364,7 +383,7 @@ async function bootstrap(): Promise<void> {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `radio_player_backup_${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `chaiyinyin_backup_${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(url);
       showToast('已导出本地备份文件', 'success');
@@ -459,6 +478,7 @@ async function bootstrap(): Promise<void> {
     effectiveProxy = payload.effectiveProxy;
     snapshot = snap;
     applyTheme(state.settings.theme);
+    searchPanel.syncSourceUI();
     searchPanel.syncSettingsUI();
     skinPanel.setCurrentTheme(state.settings.theme);
     refreshAllViews();

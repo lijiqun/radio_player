@@ -1,5 +1,6 @@
 import type { PlaybackStatus, PlayMode, Track } from '../types/models';
-import { ICON_HEART, ICON_LIST, ICON_REPEAT_ALL, ICON_REPEAT_ONE, ICON_SEQ, ICON_TRASH, ICON_X } from '../utils/icons';
+import { resolveTrackSource } from '../utils/format';
+import { ICON_LIST, ICON_HEART, ICON_REPEAT_ALL, ICON_REPEAT_ONE, ICON_SEQ, ICON_TRASH, ICON_X } from '../utils/icons';
 
 const MODE_META: Record<PlayMode, { icon: string; label: string }> = {
   seq: { icon: ICON_SEQ, label: '顺序播放' },
@@ -80,6 +81,9 @@ export class QueuePanel {
       const sub = document.createElement('div');
       sub.className = 'rp-itemsub';
       const parts = [];
+      if (resolveTrackSource(it) === 'bilibili') {
+        parts.push('B站');
+      }
       if (i === qIndex) {
         parts.push(status === 'loading' ? '加载中…' : status === 'paused' ? '已暂停' : '正在播放');
       } else if (it.channel) {

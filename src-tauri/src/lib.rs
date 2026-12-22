@@ -1,3 +1,4 @@
+mod bilibili;
 mod commands;
 mod diag;
 mod engine;
@@ -21,6 +22,7 @@ pub struct AppState {
     pub state_path: PathBuf,
     pub persisted: AsyncMutex<PersistedState>,
     pub search_ctx: AsyncMutex<SearchCtx>,
+    pub bili_session: AsyncMutex<bilibili::BiliSession>,
     pub channel_id_cache: AsyncMutex<HashMap<String, String>>,
     pub playback: AsyncMutex<PlaybackSnapshot>,
     pub last_panel_blur_ms: Mutex<u64>,
@@ -77,6 +79,7 @@ pub fn run() {
                 state_path,
                 persisted: AsyncMutex::new(persisted),
                 search_ctx: AsyncMutex::new(SearchCtx::default()),
+                bili_session: AsyncMutex::new(bilibili::BiliSession::default()),
                 channel_id_cache: AsyncMutex::new(HashMap::new()),
                 playback: AsyncMutex::new(PlaybackSnapshot::default()),
                 last_panel_blur_ms: Mutex::new(0),
@@ -215,9 +218,10 @@ pub fn run() {
             commands::web_player_load,
             commands::web_player_cmd,
             commands::open_youtube_login,
+            commands::open_bilibili_login,
             commands::log_frontend_diag,
             commands::quit_app,
         ])
         .run(tauri::generate_context!())
-        .expect("启动 YouTube 音频点唱机失败");
+        .expect("启动柴音音失败");
 }
