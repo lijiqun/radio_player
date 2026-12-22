@@ -62,7 +62,7 @@ export class DualAudioEngine {
 
       if (msg.ad === 1 && this.currentVideoId && this.adNotifiedFor !== this.currentVideoId) {
         this.adNotifiedFor = this.currentVideoId;
-        this.cb.onNotice?.('YouTube 贴片广告播放中（已静音），可自动跳过');
+        this.cb.onNotice?.('正在快速跳过 YouTube 贴片广告…');
       }
 
       if (msg.title || (msg.d && msg.d > 0)) {

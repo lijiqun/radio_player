@@ -29,7 +29,78 @@ const YT_WEB_BRIDGE_JS: &str = r#"
   } catch (e) {}
 
   let seq = 0;
+  let adPrunedCount = 0;
+  let adSkippedCount = 0;
   let desiredVol = 100;
+
+  // 第一层：document-start 拦截并剥离 YouTube 播放响应中的贴片广告排期（不拦广告域名，避免触发反广告弹窗）
+  function stripAdKeys(target) {
+    if (!target || typeof target !== 'object') return false;
+    let touched = false;
+    const keys = ['adPlacements', 'playerAds', 'adSlots', 'adBreakHeartbeatParams'];
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      if (k in target) {
+        try {
+          delete target[k];
+          touched = true;
+        } catch (e) {}
+      }
+    }
+    return touched;
+  }
+
+  function pruneAds(obj) {
+    try {
+      if (!obj || typeof obj !== 'object') return obj;
+      let hit = stripAdKeys(obj);
+      if (obj.playerResponse && typeof obj.playerResponse === 'object') {
+        if (stripAdKeys(obj.playerResponse)) hit = true;
+      }
+      if (Array.isArray(obj) && obj.length <= 10) {
+        for (let i = 0; i < obj.length; i++) {
+          const item = obj[i];
+          if (item && typeof item === 'object') {
+            if (stripAdKeys(item)) hit = true;
+            if (item.playerResponse && typeof item.playerResponse === 'object') {
+              if (stripAdKeys(item.playerResponse)) hit = true;
+            }
+          }
+        }
+      }
+      if (hit) adPrunedCount += 1;
+    } catch (e) {}
+    return obj;
+  }
+
+  try {
+    let _ytInitialPR = pruneAds(window.ytInitialPlayerResponse);
+    Object.defineProperty(window, 'ytInitialPlayerResponse', {
+      configurable: true,
+      enumerable: true,
+      get: function () { return _ytInitialPR; },
+      set: function (val) { _ytInitialPR = pruneAds(val); }
+    });
+  } catch (e) {}
+
+  try {
+    const origJsonParse = JSON.parse;
+    JSON.parse = function () {
+      const res = origJsonParse.apply(this, arguments);
+      return pruneAds(res);
+    };
+  } catch (e) {}
+
+  try {
+    if (window.Response && Response.prototype && typeof Response.prototype.json === 'function') {
+      const origRespJson = Response.prototype.json;
+      Response.prototype.json = function () {
+        return origRespJson.apply(this, arguments).then(function (data) {
+          return pruneAds(data);
+        });
+      };
+    }
+  } catch (e) {}
   let desiredMuted = false;
   let pendingStart = 0;
   let appliedStartFor = '';
@@ -311,13 +382,14 @@ const YT_WEB_BRIDGE_JS: &str = r#"
         mp.loadVideoById({ videoId: targetVid, startSeconds: startSec });
         pushState({
           v: targetVid, t: 0, d: 0, st: 'loading', title: '', author: '', login: false,
-          rs: 0, ns: 0, p: 1, ms: -1, ad: 0, hid: document.hidden ? 1 : 0, err: 0, pe: ''
+          rs: 0, ns: 0, p: 1, ms: -1, ad: 0, hid: document.hidden ? 1 : 0, err: 0, pe: '',
+          adp: adPrunedCount, ads: adSkippedCount
         });
         spaFallbackTimer = setTimeout(function () {
           spaFallbackTimer = null;
           if (currentVideoId() !== targetVid || playedOnceFor === targetVid) return;
           const curMp = document.getElementById('movie_player');
-          const curAd = !!(curMp && curMp.classList && curMp.classList.contains('ad-showing'));
+          const curAd = !!(curMp && curMp.classList && (curMp.classList.contains('ad-showing') || curMp.classList.contains('ad-interrupting')));
           const curV = document.querySelector('video.html5-main-video');
           if (curAd || (curV && curV.readyState >= 2 && !curV.paused)) return;
           if (fallbackUrl) location.replace(String(fallbackUrl));
@@ -372,7 +444,7 @@ const YT_WEB_BRIDGE_JS: &str = r#"
 
       const mp = document.getElementById('movie_player');
       const video = document.querySelector('video.html5-main-video');
-      const adShowing = !!(mp && mp.classList && mp.classList.contains('ad-showing'));
+      const adShowing = !!(mp && mp.classList && (mp.classList.contains('ad-showing') || mp.classList.contains('ad-interrupting')));
       const needLogin = !adShowing && detectLoginRequired(video);
       const hid = document.hidden ? 1 : 0;
 
@@ -392,7 +464,8 @@ const YT_WEB_BRIDGE_JS: &str = r#"
       if (!adShowing && mpVid && mpVid !== vid) {
         pushState({
           v: vid, t: 0, d: 0, st: 'loading', title: '', author: '', login: false,
-          rs: 0, ns: 0, p: 1, ms: mpState, ad: 0, hid: hid, err: 0, pe: ''
+          rs: 0, ns: 0, p: 1, ms: mpState, ad: 0, hid: hid, err: 0, pe: '',
+          adp: adPrunedCount, ads: adSkippedCount
         });
         nextDelay = 350;
         return;
@@ -408,7 +481,8 @@ const YT_WEB_BRIDGE_JS: &str = r#"
           lastPushedSig = sig;
           pushState({
             v: vid, t: 0, d: 0, st: 'error', title: '', author: '', login: true,
-            rs: 0, ns: 0, p: 1, ms: mpState, ad: 0, hid: hid, err: 0, pe: lastPlayErr
+            rs: 0, ns: 0, p: 1, ms: mpState, ad: 0, hid: hid, err: 0, pe: lastPlayErr,
+            adp: adPrunedCount, ads: adSkippedCount
           });
         }
         nextDelay = 2000;
@@ -418,10 +492,30 @@ const YT_WEB_BRIDGE_JS: &str = r#"
       if (!video) {
         pushState({
           v: vid, t: 0, d: 0, st: 'loading', title: '', author: '', login: false,
-          rs: 0, ns: 0, p: 1, ms: mpState, ad: adShowing ? 1 : 0, hid: hid, err: 0, pe: lastPlayErr
+          rs: 0, ns: 0, p: 1, ms: mpState, ad: adShowing ? 1 : 0, hid: hid, err: 0, pe: lastPlayErr,
+          adp: adPrunedCount, ads: adSkippedCount
         });
         nextDelay = 500;
         return;
+      }
+
+      // 安全不变量：非广告状态下始终恢复 1x 常速播放，防止正片被倍速
+      if (!adShowing) {
+        if (video.playbackRate !== 1) {
+          try { video.playbackRate = 1; } catch (e) {}
+        }
+        try {
+          const enforcement = document.querySelector('ytd-enforcement-message-view-model');
+          if (enforcement) {
+            const dlg = enforcement.closest('tp-yt-paper-dialog') || enforcement;
+            dlg.remove();
+            if (!userPaused && video.paused) {
+              if (mp && typeof mp.playVideo === 'function') mp.playVideo();
+              const rp = video.play();
+              if (rp && typeof rp.catch === 'function') rp.catch(function () {});
+            }
+          }
+        } catch (e) {}
       }
 
       if (wasAdShowing && !adShowing) {
@@ -453,22 +547,32 @@ const YT_WEB_BRIDGE_JS: &str = r#"
         clearSpaFallback();
       }
 
-      // 贴片广告期间临时静音保活并在官方“跳过广告”按钮出现时自动点击；正片期间节流重试自动起播
+      // 第二层兜底：若仍有贴片广告漏网，立即静音 + 跳尾 + 16x 加速 + 200ms 抢点跳过按钮
       const now = Date.now();
       if (adShowing) {
         try {
           if (!video.muted) video.muted = true;
-          if (now - lastSkipClickAt >= 1000) {
+          if (Number.isFinite(video.duration) && video.duration > 0 && video.duration < 600) {
+            if (video.currentTime < video.duration - 0.1) {
+              video.currentTime = video.duration;
+              adSkippedCount += 1;
+            }
+          }
+          if (video.playbackRate !== 16) {
+            video.playbackRate = 16;
+          }
+          if (now - lastSkipClickAt >= 200) {
             const skipBtn = document.querySelector(
-              '.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern'
+              '.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, button[id^="skip-button"]'
             );
-            if (skipBtn && skipBtn.offsetParent !== null) {
+            if (skipBtn) {
               lastSkipClickAt = now;
+              adSkippedCount += 1;
               skipBtn.click();
             }
           }
         } catch (e) {}
-        if (!userPaused && video.paused && !video.ended && now - lastAdPlayTryAt >= 1200) {
+        if (!userPaused && video.paused && !video.ended && now - lastAdPlayTryAt >= 800) {
           lastAdPlayTryAt = now;
           try {
             if (mp && typeof mp.playVideo === 'function') mp.playVideo();
@@ -560,10 +664,13 @@ const YT_WEB_BRIDGE_JS: &str = r#"
         ad: adFlag,
         hid: hid,
         err: video.error ? Number(video.error.code) || 0 : 0,
-        pe: lastPlayErr
+        pe: lastPlayErr,
+        adp: adPrunedCount,
+        ads: adSkippedCount
       });
 
-      if (st === 'loading' || adShowing) nextDelay = 500;
+      if (adShowing) nextDelay = 150;
+      else if (st === 'loading') nextDelay = 500;
       else if (st === 'playing') nextDelay = 1000;
       else nextDelay = 2000;
     } finally {
@@ -610,6 +717,8 @@ fn build_hidden_window(app: &AppHandle, initial_url: &str) -> Result<WebviewWind
                 let hid = val.get("hid").and_then(|x| x.as_i64()).unwrap_or(-1);
                 let err = val.get("err").and_then(|x| x.as_i64()).unwrap_or(0);
                 let pe = val.get("pe").and_then(|x| x.as_str()).unwrap_or("");
+                let adp = val.get("adp").and_then(|x| x.as_i64()).unwrap_or(0);
+                let ads = val.get("ads").and_then(|x| x.as_i64()).unwrap_or(0);
                 let key = format!("{}:{}:{}:{}:{}:{}:{}:{}", vid, st, login, rs, p, ms, ad, err);
                 if let Ok(mut guard) = last_state.lock() {
                     if *guard != key {
@@ -617,8 +726,8 @@ fn build_hidden_window(app: &AppHandle, initial_url: &str) -> Result<WebviewWind
                         crate::diag::log(
                             "yt_web",
                             &format!(
-                                "state vid={} st={} login={} rs={} ns={} paused={} mp={} ad={} hid={} err={} pe={}",
-                                vid, st, login, rs, ns, p, ms, ad, hid, err, pe
+                                "state vid={} st={} login={} rs={} ns={} paused={} mp={} ad={} hid={} err={} pe={} adp={} ads={}",
+                                vid, st, login, rs, ns, p, ms, ad, hid, err, pe, adp, ads
                             ),
                         );
                     }
