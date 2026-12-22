@@ -1,84 +1,219 @@
-import stateIdleImg from '../assets/pet/state-idle.webp';
-import statePausedImg from '../assets/pet/state-paused.webp';
-import stateLoadingImg from '../assets/pet/state-loading.webp';
 import stateEdgeImg from '../assets/pet/state-edge.webp';
 
-import skinDarkImg from '../assets/pet/skin-dark.webp';
-import skinObsidianGlassImg from '../assets/pet/skin-obsidian-glass.webp';
-import skinTeenageDeckImg from '../assets/pet/skin-teenage-deck.webp';
-import skinVinylHiFiImg from '../assets/pet/skin-vinyl-hi-fi.webp';
-import skinMatchaPaperImg from '../assets/pet/skin-matcha-paper.webp';
-import skinCyberCassetteImg from '../assets/pet/skin-cyber-cassette.webp';
-import skinCrimsonNocturneImg from '../assets/pet/skin-crimson-nocturne.webp';
-import skinPorcelainMistImg from '../assets/pet/skin-porcelain-mist.webp';
-import skinInkStoneImg from '../assets/pet/skin-ink-stone.webp';
-import skinEbonyGoldImg from '../assets/pet/skin-ebony-gold.webp';
+import idleMainImg from '../assets/pet-rig/idle-main.webp';
+import idleTailImg from '../assets/pet-rig/idle-tail.webp';
+import idleZzzImg from '../assets/pet-rig/idle-zzz.webp';
+
+import pausedMainImg from '../assets/pet-rig/paused-main.webp';
+import pausedTailImg from '../assets/pet-rig/paused-tail.webp';
+import pausedBubbleImg from '../assets/pet-rig/paused-bubble.webp';
+
+import loadingMainImg from '../assets/pet-rig/loading-main.webp';
+import loadingTailImg from '../assets/pet-rig/loading-tail.webp';
+import loadingSpinnerImg from '../assets/pet-rig/loading-spinner.webp';
+
+import skinDarkHead from '../assets/pet-rig/skin-dark-head.webp';
+import skinDarkBody from '../assets/pet-rig/skin-dark-body.webp';
+import skinDarkTail from '../assets/pet-rig/skin-dark-tail.webp';
+import skinDarkNotes from '../assets/pet-rig/skin-dark-notes.webp';
+
+import skinObsidianHead from '../assets/pet-rig/skin-obsidian-glass-head.webp';
+import skinObsidianBody from '../assets/pet-rig/skin-obsidian-glass-body.webp';
+import skinObsidianTail from '../assets/pet-rig/skin-obsidian-glass-tail.webp';
+import skinObsidianNotes from '../assets/pet-rig/skin-obsidian-glass-notes.webp';
+
+import skinTeenageHead from '../assets/pet-rig/skin-teenage-deck-head.webp';
+import skinTeenageBody from '../assets/pet-rig/skin-teenage-deck-body.webp';
+import skinTeenageTail from '../assets/pet-rig/skin-teenage-deck-tail.webp';
+import skinTeenageNotes from '../assets/pet-rig/skin-teenage-deck-notes.webp';
+
+import skinVinylHead from '../assets/pet-rig/skin-vinyl-hi-fi-head.webp';
+import skinVinylBody from '../assets/pet-rig/skin-vinyl-hi-fi-body.webp';
+import skinVinylTail from '../assets/pet-rig/skin-vinyl-hi-fi-tail.webp';
+import skinVinylNotes from '../assets/pet-rig/skin-vinyl-hi-fi-notes.webp';
+
+import skinMatchaHead from '../assets/pet-rig/skin-matcha-paper-head.webp';
+import skinMatchaBody from '../assets/pet-rig/skin-matcha-paper-body.webp';
+import skinMatchaTail from '../assets/pet-rig/skin-matcha-paper-tail.webp';
+import skinMatchaNotes from '../assets/pet-rig/skin-matcha-paper-notes.webp';
+
+import skinCyberHead from '../assets/pet-rig/skin-cyber-cassette-head.webp';
+import skinCyberBody from '../assets/pet-rig/skin-cyber-cassette-body.webp';
+import skinCyberTail from '../assets/pet-rig/skin-cyber-cassette-tail.webp';
+import skinCyberNotes from '../assets/pet-rig/skin-cyber-cassette-notes.webp';
+
+import skinCrimsonHead from '../assets/pet-rig/skin-crimson-nocturne-head.webp';
+import skinCrimsonBody from '../assets/pet-rig/skin-crimson-nocturne-body.webp';
+import skinCrimsonTail from '../assets/pet-rig/skin-crimson-nocturne-tail.webp';
+import skinCrimsonNotes from '../assets/pet-rig/skin-crimson-nocturne-notes.webp';
+
+import skinPorcelainHead from '../assets/pet-rig/skin-porcelain-mist-head.webp';
+import skinPorcelainBody from '../assets/pet-rig/skin-porcelain-mist-body.webp';
+import skinPorcelainTail from '../assets/pet-rig/skin-porcelain-mist-tail.webp';
+import skinPorcelainNotes from '../assets/pet-rig/skin-porcelain-mist-notes.webp';
+
+import skinInkHead from '../assets/pet-rig/skin-ink-stone-head.webp';
+import skinInkBody from '../assets/pet-rig/skin-ink-stone-body.webp';
+import skinInkTail from '../assets/pet-rig/skin-ink-stone-tail.webp';
+import skinInkNotes from '../assets/pet-rig/skin-ink-stone-notes.webp';
+
+import skinEbonyHead from '../assets/pet-rig/skin-ebony-gold-head.webp';
+import skinEbonyBody from '../assets/pet-rig/skin-ebony-gold-body.webp';
+import skinEbonyTail from '../assets/pet-rig/skin-ebony-gold-tail.webp';
+import skinEbonyNotes from '../assets/pet-rig/skin-ebony-gold-notes.webp';
 
 export type PetVisualState = 'idle' | 'playing' | 'paused' | 'loading' | 'edge-peek';
+
+interface SkinRig {
+  head: string;
+  body: string;
+  tail: string;
+  notes: string;
+}
+
+const SKIN_RIG_MAP: Record<string, SkinRig> = {
+  dark: { head: skinDarkHead, body: skinDarkBody, tail: skinDarkTail, notes: skinDarkNotes },
+  'obsidian-glass': { head: skinObsidianHead, body: skinObsidianBody, tail: skinObsidianTail, notes: skinObsidianNotes },
+  'teenage-deck': { head: skinTeenageHead, body: skinTeenageBody, tail: skinTeenageTail, notes: skinTeenageNotes },
+  'vinyl-hi-fi': { head: skinVinylHead, body: skinVinylBody, tail: skinVinylTail, notes: skinVinylNotes },
+  'matcha-paper': { head: skinMatchaHead, body: skinMatchaBody, tail: skinMatchaTail, notes: skinMatchaNotes },
+  'cyber-cassette': { head: skinCyberHead, body: skinCyberBody, tail: skinCyberTail, notes: skinCyberNotes },
+  'crimson-nocturne': { head: skinCrimsonHead, body: skinCrimsonBody, tail: skinCrimsonTail, notes: skinCrimsonNotes },
+  'porcelain-mist': { head: skinPorcelainHead, body: skinPorcelainBody, tail: skinPorcelainTail, notes: skinPorcelainNotes },
+  'ink-stone': { head: skinInkHead, body: skinInkBody, tail: skinInkTail, notes: skinInkNotes },
+  'ebony-gold': { head: skinEbonyHead, body: skinEbonyBody, tail: skinEbonyTail, notes: skinEbonyNotes },
+};
 
 const RING_CX = 60;
 const RING_CY = 60;
 const RING_RADIUS = 53;
 const RING_CIRCUMFERENCE = +(2 * Math.PI * RING_RADIUS).toFixed(2);
 
-const SKIN_PET_MAP: Record<string, string> = {
-  dark: skinDarkImg,
-  'obsidian-glass': skinObsidianGlassImg,
-  'teenage-deck': skinTeenageDeckImg,
-  'vinyl-hi-fi': skinVinylHiFiImg,
-  'matcha-paper': skinMatchaPaperImg,
-  'cyber-cassette': skinCyberCassetteImg,
-  'crimson-nocturne': skinCrimsonNocturneImg,
-  'porcelain-mist': skinPorcelainMistImg,
-  'ink-stone': skinInkStoneImg,
-  'ebony-gold': skinEbonyGoldImg,
-};
-
-function resolveSkinPetImg(themeId: string): string {
-  return SKIN_PET_MAP[themeId] || skinDarkImg;
+function resolveSkinRig(themeId: string): SkinRig {
+  return SKIN_RIG_MAP[themeId] || SKIN_RIG_MAP.dark;
 }
 
 /**
- * 1:1 官方切图版「柴音音」灵动桌宠组件
- * - 4 态基础高清透明 WebP + 10 套材质皮肤联动换色小柴犬 WebP
- * - 叠加动态发光外圈进度弧+端点圆珠、贴边右缘竖向进度条、呼吸光晕、声波涟漪、浮升 Zzz/音符粒子
- * - 支持点击/开播/换肤 Q 弹回弹粒子反馈（triggerBounce）及拖拽横向惯性倾斜（setDragging）
+ * 官方切图“部位级独立分层骨骼动画”桌宠组件：
+ * - 听歌态：头/身/尾/原画音符 4 层独立运动（稳坐躯干 + 绕尾根摇尾 + 随鼓点点头 + 浮升音符）
+ * - 待机态：趴睡轻呼吸 + 尾尖慵懒轻晃 + 原画云朵 Zzz 呼吸浮动
+ * - 暂停态：稳坐 + 悠闲摇尾 + 精准原画色自然眨眼 + 原画白气泡 ▶ 轻浮
+ * - 加载态：双爪扶耳稳坐 + 轻摇尾 + 自然眨眼 + 原画加载圈围绕精确圆心 360° 丝滑旋转
+ * - 贴边态：稳稳扒住右缘 + 自然眨眼 + 悬停轻探 4px + 右缘实时发光竖向进度条
  */
 export function buildChibaPetMarkup(): string {
   return `
     <div class="chiba-stage" data-state="idle" data-dragging="0">
-      <div class="chiba-aura" aria-hidden="true"></div>
-      <div class="chiba-ripples" aria-hidden="true">
-        <span class="chiba-ripple r1"></span>
-        <span class="chiba-ripple r2"></span>
-      </div>
-      <svg class="chiba-ring-svg" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-        <circle class="pet-ring-bg" cx="${RING_CX}" cy="${RING_CY}" r="${RING_RADIUS}" fill="none" stroke-width="2.6" />
-        <circle
-          id="pet-ring-fg"
-          class="pet-ring-fg"
-          cx="${RING_CX}" cy="${RING_CY}" r="${RING_RADIUS}"
-          fill="none" stroke-width="3.4" stroke-linecap="round"
-          stroke-dasharray="${RING_CIRCUMFERENCE}"
-          stroke-dashoffset="${RING_CIRCUMFERENCE}"
-          transform="rotate(-90 ${RING_CX} ${RING_CY})"
-        />
-        <circle id="pet-ring-dot" class="pet-ring-dot" cx="${RING_CX}" cy="${RING_CY - RING_RADIUS}" r="3.8" fill="var(--pet-accent)" stroke="#FFFFFF" stroke-width="1.6" />
-      </svg>
-      <img class="chiba-img" src="${stateIdleImg}" alt="柴音音" draggable="false" />
-      <div class="chiba-fx-idle" aria-hidden="true">
-        <span class="chiba-z z1">Z</span>
-        <span class="chiba-z z2">z</span>
-        <span class="chiba-z z3">z</span>
-      </div>
-      <div class="chiba-fx-notes" aria-hidden="true">
-        <span class="chiba-note n1">♪</span>
-        <span class="chiba-note n2">♫</span>
-        <span class="chiba-note n3">♩</span>
-      </div>
-      <div class="chiba-fx-burst" aria-hidden="true"></div>
-      <div class="edge-prog-track" aria-hidden="true">
-        <div id="edge-prog-bar" class="edge-prog-bar"></div>
+      <div class="chiba-rig-wrap">
+        <!-- 1. 待机打盹态（3 层） -->
+        <div class="rig-state rig-idle">
+          <img class="rig-layer idle-main" src="${idleMainImg}" alt="柴音音打盹" draggable="false" />
+          <img class="rig-layer idle-tail" src="${idleTailImg}" alt="" draggable="false" />
+          <img class="rig-layer idle-zzz" src="${idleZzzImg}" alt="" draggable="false" />
+        </div>
+
+        <!-- 2. 沉浸听歌态（外圈进度弧 + 4 层独立骨骼） -->
+        <div class="rig-state rig-playing">
+          <svg class="chiba-ring-svg" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <circle class="pet-ring-bg" cx="${RING_CX}" cy="${RING_CY}" r="${RING_RADIUS}" fill="none" stroke-width="2.6" />
+            <circle
+              id="pet-ring-fg"
+              class="pet-ring-fg"
+              cx="${RING_CX}" cy="${RING_CY}" r="${RING_RADIUS}"
+              fill="none" stroke-width="3.4" stroke-linecap="round"
+              stroke-dasharray="${RING_CIRCUMFERENCE}"
+              stroke-dashoffset="${RING_CIRCUMFERENCE}"
+              transform="rotate(-90 ${RING_CX} ${RING_CY})"
+            />
+            <circle id="pet-ring-dot" class="pet-ring-dot" cx="${RING_CX}" cy="${RING_CY - RING_RADIUS}" r="3.8" fill="var(--pet-accent)" stroke="#FFFFFF" stroke-width="1.6" />
+          </svg>
+          <div class="play-rig">
+            <img class="rig-layer play-tail" src="${skinDarkTail}" alt="" draggable="false" />
+            <img class="rig-layer play-body" src="${skinDarkBody}" alt="" draggable="false" />
+            <img class="rig-layer play-head" src="${skinDarkHead}" alt="柴音音听歌" draggable="false" />
+            <img class="rig-layer play-notes" src="${skinDarkNotes}" alt="" draggable="false" />
+          </div>
+        </div>
+
+        <!-- 3. 暂停休息态（3 层 + 精准原画色自然眨眼） -->
+        <div class="rig-state rig-paused">
+          <img class="rig-layer paused-tail" src="${pausedTailImg}" alt="" draggable="false" />
+          <img class="rig-layer paused-main" src="${pausedMainImg}" alt="柴音音暂停" draggable="false" />
+          <svg class="rig-layer chiba-blink blink-paused" viewBox="0 0 256 256" aria-hidden="true">
+            <defs>
+              <linearGradient id="fur-pl" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#EAAA65"/>
+                <stop offset="100%" stop-color="#EDB274"/>
+              </linearGradient>
+              <linearGradient id="fur-pr" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#E9AA60"/>
+                <stop offset="100%" stop-color="#E3B271"/>
+              </linearGradient>
+            </defs>
+            <g transform="rotate(-14 62.5 97.9)">
+              <ellipse cx="62.5" cy="97.9" rx="10.2" ry="9.4" fill="url(#fur-pl)"/>
+              <path d="M54.5 98.4 Q62.5 102.6 70.5 98.4" fill="none" stroke="#4D2B19" stroke-width="2.8" stroke-linecap="round"/>
+            </g>
+            <g transform="rotate(-14 113.1 85.2)">
+              <ellipse cx="113.1" cy="85.2" rx="10.2" ry="9.4" fill="url(#fur-pr)"/>
+              <path d="M105.1 85.7 Q113.1 89.9 121.1 85.7" fill="none" stroke="#4D2B19" stroke-width="2.8" stroke-linecap="round"/>
+            </g>
+          </svg>
+          <img class="rig-layer paused-bubble" src="${pausedBubbleImg}" alt="" draggable="false" />
+        </div>
+
+        <!-- 4. 加载缓冲态（3 层 + 自然眨眼 + 原画加载圈 360° 旋转） -->
+        <div class="rig-state rig-loading">
+          <img class="rig-layer loading-tail" src="${loadingTailImg}" alt="" draggable="false" />
+          <img class="rig-layer loading-main" src="${loadingMainImg}" alt="柴音音加载中" draggable="false" />
+          <svg class="rig-layer chiba-blink blink-loading" viewBox="0 0 256 256" aria-hidden="true">
+            <defs>
+              <linearGradient id="fur-ll" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#EEAC69"/>
+                <stop offset="100%" stop-color="#FFE3C3"/>
+              </linearGradient>
+              <linearGradient id="fur-lr" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#ECAF68"/>
+                <stop offset="100%" stop-color="#FFDFB9"/>
+              </linearGradient>
+            </defs>
+            <ellipse cx="100.4" cy="117.3" rx="10" ry="9.5" fill="url(#fur-ll)"/>
+            <path d="M92.6 117.8 Q100.4 121.8 108.2 117.8" fill="none" stroke="#4D2B19" stroke-width="2.8" stroke-linecap="round"/>
+            <ellipse cx="142.2" cy="117.9" rx="10" ry="9.5" fill="url(#fur-lr)"/>
+            <path d="M134.4 118.4 Q142.2 122.4 150 118.4" fill="none" stroke="#4D2B19" stroke-width="2.8" stroke-linecap="round"/>
+          </svg>
+          <img class="rig-layer loading-spinner" src="${loadingSpinnerImg}" alt="" draggable="false" />
+        </div>
+
+        <!-- 5. 右缘贴边探头态（稳稳扒边 + 自然眨眼 + 竖向进度条） -->
+        <div class="rig-state rig-edge">
+          <div class="edge-inner">
+            <img class="rig-layer edge-img" src="${stateEdgeImg}" alt="柴音音贴边" draggable="false" />
+            <svg class="rig-layer chiba-blink blink-edge" viewBox="0 0 160 256" aria-hidden="true">
+              <defs>
+                <linearGradient id="fur-el" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#EBAB68"/>
+                  <stop offset="100%" stop-color="#EEC28D"/>
+                </linearGradient>
+                <linearGradient id="fur-er" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#EDA75B"/>
+                  <stop offset="100%" stop-color="#D7A163"/>
+                </linearGradient>
+              </defs>
+              <g transform="rotate(-22 52.2 93.5)">
+                <ellipse cx="52.2" cy="93.5" rx="9.4" ry="9.2" fill="url(#fur-el)"/>
+                <path d="M44.8 93.8 Q52.2 97.6 59.6 93.8" fill="none" stroke="#4D2B19" stroke-width="2.7" stroke-linecap="round"/>
+              </g>
+              <g transform="rotate(-22 97.4 73.4)">
+                <ellipse cx="97.4" cy="73.4" rx="9.2" ry="9" fill="url(#fur-er)"/>
+                <path d="M90 73.8 Q97.4 77.6 104.8 73.8" fill="none" stroke="#4D2B19" stroke-width="2.7" stroke-linecap="round"/>
+              </g>
+            </svg>
+          </div>
+          <div class="edge-prog-track" aria-hidden="true">
+            <div id="edge-prog-bar" class="edge-prog-bar"></div>
+          </div>
+        </div>
       </div>
       <div id="pet-toast" class="pet-toast"></div>
     </div>
@@ -87,14 +222,17 @@ export function buildChibaPetMarkup(): string {
 
 export class ChibaPet {
   private stage: HTMLElement;
-  private imgEl: HTMLImageElement;
+  private playHeadEl: HTMLImageElement | null;
+  private playBodyEl: HTMLImageElement | null;
+  private playTailEl: HTMLImageElement | null;
+  private playNotesEl: HTMLImageElement | null;
   private ringFg: SVGCircleElement | null;
   private ringDot: SVGCircleElement | null;
   private edgeBar: HTMLElement | null;
-  private burstEl: HTMLElement | null;
   private toastEl: HTMLElement | null;
   private toastTimer: number | null = null;
   private bounceTimer: number | null = null;
+  private blinkTimer: number | null = null;
   private state: PetVisualState = 'idle';
   private themeId = 'dark';
   private previewThemeId: string | null = null;
@@ -102,46 +240,56 @@ export class ChibaPet {
   constructor(container: HTMLElement) {
     container.innerHTML = buildChibaPetMarkup();
     this.stage = container.querySelector('.chiba-stage')!;
-    this.imgEl = container.querySelector('.chiba-img')!;
+    this.playHeadEl = container.querySelector('.play-head');
+    this.playBodyEl = container.querySelector('.play-body');
+    this.playTailEl = container.querySelector('.play-tail');
+    this.playNotesEl = container.querySelector('.play-notes');
     this.ringFg = container.querySelector('#pet-ring-fg');
     this.ringDot = container.querySelector('#pet-ring-dot');
     this.edgeBar = container.querySelector('#edge-prog-bar');
-    this.burstEl = container.querySelector('.chiba-fx-burst');
     this.toastEl = container.querySelector('#pet-toast');
     this.stage.style.setProperty('--drag-tilt', '0deg');
-    this.syncImage();
+    this.syncVisual();
+    this.scheduleNextBlink();
   }
 
-  private syncImage(): void {
-    let targetSrc: string;
-    let isPreviewingSkin = false;
-    if (this.previewThemeId && this.state !== 'edge-peek') {
-      targetSrc = resolveSkinPetImg(this.previewThemeId);
-      isPreviewingSkin = true;
-    } else {
-      switch (this.state) {
-        case 'playing':
-          targetSrc = resolveSkinPetImg(this.themeId);
-          break;
-        case 'paused':
-          targetSrc = statePausedImg;
-          break;
-        case 'loading':
-          targetSrc = stateLoadingImg;
-          break;
-        case 'edge-peek':
-          targetSrc = stateEdgeImg;
-          break;
-        case 'idle':
-        default:
-          targetSrc = stateIdleImg;
-          break;
+  private syncVisual(): void {
+    const isPreviewing = !!this.previewThemeId && this.state !== 'edge-peek';
+    const activeRig = resolveSkinRig(isPreviewing ? this.previewThemeId! : this.themeId);
+    if (this.playHeadEl && this.playHeadEl.getAttribute('src') !== activeRig.head) {
+      this.playHeadEl.setAttribute('src', activeRig.head);
+    }
+    if (this.playBodyEl && this.playBodyEl.getAttribute('src') !== activeRig.body) {
+      this.playBodyEl.setAttribute('src', activeRig.body);
+    }
+    if (this.playTailEl && this.playTailEl.getAttribute('src') !== activeRig.tail) {
+      this.playTailEl.setAttribute('src', activeRig.tail);
+    }
+    if (this.playNotesEl && this.playNotesEl.getAttribute('src') !== activeRig.notes) {
+      this.playNotesEl.setAttribute('src', activeRig.notes);
+    }
+    this.stage.dataset.preview = isPreviewing ? '1' : '0';
+    this.stage.dataset.display = isPreviewing ? 'playing' : this.state;
+  }
+
+  /** 随机周期自然眨眼（带 20% 概率双眨），覆盖 paused / loading / edge-peek */
+  private scheduleNextBlink(): void {
+    if (this.blinkTimer !== null) window.clearTimeout(this.blinkTimer);
+    const delay = 3200 + Math.floor(Math.random() * 2600);
+    this.blinkTimer = window.setTimeout(() => {
+      const display = this.stage.dataset.display;
+      if (display === 'paused' || display === 'loading' || display === 'edge-peek') {
+        const doBlink = () => {
+          this.stage.classList.add('is-blinking');
+          window.setTimeout(() => this.stage.classList.remove('is-blinking'), 145);
+        };
+        doBlink();
+        if (Math.random() < 0.22) {
+          window.setTimeout(doBlink, 240);
+        }
       }
-    }
-    this.stage.dataset.preview = isPreviewingSkin ? '1' : '0';
-    if (this.imgEl.getAttribute('src') !== targetSrc) {
-      this.imgEl.setAttribute('src', targetSrc);
-    }
+      this.scheduleNextBlink();
+    }, delay);
   }
 
   setState(next: PetVisualState): void {
@@ -150,7 +298,7 @@ export class ChibaPet {
     if (next !== 'playing') {
       this.stage.style.setProperty('--beat', '0');
     }
-    this.syncImage();
+    this.syncVisual();
   }
 
   getState(): PetVisualState {
@@ -159,12 +307,12 @@ export class ChibaPet {
 
   setTheme(themeId: string): void {
     this.themeId = themeId || 'dark';
-    this.syncImage();
+    this.syncVisual();
   }
 
   setPreviewTheme(themeId: string | null): void {
     this.previewThemeId = themeId;
-    this.syncImage();
+    this.syncVisual();
   }
 
   setDragging(active: boolean, tiltDeg = 0): void {
@@ -172,30 +320,16 @@ export class ChibaPet {
     this.stage.style.setProperty('--drag-tilt', `${tiltDeg.toFixed(1)}deg`);
   }
 
-  /** 触发果冻 Q 弹回弹，并可选喷出 1~2 颗轻盈上浮微粒子 */
-  triggerBounce(symbol?: string): void {
+  /** 克制细腻的果冻轻压回弹（保留参数签名兼容调用方） */
+  triggerBounce(_symbol?: string): void {
     this.stage.classList.remove('rp-boing');
-    // 强制重排使连续点击也能立刻重播动画
     void this.stage.offsetWidth;
     this.stage.classList.add('rp-boing');
     if (this.bounceTimer !== null) window.clearTimeout(this.bounceTimer);
     this.bounceTimer = window.setTimeout(() => {
       this.stage.classList.remove('rp-boing');
       this.bounceTimer = null;
-    }, 440);
-
-    if (symbol && this.burstEl) {
-      const count = symbol === '✦' ? 2 : 1;
-      for (let i = 0; i < count; i++) {
-        const p = document.createElement('span');
-        p.className = 'chiba-burst-p';
-        p.textContent = symbol;
-        const offsetX = count === 2 ? (i === 0 ? -18 : 16) : (Math.random() > 0.5 ? 12 : -12);
-        p.style.setProperty('--bx', `${offsetX}px`);
-        this.burstEl.appendChild(p);
-        window.setTimeout(() => p.remove(), 780);
-      }
-    }
+    }, 340);
   }
 
   setProgress(ratio: number): void {

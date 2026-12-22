@@ -11,6 +11,7 @@ use engine::local_server::StreamRegistry;
 use models::{PersistedState, PlaybackSnapshot, SearchCtx};
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use system::smtc::SmtcController;
 use system::tray::TrayHandles;
@@ -29,7 +30,23 @@ pub struct AppState {
     pub tray: Mutex<Option<TrayHandles>>,
     pub last_panel_blur_ms: Mutex<u64>,
     pub last_panel_show_ms: Mutex<u64>,
+    pub is_exiting: AtomicBool,
     pub smtc: SmtcController,
+}
+
+/// 干净退出全部窗口（避免 yt_web CloseRequested 拦截导致托盘退出失效）
+pub fn exit_app_cleanly(app: &tauri::AppHandle) {
+    diag::log("app", "exit_app_cleanly requested");
+    if let Some(st) = app.try_state::<AppState>() {
+        st.is_exiting.store(true, Ordering::SeqCst);
+    }
+    let _ = engine::web_player::send_cmd(app, "stop", None);
+    for label in ["hud", "panel", "yt_web", "pet"] {
+        if let Some(win) = app.get_webview_window(label) {
+            let _ = win.close();
+        }
+    }
+    app.exit(0);
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -83,12 +100,14 @@ pub fn run() {
                 tray: Mutex::new(None),
                 last_panel_blur_ms: Mutex::new(0),
                 last_panel_show_ms: Mutex::new(0),
+                is_exiting: AtomicBool::new(false),
                 smtc: SmtcController::empty(),
             });
             diag::log("setup", "AppState managed");
 
-            // 3. 按顺序程序化创建 pet / panel / hud 三个窗口并定位显示 pet
+            // 3. 按顺序程序化创建 pet / panel / hud 与预创建的隐藏 yt_web 窗口（消除运行期死锁）
             window::create_app_windows(app.handle(), pet_x, pet_y, pet_docked);
+            engine::web_player::init_hidden_window(app.handle());
 
             // 4. 同步开机自启
             system::hotkey::sync_settings_autostart(app.handle(), &settings_snapshot);
@@ -143,11 +162,18 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|win, event| {
-            // yt_web 登录/播放窗口点击关闭仅隐藏，保留登录态与后台播放
+            // yt_web 登录/播放窗口仅在非退出态拦截关闭改为隐藏，保留登录态与后台播放
             if win.label() == "yt_web" {
                 if let WindowEvent::CloseRequested { api, .. } = event {
-                    api.prevent_close();
-                    let _ = win.hide();
+                    let exiting = win
+                        .app_handle()
+                        .try_state::<AppState>()
+                        .map(|st| st.is_exiting.load(Ordering::SeqCst))
+                        .unwrap_or(false);
+                    if !exiting {
+                        api.prevent_close();
+                        let _ = win.hide();
+                    }
                 }
                 return;
             }

@@ -492,7 +492,7 @@ function bindPetInteractions(container: HTMLElement): void {
     if (expandPromise && !originReady) return;
     const vx = e.screenX - prevScreenX;
     prevScreenX = e.screenX;
-    const tilt = Math.max(-14, Math.min(14, vx * 0.9));
+    const tilt = Math.max(-8, Math.min(8, vx * 0.55));
     pet.setDragging(true, tilt);
     if (originReady) {
       scheduleMove();

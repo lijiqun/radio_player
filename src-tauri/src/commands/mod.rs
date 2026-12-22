@@ -712,7 +712,7 @@ pub async fn set_pet_edge_dock(
 }
 
 #[tauri::command]
-pub fn web_player_load(
+pub async fn web_player_load(
     app: AppHandle,
     video_id: String,
     start_seconds: u64,
@@ -723,12 +723,12 @@ pub fn web_player_load(
 }
 
 #[tauri::command]
-pub fn web_player_cmd(app: AppHandle, cmd: String, arg: Option<f64>) -> Result<(), String> {
+pub async fn web_player_cmd(app: AppHandle, cmd: String, arg: Option<f64>) -> Result<(), String> {
     crate::engine::web_player::send_cmd(&app, &cmd, arg)
 }
 
 #[tauri::command]
-pub fn open_youtube_login(app: AppHandle) -> Result<(), String> {
+pub async fn open_youtube_login(app: AppHandle) -> Result<(), String> {
     crate::engine::web_player::open_login_window(&app)
 }
 
@@ -777,5 +777,5 @@ pub fn log_frontend_diag(window_label: String, message: String) {
 
 #[tauri::command]
 pub fn quit_app(app: AppHandle) {
-    app.exit(0);
+    crate::exit_app_cleanly(&app);
 }

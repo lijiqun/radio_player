@@ -225,7 +225,7 @@ pub fn setup_tray(app: &AppHandle, engine_mode: &str, autostart_enabled: bool) -
                     let _ = std::process::Command::new("xdg-open").arg(&dir).spawn();
                 }
                 "quit" => {
-                    app.exit(0);
+                    crate::exit_app_cleanly(app);
                 }
                 _ => {}
             }

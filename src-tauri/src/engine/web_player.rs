@@ -236,7 +236,7 @@ const YT_WEB_BRIDGE_JS: &str = r#"
 })();
 "#;
 
-fn ensure_window(app: &AppHandle, initial_url: &str) -> Result<WebviewWindow, String> {
+fn build_hidden_window(app: &AppHandle, initial_url: &str) -> Result<WebviewWindow, String> {
     if let Some(win) = app.get_webview_window(WINDOW_LABEL) {
         return Ok(win);
     }
@@ -244,6 +244,7 @@ fn ensure_window(app: &AppHandle, initial_url: &str) -> Result<WebviewWindow, St
         .parse()
         .map_err(|e| format!("解析 YouTube URL 失败: {}", e))?;
 
+    let last_state = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
     let builder = crate::window::apply_platform_webview_args(
         WebviewWindowBuilder::new(app, WINDOW_LABEL, WebviewUrl::External(parsed))
             .title("YouTube 播放引擎（可在此登录 YouTube 账号）")
@@ -253,9 +254,22 @@ fn ensure_window(app: &AppHandle, initial_url: &str) -> Result<WebviewWindow, St
             .visible(false),
     )
     .initialization_script(YT_WEB_BRIDGE_JS)
-    .on_document_title_changed(|win, title| {
+    .on_document_title_changed(move |win, title| {
         if let Some(json_str) = title.strip_prefix(TITLE_PREFIX) {
             if let Ok(val) = serde_json::from_str::<serde_json::Value>(json_str) {
+                let st = val.get("st").and_then(|x| x.as_str()).unwrap_or("");
+                let login = val.get("login").and_then(|x| x.as_bool()).unwrap_or(false);
+                let vid = val.get("v").and_then(|x| x.as_str()).unwrap_or("");
+                let key = format!("{}:{}:{}", vid, st, login);
+                if let Ok(mut guard) = last_state.lock() {
+                    if *guard != key {
+                        *guard = key;
+                        crate::diag::log(
+                            "yt_web",
+                            &format!("state vid={} st={} login={}", vid, st, login),
+                        );
+                    }
+                }
                 let _ = win.app_handle().emit("yt-web:state", val);
             }
         }
@@ -266,6 +280,13 @@ fn ensure_window(app: &AppHandle, initial_url: &str) -> Result<WebviewWindow, St
         .map_err(|e| format!("创建 YouTube 网页播放引擎窗口失败: {}", e))?;
     crate::diag::log("yt_web", "created hidden yt_web window");
     Ok(win)
+}
+
+/// 在 `.setup()` 中预先创建隐藏的 `yt_web` 窗口，彻底消灭运行期主线程 `build()` 引起的 WebView2 死锁
+pub fn init_hidden_window(app: &AppHandle) {
+    if let Err(e) = build_hidden_window(app, "about:blank") {
+        crate::diag::log("yt_web", &format!("init_hidden_window failed: {}", e));
+    }
 }
 
 pub fn load_video(
@@ -282,20 +303,17 @@ pub fn load_video(
         if muted { 1 } else { 0 },
         start_seconds
     );
-    let existed = app.get_webview_window(WINDOW_LABEL).is_some();
-    let win = ensure_window(app, &url_str)?;
-    if existed {
-        let parsed: Url = url_str
-            .parse()
-            .map_err(|e| format!("解析 YouTube URL 失败: {}", e))?;
-        win.navigate(parsed)
-            .map_err(|e| format!("导航 YouTube 播放页失败: {}", e))?;
-    }
+    let win = build_hidden_window(app, &url_str)?;
+    let parsed: Url = url_str
+        .parse()
+        .map_err(|e| format!("解析 YouTube URL 失败: {}", e))?;
+    win.navigate(parsed)
+        .map_err(|e| format!("导航 YouTube 播放页失败: {}", e))?;
     crate::diag::log(
         "yt_web",
         &format!(
-            "load_video vid={} start={} vol={} muted={} reused={}",
-            video_id, start_seconds, volume, muted, existed
+            "load_video vid={} start={} vol={} muted={}",
+            video_id, start_seconds, volume, muted
         ),
     );
     Ok(())
@@ -328,14 +346,11 @@ pub fn send_cmd(app: &AppHandle, cmd: &str, arg: Option<f64>) -> Result<(), Stri
 }
 
 pub fn open_login_window(app: &AppHandle) -> Result<(), String> {
-    let existed = app.get_webview_window(WINDOW_LABEL).is_some();
-    let win = ensure_window(app, "https://www.youtube.com")?;
-    if existed {
-        if let Ok(cur) = win.url() {
-            if cur.as_str() == "about:blank" || !cur.as_str().contains("youtube.com") {
-                if let Ok(yt) = "https://www.youtube.com".parse::<Url>() {
-                    let _ = win.navigate(yt);
-                }
+    let win = build_hidden_window(app, "https://www.youtube.com")?;
+    if let Ok(cur) = win.url() {
+        if cur.as_str() == "about:blank" || !cur.as_str().contains("youtube.com") {
+            if let Ok(yt) = "https://www.youtube.com".parse::<Url>() {
+                let _ = win.navigate(yt);
             }
         }
     }
