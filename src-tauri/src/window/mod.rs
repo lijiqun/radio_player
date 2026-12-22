@@ -1,6 +1,9 @@
 use crate::AppState;
 use std::time::{SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewWindow};
+use tauri::{
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder,
+};
 
 pub const PET_WIDTH: f64 = 96.0;
 pub const PET_HEIGHT: f64 = 96.0;
@@ -17,36 +20,176 @@ pub fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-fn monitor_bounds_logical(win: &WebviewWindow) -> Option<(f64, f64, f64, f64, f64)> {
-    let mon = win.current_monitor().ok().flatten().or_else(|| win.primary_monitor().ok().flatten())?;
+/// 返回显示器可用工作区（扣除任务栏/Dock）的物理像素矩形与缩放因子：
+/// `(wa_x, wa_y, wa_w, wa_h, scale_factor)`
+fn monitor_work_area_physical(win: &WebviewWindow) -> Option<(i32, i32, i32, i32, f64)> {
+    let mon = win
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| win.primary_monitor().ok().flatten())?;
     let sf = mon.scale_factor();
-    let pos = mon.position();
-    let size = mon.size();
-    let lx = pos.x as f64 / sf;
-    let ly = pos.y as f64 / sf;
-    let lw = size.width as f64 / sf;
-    let lh = size.height as f64 / sf;
-    Some((lx, ly, lw, lh, sf))
+    let wa = mon.work_area();
+    Some((
+        wa.position.x,
+        wa.position.y,
+        wa.size.width as i32,
+        wa.size.height as i32,
+        sf,
+    ))
 }
 
-pub fn position_pet_initial(app: &AppHandle, saved_x: Option<f64>, saved_y: Option<f64>, edge_docked: bool) {
+fn to_phys(logical: f64, sf: f64) -> i32 {
+    (logical * sf).round() as i32
+}
+
+fn clamp_i32(val: i32, min: i32, max: i32) -> i32 {
+    if max < min {
+        min
+    } else {
+        val.clamp(min, max)
+    }
+}
+
+/// 在 `app.manage(AppState)` 之后按顺序创建 `pet` / `panel` / `hud` 三个窗口，消除启动竞态
+pub fn create_app_windows(
+    app: &AppHandle,
+    saved_x: Option<f64>,
+    saved_y: Option<f64>,
+    edge_docked: bool,
+) {
+    match WebviewWindowBuilder::new(app, "pet", WebviewUrl::App("pet.html".into()))
+        .title("柴音音")
+        .inner_size(PET_WIDTH, PET_HEIGHT)
+        .transparent(true)
+        .decorations(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .shadow(false)
+        .visible(false)
+        .build()
+    {
+        Ok(_) => crate::diag::log("window", "created pet"),
+        Err(e) => crate::diag::log("window", &format!("failed to create pet: {}", e)),
+    }
+
+    match WebviewWindowBuilder::new(app, "panel", WebviewUrl::App("panel.html".into()))
+        .title("YouTube 音频点唱机")
+        .inner_size(PANEL_WIDTH, 220.0)
+        .transparent(true)
+        .decorations(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .shadow(false)
+        .visible(false)
+        .build()
+    {
+        Ok(_) => crate::diag::log("window", "created panel"),
+        Err(e) => crate::diag::log("window", &format!("failed to create panel: {}", e)),
+    }
+
+    match WebviewWindowBuilder::new(app, "hud", WebviewUrl::App("hud.html".into()))
+        .title("柴音音微控制条")
+        .inner_size(HUD_WIDTH, HUD_HEIGHT)
+        .transparent(true)
+        .decorations(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .focusable(false)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .shadow(false)
+        .visible(false)
+        .build()
+    {
+        Ok(_) => crate::diag::log("window", "created hud"),
+        Err(e) => crate::diag::log("window", &format!("failed to create hud: {}", e)),
+    }
+
+    position_pet_initial(app, saved_x, saved_y, edge_docked);
+}
+
+pub fn position_pet_initial(
+    app: &AppHandle,
+    saved_x: Option<f64>,
+    saved_y: Option<f64>,
+    edge_docked: bool,
+) {
     let Some(pet) = app.get_webview_window("pet") else {
+        crate::diag::log("window", "position_pet_initial: pet missing");
         return;
     };
-    let w = if edge_docked { PET_EDGE_WIDTH } else { PET_WIDTH };
-    let _ = pet.set_size(LogicalSize::new(w, PET_HEIGHT));
 
-    if let Some((mx, my, mw, mh, _)) = monitor_bounds_logical(&pet) {
-        let mut x = saved_x.unwrap_or(mx + mw - w - 24.0);
-        let mut y = saved_y.unwrap_or(my + mh - PET_HEIGHT - 64.0);
+    if let Some((wa_x, wa_y, wa_w, wa_h, sf)) = monitor_work_area_physical(&pet) {
+        let pw = to_phys(if edge_docked { PET_EDGE_WIDTH } else { PET_WIDTH }, sf);
+        let ph = to_phys(PET_HEIGHT, sf);
+        let _ = pet.set_size(PhysicalSize::new(pw as u32, ph as u32));
+
+        let default_x = wa_x + wa_w - pw - to_phys(24.0, sf);
+        let default_y = wa_y + wa_h - ph - to_phys(16.0, sf);
+        let mut x = saved_x.map(|v| v.round() as i32).unwrap_or(default_x);
+        let mut y = saved_y.map(|v| v.round() as i32).unwrap_or(default_y);
+
         if edge_docked {
-            x = mx + mw - PET_EDGE_WIDTH;
+            x = wa_x + wa_w - pw;
         } else {
-            x = x.clamp(mx, mx + mw - w);
+            x = clamp_i32(x, wa_x, wa_x + wa_w - pw);
         }
-        y = y.clamp(my, my + mh - PET_HEIGHT);
-        let _ = pet.set_position(LogicalPosition::new(x, y));
+        y = clamp_i32(y, wa_y, wa_y + wa_h - ph);
+
+        let _ = pet.set_position(PhysicalPosition::new(x, y));
     }
+
+    let _ = pet.unminimize();
+    let _ = pet.show();
+    let _ = pet.set_always_on_top(true);
+
+    let pos = pet.outer_position().ok();
+    let size = pet.outer_size().ok();
+    let vis = pet.is_visible().unwrap_or(false);
+    crate::diag::log(
+        "window",
+        &format!(
+            "pet initial shown: visible={} pos={:?} size={:?}",
+            vis, pos, size
+        ),
+    );
+}
+
+pub fn reset_pet_position(app: &AppHandle) -> (f64, f64) {
+    let Some(pet) = app.get_webview_window("pet") else {
+        return (0.0, 0.0);
+    };
+    let mut out = (0.0, 0.0);
+    let mon = pet
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| pet.current_monitor().ok().flatten());
+    if let Some(m) = mon {
+        let sf = m.scale_factor();
+        let wa = m.work_area();
+        let pw = to_phys(PET_WIDTH, sf);
+        let ph = to_phys(PET_HEIGHT, sf);
+        let x = wa.position.x + wa.size.width as i32 - pw - to_phys(24.0, sf);
+        let y = wa.position.y + wa.size.height as i32 - ph - to_phys(16.0, sf);
+        let _ = pet.set_size(PhysicalSize::new(pw as u32, ph as u32));
+        let _ = pet.set_position(PhysicalPosition::new(x, y));
+        out = (x as f64, y as f64);
+    }
+    let _ = pet.unminimize();
+    let _ = pet.show();
+    let _ = pet.set_always_on_top(true);
+    let _ = app.emit("pet:dock-changed", false);
+    crate::diag::log("window", &format!("pet reset to {:?}", out));
+    out
 }
 
 pub fn anchor_panel_above_pet(app: &AppHandle, requested_height: Option<f64>) {
@@ -57,43 +200,54 @@ pub fn anchor_panel_above_pet(app: &AppHandle, requested_height: Option<f64>) {
         return;
     };
 
-    let current_h = panel
-        .outer_size()
-        .ok()
-        .zip(panel.scale_factor().ok())
-        .map(|(s, sf)| s.height as f64 / sf)
-        .unwrap_or(220.0);
-    let mut target_h = requested_height.unwrap_or(current_h).clamp(136.0, 620.0);
+    if let (Some((wa_x, wa_y, wa_w, wa_h, sf)), Ok(pet_pos), Ok(pet_size)) = (
+        monitor_work_area_physical(&pet),
+        pet.outer_position(),
+        pet.outer_size(),
+    ) {
+        let current_h_logical = panel
+            .outer_size()
+            .ok()
+            .map(|s| s.height as f64 / sf)
+            .unwrap_or(220.0);
+        let mut target_h_logical = requested_height.unwrap_or(current_h_logical).clamp(136.0, 620.0);
+        let max_h_logical = ((wa_h as f64 / sf) - 24.0).max(160.0);
+        target_h_logical = target_h_logical.min(max_h_logical);
 
-    if let (Some((mx, my, mw, mh, sf)), Ok(pet_pos), Ok(pet_size)) =
-        (monitor_bounds_logical(&pet), pet.outer_position(), pet.outer_size())
-    {
-        let px = pet_pos.x as f64 / sf;
-        let py = pet_pos.y as f64 / sf;
-        let pw = pet_size.width as f64 / sf;
-        let ph = pet_size.height as f64 / sf;
+        let panel_w = to_phys(PANEL_WIDTH, sf);
+        let panel_h = to_phys(target_h_logical, sf);
+        let _ = panel.set_size(PhysicalSize::new(panel_w as u32, panel_h as u32));
 
-        // 限制面板高度不超出屏幕可用空间
-        target_h = target_h.min((mh - 48.0).max(160.0));
-        let _ = panel.set_size(LogicalSize::new(PANEL_WIDTH, target_h));
+        let px = pet_pos.x;
+        let py = pet_pos.y;
+        let pw = pet_size.width as i32;
+        let ph = pet_size.height as i32;
+        let margin_x = to_phys(4.0, sf);
+        let margin_y = to_phys(8.0, sf);
+        let gap = to_phys(GAP, sf);
+        let shadow_pad = to_phys(12.0, sf);
 
-        // 水平方向以桌宠右缘对齐（避开右缘溢出，同时不挡右侧边框）
-        let mut x = px + pw - PANEL_WIDTH + 12.0;
-        x = x.clamp(mx + 4.0, mx + mw - PANEL_WIDTH - 4.0);
+        // 水平方向以桌宠右缘对齐，严格夹紧在可用工作区内
+        let mut x = px + pw - panel_w + shadow_pad;
+        x = clamp_i32(x, wa_x + margin_x, wa_x + wa_w - panel_w - margin_x);
 
         // 垂直方向优先锚定在桌宠正上方 8px，顶部不够则翻至下方或夹紧
-        let mut y = py - target_h - GAP + 12.0;
-        if y < my + 8.0 {
-            let below = py + ph + GAP - 12.0;
-            if below + target_h <= my + mh - 8.0 {
+        let mut y = py - panel_h - gap + shadow_pad;
+        if y < wa_y + margin_y {
+            let below = py + ph + gap - shadow_pad;
+            if below + panel_h <= wa_y + wa_h - margin_y {
                 y = below;
             } else {
-                y = (my + mh - target_h - 8.0).max(my + 8.0);
+                y = clamp_i32(wa_y + wa_h - panel_h - margin_y, wa_y + margin_y, wa_y + wa_h - panel_h - margin_y);
             }
         }
-        let _ = panel.set_position(LogicalPosition::new(x, y));
+        let _ = panel.set_position(PhysicalPosition::new(x, y));
     } else if let Some(h) = requested_height {
-        let _ = panel.set_size(LogicalSize::new(PANEL_WIDTH, h.clamp(136.0, 620.0)));
+        let sf = panel.scale_factor().unwrap_or(1.0);
+        let _ = panel.set_size(PhysicalSize::new(
+            to_phys(PANEL_WIDTH, sf) as u32,
+            to_phys(h.clamp(136.0, 620.0), sf) as u32,
+        ));
     }
 }
 
@@ -104,24 +258,63 @@ pub fn anchor_hud_near_pet(app: &AppHandle) {
     let Some(pet) = app.get_webview_window("pet") else {
         return;
     };
-    if let (Some((mx, my, mw, mh, sf)), Ok(pet_pos), Ok(pet_size)) =
-        (monitor_bounds_logical(&pet), pet.outer_position(), pet.outer_size())
-    {
-        let px = pet_pos.x as f64 / sf;
-        let py = pet_pos.y as f64 / sf;
-        let pw = pet_size.width as f64 / sf;
-        let ph = pet_size.height as f64 / sf;
+    if let (Some((wa_x, wa_y, wa_w, wa_h, sf)), Ok(pet_pos), Ok(pet_size)) = (
+        monitor_work_area_physical(&pet),
+        pet.outer_position(),
+        pet.outer_size(),
+    ) {
+        let hud_w = to_phys(HUD_WIDTH, sf);
+        let hud_h = to_phys(HUD_HEIGHT, sf);
+        let _ = hud.set_size(PhysicalSize::new(hud_w as u32, hud_h as u32));
 
-        let mut x = px + (pw - HUD_WIDTH) / 2.0;
-        x = x.clamp(mx + 4.0, mx + mw - HUD_WIDTH - 4.0);
+        let px = pet_pos.x;
+        let py = pet_pos.y;
+        let pw = pet_size.width as i32;
+        let ph = pet_size.height as i32;
+        let pad = to_phys(4.0, sf);
+        let offset = to_phys(2.0, sf);
 
+        let x = clamp_i32(
+            px + (pw - hud_w) / 2,
+            wa_x + pad,
+            wa_x + wa_w - hud_w - pad,
+        );
         // 贴顶自动翻转至桌宠下方
-        let mut y = py - HUD_HEIGHT - 2.0;
-        if y < my + 4.0 {
-            y = (py + ph + 2.0).min(my + mh - HUD_HEIGHT - 4.0);
+        let mut y = py - hud_h - offset;
+        if y < wa_y + pad {
+            y = (py + ph + offset).min(wa_y + wa_h - hud_h - pad);
         }
-        let _ = hud.set_position(LogicalPosition::new(x, y));
+        let _ = hud.set_position(PhysicalPosition::new(x, y));
     }
+}
+
+/// 统一展示主面板并记录展示时间戳，配合 400ms 失焦宽限期防止被托盘/菜单退场秒藏
+pub fn present_panel(app: &AppHandle) {
+    if let Some(hud) = app.get_webview_window("hud") {
+        let _ = hud.hide();
+    }
+    let Some(panel) = app.get_webview_window("panel") else {
+        crate::diag::log("panel", "present_panel: panel window missing");
+        return;
+    };
+    anchor_panel_above_pet(app, None);
+    if let Some(st) = app.try_state::<AppState>() {
+        *st.last_panel_show_ms.lock().unwrap() = now_ms();
+    }
+    let _ = panel.unminimize();
+    let _ = panel.show();
+    let _ = panel.set_always_on_top(true);
+    let _ = panel.set_focus();
+    let _ = app.emit("panel:visibility-changed", true);
+    crate::diag::log(
+        "panel",
+        &format!(
+            "present_panel: visible={} pos={:?} size={:?}",
+            panel.is_visible().unwrap_or(false),
+            panel.outer_position().ok(),
+            panel.outer_size().ok()
+        ),
+    );
 }
 
 pub fn toggle_panel_visibility(app: &AppHandle) {
@@ -135,19 +328,14 @@ pub fn toggle_panel_visibility(app: &AppHandle) {
     }
 
     // 180ms 防抖：避免点桌宠时先触发 panel blur 隐藏、紧接着 click 又立刻弹出
-    let st = app.state::<AppState>();
-    let last_blur = *st.last_panel_blur_ms.lock().unwrap();
-    if now_ms().saturating_sub(last_blur) < 180 {
-        return;
+    if let Some(st) = app.try_state::<AppState>() {
+        let last_blur = *st.last_panel_blur_ms.lock().unwrap();
+        if now_ms().saturating_sub(last_blur) < 180 {
+            return;
+        }
     }
 
-    if let Some(hud) = app.get_webview_window("hud") {
-        let _ = hud.hide();
-    }
-    anchor_panel_above_pet(app, None);
-    let _ = panel.show();
-    let _ = panel.set_focus();
-    let _ = app.emit("panel:visibility-changed", true);
+    present_panel(app);
 }
 
 pub fn hide_panel(app: &AppHandle) {
@@ -159,26 +347,12 @@ pub fn hide_panel(app: &AppHandle) {
 }
 
 pub fn show_panel_for_search(app: &AppHandle) {
-    if let Some(hud) = app.get_webview_window("hud") {
-        let _ = hud.hide();
-    }
-    anchor_panel_above_pet(app, None);
-    if let Some(panel) = app.get_webview_window("panel") {
-        let _ = panel.show();
-        let _ = panel.set_focus();
-    }
+    present_panel(app);
     let _ = app.emit("shortcut:open-search", ());
 }
 
 pub fn show_panel_for_settings(app: &AppHandle) {
-    if let Some(hud) = app.get_webview_window("hud") {
-        let _ = hud.hide();
-    }
-    anchor_panel_above_pet(app, None);
-    if let Some(panel) = app.get_webview_window("panel") {
-        let _ = panel.show();
-        let _ = panel.set_focus();
-    }
+    present_panel(app);
     let _ = app.emit("shortcut:open-settings", ());
 }
 
@@ -193,7 +367,9 @@ pub fn toggle_pet_visibility(app: &AppHandle) {
         }
         hide_panel(app);
     } else {
+        let _ = pet.unminimize();
         let _ = pet.show();
+        let _ = pet.set_always_on_top(true);
     }
 }
 
@@ -201,39 +377,43 @@ pub fn set_pet_edge_dock(app: &AppHandle, dock: bool) -> (f64, f64, bool) {
     let Some(pet) = app.get_webview_window("pet") else {
         return (0.0, 0.0, false);
     };
-    let Some((mx, my, mw, mh, sf)) = monitor_bounds_logical(&pet) else {
+    let Some((wa_x, wa_y, wa_w, wa_h, sf)) = monitor_work_area_physical(&pet) else {
         return (0.0, 0.0, dock);
     };
+    let ph = to_phys(PET_HEIGHT, sf);
     let cur_pos = pet.outer_position().unwrap_or_default();
-    let py = (cur_pos.y as f64 / sf).clamp(my, my + mh - PET_HEIGHT);
+    let py = clamp_i32(cur_pos.y, wa_y, wa_y + wa_h - ph);
 
     if dock {
-        let _ = pet.set_size(LogicalSize::new(PET_EDGE_WIDTH, PET_HEIGHT));
-        let x = mx + mw - PET_EDGE_WIDTH;
-        let _ = pet.set_position(LogicalPosition::new(x, py));
-        (x, py, true)
+        let pw = to_phys(PET_EDGE_WIDTH, sf);
+        let _ = pet.set_size(PhysicalSize::new(pw as u32, ph as u32));
+        let x = wa_x + wa_w - pw;
+        let _ = pet.set_position(PhysicalPosition::new(x, py));
+        (x as f64, py as f64, true)
     } else {
-        let _ = pet.set_size(LogicalSize::new(PET_WIDTH, PET_HEIGHT));
-        let x = (mx + mw - PET_WIDTH - 16.0).clamp(mx, mx + mw - PET_WIDTH);
-        let _ = pet.set_position(LogicalPosition::new(x, py));
-        (x, py, false)
+        let pw = to_phys(PET_WIDTH, sf);
+        let _ = pet.set_size(PhysicalSize::new(pw as u32, ph as u32));
+        let x = clamp_i32(wa_x + wa_w - pw - to_phys(16.0, sf), wa_x, wa_x + wa_w - pw);
+        let _ = pet.set_position(PhysicalPosition::new(x, py));
+        (x as f64, py as f64, false)
     }
 }
 
 pub fn should_edge_dock_after_drag(app: &AppHandle) -> Option<(f64, f64, bool)> {
     let pet = app.get_webview_window("pet")?;
-    let (mx, my, mw, mh, sf) = monitor_bounds_logical(&pet)?;
+    let (wa_x, wa_y, wa_w, wa_h, sf) = monitor_work_area_physical(&pet)?;
     let pos = pet.outer_position().ok()?;
     let size = pet.outer_size().ok()?;
-    let px = pos.x as f64 / sf;
-    let py = (pos.y as f64 / sf).clamp(my, my + mh - PET_HEIGHT);
-    let pw = size.width as f64 / sf;
-    let dist_right = (mx + mw) - (px + pw);
-    if dist_right <= 24.0 {
+    let ph = to_phys(PET_HEIGHT, sf);
+    let pw = size.width as i32;
+    let py = clamp_i32(pos.y, wa_y, wa_y + wa_h - ph);
+    let dist_right = (wa_x + wa_w) - (pos.x + pw);
+    if dist_right <= to_phys(24.0, sf) {
         Some(set_pet_edge_dock(app, true))
     } else {
-        let clamped_x = px.clamp(mx, mx + mw - PET_WIDTH);
-        let _ = pet.set_position(LogicalPosition::new(clamped_x, py));
-        Some((clamped_x, py, false))
+        let full_pw = to_phys(PET_WIDTH, sf);
+        let clamped_x = clamp_i32(pos.x, wa_x, wa_x + wa_w - full_pw);
+        let _ = pet.set_position(PhysicalPosition::new(clamped_x, py));
+        Some((clamped_x as f64, py as f64, false))
     }
 }

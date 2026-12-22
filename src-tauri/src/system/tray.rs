@@ -12,7 +12,11 @@ pub struct TrayHandles {
 
 pub fn setup_tray(app: &AppHandle, engine_mode: &str, autostart_enabled: bool) -> Result<TrayHandles, String> {
     // 严格遵守评审纠偏 M-1：托盘菜单仅展示真实全局热键 Alt+P / Alt+M，不标注 Space / Ctrl+→
+    let toggle_panel = MenuItem::with_id(app, "toggle_panel", "打开 / 收起主面板", true, None::<&str>)
+        .map_err(|e| e.to_string())?;
     let toggle_pet = MenuItem::with_id(app, "toggle_pet", "显示/隐藏桌面宠物\tAlt+P", true, None::<&str>)
+        .map_err(|e| e.to_string())?;
+    let reset_pet = MenuItem::with_id(app, "reset_pet", "重置桌宠位置", true, None::<&str>)
         .map_err(|e| e.to_string())?;
     let open_search = MenuItem::with_id(app, "open_search", "唤起搜索面板\tAlt+M", true, None::<&str>)
         .map_err(|e| e.to_string())?;
@@ -41,13 +45,17 @@ pub fn setup_tray(app: &AppHandle, engine_mode: &str, autostart_enabled: bool) -
 
     let autostart = CheckMenuItem::with_id(app, "autostart", "开机自启", true, autostart_enabled, None::<&str>)
         .map_err(|e| e.to_string())?;
+    let open_data_dir = MenuItem::with_id(app, "open_data_dir", "打开诊断日志目录", true, None::<&str>)
+        .map_err(|e| e.to_string())?;
     let quit = MenuItem::with_id(app, "quit", "退出点唱机", true, None::<&str>)
         .map_err(|e| e.to_string())?;
 
     let menu = Menu::with_items(
         app,
         &[
+            &toggle_panel,
             &toggle_pet,
+            &reset_pet,
             &open_search,
             &sep1,
             &play_pause,
@@ -58,6 +66,7 @@ pub fn setup_tray(app: &AppHandle, engine_mode: &str, autostart_enabled: bool) -
             &update_ytdlp,
             &sep3,
             &autostart,
+            &open_data_dir,
             &quit,
         ],
     )
@@ -81,14 +90,32 @@ pub fn setup_tray(app: &AppHandle, engine_mode: &str, autostart_enabled: bool) -
             } = event
             {
                 let app = tray.app_handle();
+                crate::diag::log("tray", "left-click toggle_panel");
                 crate::window::toggle_panel_visibility(app);
             }
         })
         .on_menu_event(|app, event| {
             let id = event.id().as_ref();
             match id {
+                "toggle_panel" => {
+                    crate::diag::log("tray", "menu toggle_panel");
+                    crate::window::toggle_panel_visibility(app);
+                }
                 "toggle_pet" => {
                     crate::window::toggle_pet_visibility(app);
+                }
+                "reset_pet" => {
+                    crate::diag::log("tray", "menu reset_pet");
+                    let _ = crate::window::reset_pet_position(app);
+                    let app_clone = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let st = app_clone.state::<AppState>();
+                        let mut guard = st.persisted.lock().await;
+                        guard.settings.pet_x = None;
+                        guard.settings.pet_y = None;
+                        guard.settings.pet_edge_docked = false;
+                        let _ = crate::storage::save_state_atomic(&st.state_path, &guard);
+                    });
                 }
                 "open_search" => {
                     crate::window::show_panel_for_search(app);
@@ -181,6 +208,15 @@ pub fn setup_tray(app: &AppHandle, engine_mode: &str, autostart_enabled: bool) -
                             }),
                         );
                     });
+                }
+                "open_data_dir" => {
+                    let st = app.state::<AppState>();
+                    let dir = st.app_data_dir.clone();
+                    let _ = std::fs::create_dir_all(&dir);
+                    #[cfg(windows)]
+                    let _ = std::process::Command::new("explorer").arg(&dir).spawn();
+                    #[cfg(not(windows))]
+                    let _ = std::process::Command::new("xdg-open").arg(&dir).spawn();
                 }
                 "quit" => {
                     app.exit(0);

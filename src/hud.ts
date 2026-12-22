@@ -8,16 +8,45 @@ import { ICON_MUSIC, ICON_NEXT, ICON_PAUSE, ICON_PLAY } from './utils/icons';
 let hoveringHud = false;
 let activeTheme = 'dark';
 
+window.addEventListener('error', (ev) => {
+  void ipc.logFrontendDiag('hud', `error: ${ev.message || String(ev.error || 'unknown')}`);
+});
+window.addEventListener('unhandledrejection', (ev) => {
+  void ipc.logFrontendDiag('hud', `unhandledrejection: ${String(ev.reason)}`);
+});
+
 function applyTheme(id: string): void {
   document.documentElement.dataset.ytjTheme = id || 'dark';
 }
 
-async function bootstrap(): Promise<void> {
-  const payload = await ipc.getBootstrapState();
-  activeTheme = payload.state.settings.theme || 'dark';
-  applyTheme(activeTheme);
+async function fetchBootstrapWithRetry(maxAttempts = 5, delayMs = 200) {
+  let lastErr: unknown;
+  for (let i = 1; i <= maxAttempts; i++) {
+    try {
+      const [payload, snap] = await Promise.all([
+        ipc.getBootstrapState(),
+        ipc.getPlaybackSnapshot(),
+      ]);
+      return { payload, snap };
+    } catch (e) {
+      lastErr = e;
+      void ipc.logFrontendDiag('hud', `bootstrap attempt ${i} failed: ${String(e)}`);
+      if (i < maxAttempts) {
+        await new Promise((r) => window.setTimeout(r, delayMs));
+      }
+    }
+  }
+  throw lastErr;
+}
 
-  const root = document.getElementById('hud-app')!;
+async function bootstrap(): Promise<void> {
+  // 首帧同步渲染默认胶囊 DOM，随后水合后端状态
+  applyTheme(activeTheme);
+  const root = document.getElementById('hud-app');
+  if (!root) {
+    void ipc.logFrontendDiag('hud', '#hud-app root missing');
+    return;
+  }
   root.innerHTML = `
     <div class="hud-pill">
       <div class="hud-badge">${ICON_MUSIC}</div>
@@ -57,7 +86,14 @@ async function bootstrap(): Promise<void> {
     void emit('player:media-command', 'next');
   });
 
-  renderSnap(await ipc.getPlaybackSnapshot());
+  try {
+    const { payload, snap } = await fetchBootstrapWithRetry();
+    activeTheme = payload.state.settings.theme || 'dark';
+    applyTheme(activeTheme);
+    renderSnap(snap);
+  } catch (e) {
+    void ipc.logFrontendDiag('hud', `bootstrap failed permanently: ${String(e)}`);
+  }
 
   await listen<PlaybackSnapshot>('player:snapshot', (ev) => {
     renderSnap(ev.payload);
@@ -71,6 +107,8 @@ async function bootstrap(): Promise<void> {
     applyTheme(activeTheme);
   });
   await listen('theme:restore-preview', () => applyTheme(activeTheme));
+
+  void ipc.logFrontendDiag('hud', 'bootstrap ready');
 }
 
 void bootstrap();

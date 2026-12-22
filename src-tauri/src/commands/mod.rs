@@ -676,6 +676,11 @@ pub async fn set_pet_edge_dock(
 }
 
 #[tauri::command]
+pub fn log_frontend_diag(window_label: String, message: String) {
+    crate::diag::log(&format!("fe:{}", window_label), &message);
+}
+
+#[tauri::command]
 pub fn quit_app(app: AppHandle) {
     app.exit(0);
 }

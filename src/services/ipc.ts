@@ -54,5 +54,7 @@ export const ipc = {
   hideHud: () => invoke<void>('hide_hud'),
   finishPetDrag: () => invoke<boolean>('finish_pet_drag'),
   setPetEdgeDock: (dock: boolean) => invoke<void>('set_pet_edge_dock', { dock }),
+  logFrontendDiag: (windowLabel: string, message: string) =>
+    invoke<void>('log_frontend_diag', { windowLabel, message }).catch(() => {}),
   quitApp: () => invoke<void>('quit_app'),
 };

@@ -11,60 +11,7 @@
   },
   "app": {
     "withGlobalTauri": false,
-    "windows": [
-      {
-        "label": "pet",
-        "title": "柴音音",
-        "url": "pet.html",
-        "width": 96,
-        "height": 96,
-        "transparent": true,
-        "decorations": false,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "resizable": false,
-        "maximizable": false,
-        "minimizable": false,
-        "shadow": false,
-        "visible": true,
-        "center": false
-      },
-      {
-        "label": "panel",
-        "title": "YouTube 音频点唱机",
-        "url": "panel.html",
-        "width": 324,
-        "height": 220,
-        "transparent": true,
-        "decorations": false,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "resizable": false,
-        "maximizable": false,
-        "minimizable": false,
-        "shadow": false,
-        "visible": false,
-        "center": false
-      },
-      {
-        "label": "hud",
-        "title": "柴音音微控制条",
-        "url": "hud.html",
-        "width": 236,
-        "height": 54,
-        "transparent": true,
-        "decorations": false,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "focusable": false,
-        "resizable": false,
-        "maximizable": false,
-        "minimizable": false,
-        "shadow": false,
-        "visible": false,
-        "center": false
-      }
-    ],
+    "windows": [],
     "security": {
       "csp": null
     }

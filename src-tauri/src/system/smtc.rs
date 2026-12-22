@@ -1,5 +1,3 @@
-use tauri::AppHandle;
-
 #[cfg(windows)]
 mod inner {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -16,13 +14,25 @@ mod inner {
     unsafe impl Sync for SmtcController {}
 
     impl SmtcController {
-        pub fn new(app: &AppHandle) -> Self {
+        pub fn empty() -> Self {
+            Self {
+                controls: Mutex::new(None),
+            }
+        }
+
+        pub fn init_for_app(&self, app: &AppHandle) -> Result<(), String> {
             let hwnd = app.get_webview_window("pet").and_then(|w| {
                 w.window_handle().ok().and_then(|h| match h.as_raw() {
-                    RawWindowHandle::Win32(win32) => Some(win32.hwnd.get() as *mut std::ffi::c_void),
+                    RawWindowHandle::Win32(win32) => {
+                        Some(win32.hwnd.get() as *mut std::ffi::c_void)
+                    }
                     _ => None,
                 })
             });
+
+            if hwnd.is_none() {
+                return Err("未获取到 pet 窗口 Win32 HWND".to_string());
+            }
 
             let config = PlatformConfig {
                 dbus_name: "radio_player",
@@ -30,30 +40,30 @@ mod inner {
                 hwnd,
             };
 
-            let controls = match MediaControls::new(config) {
-                Ok(mut c) => {
-                    let app_handle = app.clone();
-                    let _ = c.attach(move |ev: MediaControlEvent| {
-                        let cmd = match ev {
-                            MediaControlEvent::Play => Some("play"),
-                            MediaControlEvent::Pause => Some("pause"),
-                            MediaControlEvent::Toggle => Some("toggle"),
-                            MediaControlEvent::Next => Some("next"),
-                            MediaControlEvent::Previous => Some("prev"),
-                            _ => None,
-                        };
-                        if let Some(c) = cmd {
-                            let _ = app_handle.emit("player:media-command", c);
-                        }
-                    });
-                    Some(c)
+            let mut c = MediaControls::new(config)
+                .map_err(|e| format!("MediaControls::new 失败: {:?}", e))?;
+            let app_handle = app.clone();
+            c.attach(move |ev: MediaControlEvent| {
+                let cmd = match ev {
+                    MediaControlEvent::Play => Some("play"),
+                    MediaControlEvent::Pause => Some("pause"),
+                    MediaControlEvent::Toggle => Some("toggle"),
+                    MediaControlEvent::Next => Some("next"),
+                    MediaControlEvent::Previous => Some("prev"),
+                    _ => None,
+                };
+                if let Some(c) = cmd {
+                    let _ = app_handle.emit("player:media-command", c);
                 }
-                Err(_) => None,
-            };
+            })
+            .map_err(|e| format!("MediaControls::attach 失败: {:?}", e))?;
 
-            Self {
-                controls: Mutex::new(controls),
-            }
+            let mut guard = self
+                .controls
+                .lock()
+                .map_err(|_| "SMTC mutex poisoned".to_string())?;
+            *guard = Some(c);
+            Ok(())
         }
 
         pub fn update(&self, title: &str, artist: &str, status: &str) {
@@ -89,8 +99,12 @@ mod inner {
     pub struct SmtcController;
 
     impl SmtcController {
-        pub fn new(_app: &AppHandle) -> Self {
+        pub fn empty() -> Self {
             Self
+        }
+
+        pub fn init_for_app(&self, _app: &AppHandle) -> Result<(), String> {
+            Ok(())
         }
 
         pub fn update(&self, _title: &str, _artist: &str, _status: &str) {}
@@ -98,7 +112,3 @@ mod inner {
 }
 
 pub use inner::SmtcController;
-
-pub fn init_smtc(app: &AppHandle) -> SmtcController {
-    SmtcController::new(app)
-}

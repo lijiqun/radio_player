@@ -1,4 +1,5 @@
 mod commands;
+mod diag;
 mod engine;
 mod models;
 mod storage;
@@ -27,6 +28,7 @@ pub struct AppState {
     pub stream_registry: StreamRegistry,
     pub tray: Mutex<Option<TrayHandles>>,
     pub last_panel_blur_ms: Mutex<u64>,
+    pub last_panel_show_ms: Mutex<u64>,
     pub smtc: SmtcController,
 }
 
@@ -35,7 +37,9 @@ pub fn run() {
     let stream_registry = StreamRegistry::default();
     let rt = tokio::runtime::Runtime::new().expect("创建 Tokio 运行时失败");
     let local_port = rt
-        .block_on(engine::local_server::start_local_server(stream_registry.clone()))
+        .block_on(engine::local_server::start_local_server(
+            stream_registry.clone(),
+        ))
         .expect("启动本地 127.0.0.1 兜底服务失败");
     // 保持 runtime 存活在后台线程上供本地服务监听
     std::mem::forget(rt);
@@ -48,10 +52,14 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(move |app| {
+            // 1. 解析数据目录、初始化轻量启动诊断日志并读取持久化状态
             let app_data_dir = app
                 .path()
                 .app_data_dir()
                 .unwrap_or_else(|_| PathBuf::from("."));
+            diag::init(&app_data_dir);
+            diag::log("setup", &format!("local_server port={}", local_port));
+
             let state_path = storage::state_file_path(&app_data_dir);
             let persisted = storage::load_state_from_path(&state_path);
 
@@ -62,8 +70,7 @@ pub fn run() {
             let autostart = persisted.settings.autostart;
             let settings_snapshot = persisted.settings.clone();
 
-            let smtc = system::smtc::init_smtc(app.handle());
-
+            // 2. 在创建任何 Webview 窗口前立即注册 AppState，彻底杜绝 IPC 竞态
             app.manage(AppState {
                 app_data_dir,
                 state_path,
@@ -75,17 +82,40 @@ pub fn run() {
                 stream_registry: stream_registry.clone(),
                 tray: Mutex::new(None),
                 last_panel_blur_ms: Mutex::new(0),
-                smtc,
+                last_panel_show_ms: Mutex::new(0),
+                smtc: SmtcController::empty(),
             });
+            diag::log("setup", "AppState managed");
 
-            window::position_pet_initial(app.handle(), pet_x, pet_y, pet_docked);
+            // 3. 按顺序程序化创建 pet / panel / hud 三个窗口并定位显示 pet
+            window::create_app_windows(app.handle(), pet_x, pet_y, pet_docked);
+
+            // 4. 同步开机自启
             system::hotkey::sync_settings_autostart(app.handle(), &settings_snapshot);
 
-            if let Ok(handles) = system::tray::setup_tray(app.handle(), &engine_mode, autostart) {
-                let st = app.state::<AppState>();
-                *st.tray.lock().unwrap() = Some(handles);
+            // 5. 创建系统托盘
+            match system::tray::setup_tray(app.handle(), &engine_mode, autostart) {
+                Ok(handles) => {
+                    let st = app.state::<AppState>();
+                    *st.tray.lock().unwrap() = Some(handles);
+                    diag::log("setup", "tray initialized");
+                }
+                Err(e) => {
+                    diag::log("setup", &format!("tray init failed: {}", e));
+                }
             }
-            let _ = system::hotkey::register_global_shortcuts(app.handle());
+
+            // 6. 注册全局热键（仅 Alt+M / Alt+P）
+            match system::hotkey::register_global_shortcuts(app.handle()) {
+                Ok(()) => diag::log("setup", "global shortcuts registered"),
+                Err(e) => diag::log("setup", &format!("global shortcuts failed: {}", e)),
+            }
+
+            // 7. 最后初始化 Windows SMTC（失败仅记日志，绝不阻塞窗口显示）
+            match app.state::<AppState>().smtc.init_for_app(app.handle()) {
+                Ok(()) => diag::log("setup", "smtc initialized"),
+                Err(e) => diag::log("setup", &format!("smtc init failed: {}", e)),
+            }
 
             Ok(())
         })
@@ -94,8 +124,17 @@ pub fn run() {
             if win.label() == "panel" {
                 if let WindowEvent::Focused(false) = event {
                     let app = win.app_handle();
-                    let st = app.state::<AppState>();
-                    *st.last_panel_blur_ms.lock().unwrap() = window::now_ms();
+                    let Some(st) = app.try_state::<AppState>() else {
+                        return;
+                    };
+                    let now = window::now_ms();
+                    let last_show = *st.last_panel_show_ms.lock().unwrap();
+                    // 400ms 宽限期：防止点击托盘/右键菜单/热键切焦点瞬间把刚弹出的面板秒杀隐藏
+                    if now.saturating_sub(last_show) < 400 {
+                        diag::log("panel", "ignore blur within 400ms show grace window");
+                        return;
+                    }
+                    *st.last_panel_blur_ms.lock().unwrap() = now;
                     window::hide_panel(app);
                 }
             }
@@ -130,6 +169,7 @@ pub fn run() {
             commands::hide_hud,
             commands::finish_pet_drag,
             commands::set_pet_edge_dock,
+            commands::log_frontend_diag,
             commands::quit_app,
         ])
         .run(tauri::generate_context!())

@@ -5,22 +5,46 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { ChibaPet } from './components/chiba-pet';
 import { DualAudioEngine } from './services/audio-engine';
 import { ipc } from './services/ipc';
-import type {
-  ActiveEngine,
-  Chapter,
-  PersistedState,
-  PlaybackSnapshot,
-  PlaybackStatus,
-  ToastPayload,
-  Track,
+import {
+  createDefaultPersistedState,
+  type ActiveEngine,
+  type Chapter,
+  type PersistedState,
+  type PlaybackSnapshot,
+  type PlaybackStatus,
+  type ToastPayload,
+  type Track,
 } from './types/models';
 import { fmtTime } from './utils/format';
 
-let state: PersistedState;
-let engine: DualAudioEngine;
+let state: PersistedState = createDefaultPersistedState();
+let engine: DualAudioEngine | null = null;
 let pet: ChibaPet;
 let activeTheme = 'dark';
 let isEdgeDocked = false;
+
+window.addEventListener('error', (ev) => {
+  void ipc.logFrontendDiag('pet', `error: ${ev.message || String(ev.error || 'unknown')}`);
+});
+window.addEventListener('unhandledrejection', (ev) => {
+  void ipc.logFrontendDiag('pet', `unhandledrejection: ${String(ev.reason)}`);
+});
+
+async function fetchBootstrapWithRetry(maxAttempts = 5, delayMs = 200) {
+  let lastErr: unknown;
+  for (let i = 1; i <= maxAttempts; i++) {
+    try {
+      return await ipc.getBootstrapState();
+    } catch (e) {
+      lastErr = e;
+      void ipc.logFrontendDiag('pet', `getBootstrapState attempt ${i} failed: ${String(e)}`);
+      if (i < maxAttempts) {
+        await new Promise((r) => window.setTimeout(r, delayMs));
+      }
+    }
+  }
+  throw lastErr;
+}
 
 let currentItem: Track | null = null;
 let currentStatus: PlaybackStatus = 'idle';
@@ -122,6 +146,10 @@ async function startPlayTrack(item: Track, forceIframe = false): Promise<void> {
   }).catch(() => {});
 
   if (forceIframe) {
+    if (!engine) {
+      notifyToast('音频引擎正在初始化，请稍候', 'info');
+      return;
+    }
     currentEngine = 'iframe';
     engine.playIframe(item.videoId, savedSec >= 3 ? savedSec : 0);
     if (savedSec >= 3) {
@@ -140,7 +168,7 @@ async function startPlayTrack(item: Track, forceIframe = false): Promise<void> {
     duration: null,
     fallbackReason: '音频流解析失败，已切换内嵌兜底',
   }));
-  if (seq !== activePlaySeq) return;
+  if (seq !== activePlaySeq || !engine) return;
 
   if (res.title && currentItem && (!currentItem.title || currentItem.title.startsWith('视频 '))) {
     currentItem.title = res.title;
@@ -207,8 +235,8 @@ function handleNextTrack(fromEnded: boolean): void {
   }
 
   if (fromEnded && state.settings.playMode === 'one' && currentItem) {
-    engine.seekTo(0);
-    engine.resume();
+    engine?.seekTo(0);
+    engine?.resume();
     return;
   }
 
@@ -226,8 +254,8 @@ function handleNextTrack(fromEnded: boolean): void {
     void ipc.saveQueue(state.queue, state.qIndex);
     void emit('lists:updated', { queue: state.queue, qIndex: state.qIndex, favorites: state.favorites });
     if (currentItem && state.queue[0].videoId === currentItem.videoId) {
-      engine.seekTo(0);
-      engine.resume();
+      engine?.seekTo(0);
+      engine?.resume();
     } else {
       void startPlayTrack(state.queue[0]);
     }
@@ -243,7 +271,7 @@ function handleNextTrack(fromEnded: boolean): void {
 function handlePrevTrack(): void {
   if (!state.queue.length) return;
   if (currentTime > 4) {
-    engine.seekTo(0);
+    engine?.seekTo(0);
     return;
   }
   const prevIdx = Math.max(0, state.qIndex - 1);
@@ -266,7 +294,7 @@ function handleTogglePlay(): void {
     notifyToast('请先从搜索选择一首曲目', 'info');
     return;
   }
-  engine.togglePlay();
+  engine?.togglePlay();
 }
 
 function handleClosePlayback(): void {
@@ -274,7 +302,7 @@ function handleClosePlayback(): void {
     saveProgressFor(currentItem.videoId, currentTime);
   }
   activePlaySeq++;
-  engine.stopAll();
+  engine?.stopAll();
   currentItem = null;
   currentStatus = 'idle';
   currentTime = 0;
@@ -360,14 +388,30 @@ function bindPetInteractions(container: HTMLElement): void {
 }
 
 async function bootstrap(): Promise<void> {
-  const payload = await ipc.getBootstrapState();
+  // 首帧同步挂载默认柴音音 SVG 与交互事件，杜绝 IPC 慢/失败时窗口停留在全透明空窗
+  applyTheme(activeTheme);
+  const root = document.getElementById('pet-app');
+  if (!root) {
+    void ipc.logFrontendDiag('pet', '#pet-app root missing');
+    return;
+  }
+  pet = new ChibaPet(root);
+  syncVisualState();
+  bindPetInteractions(root);
+
+  let payload;
+  try {
+    payload = await fetchBootstrapWithRetry();
+  } catch (e) {
+    void ipc.logFrontendDiag('pet', `bootstrap failed permanently: ${String(e)}`);
+    pet.showMiniToast('后端初始化失败，请查看日志');
+    return;
+  }
+
   state = payload.state;
   activeTheme = state.settings.theme || 'dark';
   isEdgeDocked = !!state.settings.petEdgeDocked;
   applyTheme(activeTheme);
-
-  const root = document.getElementById('pet-app')!;
-  pet = new ChibaPet(root);
   syncVisualState();
 
   const host = document.createElement('div');
@@ -387,7 +431,7 @@ async function bootstrap(): Promise<void> {
         restoreChecked = true;
         const saved = state.progressMap[currentItem.videoId] || 0;
         if (saved >= 3 && saved < dur - 3 && cur < 2) {
-          engine.seekTo(saved);
+          engine?.seekTo(saved);
           notifyToast(`已从 ${fmtTime(saved)} 续播`, 'info');
         }
       }
@@ -431,7 +475,6 @@ async function bootstrap(): Promise<void> {
     },
   });
 
-  bindPetInteractions(root);
   pushSnapshot(true);
 
   // 监听来自面板 / 托盘 / SMTC 的指令
@@ -447,7 +490,7 @@ async function bootstrap(): Promise<void> {
         if (currentStatus !== 'playing') handleTogglePlay();
         break;
       case 'pause':
-        if (currentStatus === 'playing' || currentStatus === 'loading') engine.pause();
+        if (currentStatus === 'playing' || currentStatus === 'loading') engine?.pause();
         break;
       case 'next':
         handleNextTrack(false);
@@ -461,7 +504,7 @@ async function bootstrap(): Promise<void> {
     }
   });
   await listen<{ seconds: number }>('player:seek-to', (ev) => {
-    engine.seekTo(ev.payload.seconds);
+    engine?.seekTo(ev.payload.seconds);
     currentTime = ev.payload.seconds;
     syncVisualState();
     pushSnapshot(true);
@@ -470,7 +513,7 @@ async function bootstrap(): Promise<void> {
     if (!currentItem) return;
     const max = currentDuration > 0 ? Math.max(0, currentDuration - 1) : Number.POSITIVE_INFINITY;
     const target = Math.min(max, Math.max(0, currentTime + ev.payload.delta));
-    engine.seekTo(target);
+    engine?.seekTo(target);
     currentTime = target;
     syncVisualState();
     pushSnapshot(true);
@@ -479,14 +522,14 @@ async function bootstrap(): Promise<void> {
     state.settings.volume = Math.min(100, Math.max(0, Math.round(ev.payload.volume)));
     if (state.settings.volume > 0 && muted) {
       muted = false;
-      engine.setMuted(false);
+      engine?.setMuted(false);
     }
-    engine.setVolume(state.settings.volume);
+    engine?.setVolume(state.settings.volume);
     pushSnapshot(true);
   });
   await listen<{ muted: boolean }>('player:set-muted', (ev) => {
     muted = !!ev.payload.muted;
-    engine.setMuted(muted);
+    engine?.setMuted(muted);
     pushSnapshot(true);
   });
 
@@ -530,6 +573,8 @@ async function bootstrap(): Promise<void> {
       pet.showMiniToast(ev.payload.msg);
     }
   });
+
+  void ipc.logFrontendDiag('pet', 'bootstrap ready');
 }
 
 void bootstrap();

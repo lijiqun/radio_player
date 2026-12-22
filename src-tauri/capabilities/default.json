@@ -16,6 +16,8 @@
     "core:window:allow-current-monitor",
     "core:window:allow-start-dragging",
     "core:window:allow-is-visible",
+    "core:window:allow-unminimize",
+    "core:window:allow-set-always-on-top",
     "core:event:default",
     "opener:default",
     "autostart:default"

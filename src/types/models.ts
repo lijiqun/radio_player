@@ -112,3 +112,28 @@ export interface ThemeMeta {
   name: string;
   orb: string;
 }
+
+export function createDefaultPersistedState(): PersistedState {
+  return {
+    settings: {
+      theme: 'dark',
+      playMode: 'seq',
+      artistSort: 'hot',
+      engineMode: 'auto',
+      proxyMode: 'system',
+      customProxy: '',
+      apiKey: '',
+      volume: 100,
+      autostart: false,
+      petX: null,
+      petY: null,
+      petEdgeDocked: false,
+    },
+    queue: [],
+    qIndex: -1,
+    favorites: [],
+    progressMap: {},
+    searchHistory: [],
+    lastSession: null,
+  };
+}

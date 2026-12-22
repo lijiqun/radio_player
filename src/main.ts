@@ -8,20 +8,48 @@ import { SearchPanel } from './components/search-panel';
 import { SkinPanel } from './components/skin-panel';
 import { showToast } from './components/toast';
 import { ipc } from './services/ipc';
-import type {
-  ArtistSort,
-  PersistedState,
-  PlaybackSnapshot,
-  PlayMode,
-  ToastPayload,
-  Track,
-  YtdlpStatus,
+import {
+  createDefaultPersistedState,
+  type ArtistSort,
+  type PersistedState,
+  type PlaybackSnapshot,
+  type PlayMode,
+  type ToastPayload,
+  type Track,
+  type YtdlpStatus,
 } from './types/models';
 
 type ActivePopup = 'none' | 'search' | 'favorites' | 'queue' | 'skin';
 
-let state: PersistedState;
+let state: PersistedState = createDefaultPersistedState();
 let effectiveProxy: string | null = null;
+
+window.addEventListener('error', (ev) => {
+  void ipc.logFrontendDiag('panel', `error: ${ev.message || String(ev.error || 'unknown')}`);
+});
+window.addEventListener('unhandledrejection', (ev) => {
+  void ipc.logFrontendDiag('panel', `unhandledrejection: ${String(ev.reason)}`);
+});
+
+async function fetchBootstrapWithRetry(maxAttempts = 5, delayMs = 200) {
+  let lastErr: unknown;
+  for (let i = 1; i <= maxAttempts; i++) {
+    try {
+      const [payload, snap] = await Promise.all([
+        ipc.getBootstrapState(),
+        ipc.getPlaybackSnapshot(),
+      ]);
+      return { payload, snap };
+    } catch (e) {
+      lastErr = e;
+      void ipc.logFrontendDiag('panel', `bootstrap attempt ${i} failed: ${String(e)}`);
+      if (i < maxAttempts) {
+        await new Promise((r) => window.setTimeout(r, delayMs));
+      }
+    }
+  }
+  throw lastErr;
+}
 let snapshot: PlaybackSnapshot = {
   item: null,
   status: 'idle',
@@ -227,13 +255,14 @@ function bindLocalShortcuts(): void {
 }
 
 async function bootstrap(): Promise<void> {
-  const payload = await ipc.getBootstrapState();
-  state = payload.state;
-  effectiveProxy = payload.effectiveProxy;
-  snapshot = await ipc.getPlaybackSnapshot();
+  // 首帧同步挂载播放坞与 4 个互斥面板，随后再从后端水合状态
   applyTheme(state.settings.theme);
 
-  const root = document.getElementById('panel-app')!;
+  const root = document.getElementById('panel-app');
+  if (!root) {
+    void ipc.logFrontendDiag('panel', '#panel-app root missing');
+    return;
+  }
   popupSlot = document.createElement('div');
   popupSlot.className = 'rp-popup-slot';
 
@@ -398,6 +427,21 @@ async function bootstrap(): Promise<void> {
   bindLocalShortcuts();
   scheduleResize();
 
+  try {
+    const { payload, snap } = await fetchBootstrapWithRetry();
+    state = payload.state;
+    effectiveProxy = payload.effectiveProxy;
+    snapshot = snap;
+    applyTheme(state.settings.theme);
+    searchPanel.syncSettingsUI();
+    skinPanel.setCurrentTheme(state.settings.theme);
+    refreshAllViews();
+    scheduleResize();
+  } catch (e) {
+    void ipc.logFrontendDiag('panel', `bootstrap failed permanently: ${String(e)}`);
+    showToast('后端状态加载失败，请查看诊断日志', 'error');
+  }
+
   // 全局事件监听
   await listen<PlaybackSnapshot>('player:snapshot', (ev) => {
     snapshot = ev.payload;
@@ -444,6 +488,8 @@ async function bootstrap(): Promise<void> {
       scheduleResize();
     }
   });
+
+  void ipc.logFrontendDiag('panel', 'bootstrap ready');
 }
 
 void bootstrap();
