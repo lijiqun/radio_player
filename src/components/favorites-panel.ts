@@ -1,11 +1,11 @@
-import type { Track } from '../types/models';
+import type { RowState, Track } from '../types/models';
 import { ICON_BOOKMARK, ICON_X } from '../utils/icons';
 
 export interface FavoritesPanelHandlers {
   onClose: () => void;
   onPlay: (item: Track) => void;
   onRemove: (item: Track) => void;
-  getRowState: (videoId: string) => '' | 'playing' | 'queued';
+  getRowState: (videoId: string) => RowState;
 }
 
 export class FavoritesPanel {
@@ -45,7 +45,7 @@ export class FavoritesPanel {
     favorites.forEach((it, idx) => {
       const st = this.handlers.getRowState(it.videoId);
       const row = document.createElement('div');
-      row.className = 'rp-item' + (st === 'playing' ? ' rp-rowplaying' : '');
+      row.className = 'rp-item' + (st === 'playing' || st === 'loading' ? ' rp-rowplaying' : '');
       row.dataset.videoId = it.videoId;
       row.title = it.title || it.videoId;
 
@@ -56,7 +56,14 @@ export class FavoritesPanel {
       t.textContent = `${idx + 1}. ${it.title || it.videoId}`;
       const sub = document.createElement('div');
       sub.className = 'rp-itemsub';
-      const label = st === 'playing' ? '正在播放' : st === 'queued' ? '已在队列' : it.channel || '';
+      const label =
+        st === 'loading'
+          ? '加载中…'
+          : st === 'playing'
+            ? '正在播放'
+            : st === 'queued'
+              ? '已在队列'
+              : it.channel || '';
       const parts = [label];
       if (st && it.channel) parts.push(it.channel);
       if (it.duration) parts.push(it.duration);

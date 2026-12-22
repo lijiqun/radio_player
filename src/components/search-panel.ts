@@ -1,6 +1,6 @@
-import type { ArtistSort, EngineMode, ProxyMode, SearchSort, Track } from '../types/models';
+import type { ArtistSort, ProxyMode, RowState, SearchSort, Track } from '../types/models';
 import { fmtCount, parseAge, ytThumbUrl } from '../utils/format';
-import { ICON_PLUS, ICON_SEARCH, ICON_SLIDERS, ICON_TRASH, ICON_WAVE, ICON_X } from '../utils/icons';
+import { ICON_PLUS, ICON_SEARCH, ICON_SLIDERS, ICON_SPIN, ICON_TRASH, ICON_WAVE, ICON_X } from '../utils/icons';
 import { showToast } from './toast';
 
 export interface SearchPanelHandlers {
@@ -11,29 +11,23 @@ export interface SearchPanelHandlers {
   onSearchSubmit: (q: string) => Promise<{ items: Track[]; hasMore: boolean }>;
   onSearchMore: () => Promise<{ items: Track[]; hasMore: boolean }>;
   onSuggest: (q: string) => Promise<string[]>;
-  getRowState: (videoId: string) => '' | 'playing' | 'queued';
+  getRowState: (videoId: string) => RowState;
   getHistory: () => string[];
   onSaveHistory: (history: string[]) => void;
   getArtistSort: () => ArtistSort;
   onChangeArtistSort: (sort: ArtistSort) => void;
   getSettingsState: () => {
-    engineMode: EngineMode;
     proxyMode: ProxyMode;
     customProxy: string;
     apiKey: string;
     effectiveProxy: string | null;
   };
   onSaveSettingsPartial: (partial: {
-    engineMode?: EngineMode;
     proxyMode?: ProxyMode;
     customProxy?: string;
     apiKey?: string;
   }) => void;
-  onCheckYtdlp: () => Promise<{ installed: boolean; version: string | null }>;
-  onUpdateYtdlp: () => Promise<{ installed: boolean; version: string | null }>;
   onOpenYoutubeLogin: () => Promise<void>;
-  onImportCookies: (content: string) => Promise<void>;
-  onClearCookies: () => Promise<void>;
   onTestProxy: (proxyMode: ProxyMode, customProxy: string) => Promise<{ ok: boolean; message: string }>;
   onExportBackup: () => Promise<void>;
   onImportBackup: (json: string) => Promise<void>;
@@ -54,12 +48,9 @@ export class SearchPanel {
   private settingsEl: HTMLElement;
   private proxyInputEl: HTMLInputElement;
   private apiInputEl: HTMLInputElement;
-  private ytdlpVerEl: HTMLElement;
-  private ytdlpBtn: HTMLButtonElement;
   private proxyTestBtn: HTMLButtonElement;
   private gearBtn: HTMLButtonElement;
   private fileInputEl: HTMLInputElement;
-  private cookieFileInputEl: HTMLInputElement;
 
   private handlers: SearchPanelHandlers;
   private searchOriginal: Track[] = [];
@@ -105,14 +96,6 @@ export class SearchPanel {
           <button class="rp-mini-btn rp-clear-prog" title="清空全部断点进度">清空进度</button>
         </div>
         <div class="rp-set-row">
-          <span class="rp-set-label">播放引擎</span>
-          <div class="rp-set-pills" data-group="engine">
-            <button class="rp-pill-btn" data-val="auto">双保险</button>
-            <button class="rp-pill-btn" data-val="stream">纯音频</button>
-            <button class="rp-pill-btn" data-val="iframe">内嵌</button>
-          </div>
-        </div>
-        <div class="rp-set-row">
           <span class="rp-set-label">网络代理</span>
           <div class="rp-set-pills" data-group="proxy">
             <button class="rp-pill-btn" data-val="system">系统</button>
@@ -126,16 +109,8 @@ export class SearchPanel {
           <button class="rp-mini-btn rp-proxy-test">测速</button>
         </div>
         <div class="rp-set-row">
-          <span class="rp-set-label">yt-dlp</span>
-          <span class="rp-ytdlp-ver">检测中…</span>
-          <button class="rp-mini-btn rp-ytdlp-upd">下载/更新</button>
-        </div>
-        <div class="rp-set-row">
           <span class="rp-set-label">YouTube</span>
-          <button class="rp-mini-btn rp-yt-login">登录账号</button>
-          <button class="rp-mini-btn rp-yt-cookie-imp">导入Cookie</button>
-          <button class="rp-mini-btn rp-yt-cookie-clr">清除</button>
-          <input class="rp-cookie-file" type="file" accept=".txt" style="display:none" />
+          <button class="rp-mini-btn rp-yt-login">登录账号（免校验/同步会员）</button>
         </div>
         <div class="rp-set-row">
           <span class="rp-set-label">API Key</span>
@@ -161,12 +136,9 @@ export class SearchPanel {
     this.settingsEl = this.el.querySelector('.rp-settings')!;
     this.proxyInputEl = this.el.querySelector('.rp-proxy-in')!;
     this.apiInputEl = this.el.querySelector('.rp-api-in')!;
-    this.ytdlpVerEl = this.el.querySelector('.rp-ytdlp-ver')!;
-    this.ytdlpBtn = this.el.querySelector('.rp-ytdlp-upd')!;
     this.proxyTestBtn = this.el.querySelector('.rp-proxy-test')!;
     this.gearBtn = this.el.querySelector('.rp-gear')!;
     this.fileInputEl = this.el.querySelector('.rp-imp-file')!;
-    this.cookieFileInputEl = this.el.querySelector('.rp-cookie-file')!;
 
     this.bindEvents();
   }
@@ -256,13 +228,6 @@ export class SearchPanel {
     });
 
     // 设置抽屉交互
-    this.settingsEl.querySelectorAll<HTMLButtonElement>('[data-group="engine"] .rp-pill-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const val = btn.dataset.val as EngineMode;
-        this.handlers.onSaveSettingsPartial({ engineMode: val });
-        this.syncSettingsUI();
-      });
-    });
     this.settingsEl.querySelectorAll<HTMLButtonElement>('[data-group="proxy"] .rp-pill-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const val = btn.dataset.val as ProxyMode;
@@ -306,35 +271,8 @@ export class SearchPanel {
         this.proxyTestBtn.textContent = '测速';
       }
     });
-    this.ytdlpBtn.addEventListener('click', async () => {
-      this.ytdlpBtn.disabled = true;
-      this.ytdlpBtn.textContent = '下载中…';
-      try {
-        const st = await this.handlers.onUpdateYtdlp();
-        this.ytdlpVerEl.textContent = st.installed ? `已就绪 ${st.version || ''}` : '未安装';
-        showToast(`yt-dlp 已就绪 ${st.version || ''}`, 'success');
-      } catch (e) {
-        showToast(`更新失败：${String(e)}`, 'error');
-      } finally {
-        this.ytdlpBtn.disabled = false;
-        this.ytdlpBtn.textContent = '下载/更新';
-      }
-    });
     this.settingsEl.querySelector('.rp-yt-login')!.addEventListener('click', () => {
       void this.handlers.onOpenYoutubeLogin();
-    });
-    this.settingsEl.querySelector('.rp-yt-cookie-imp')!.addEventListener('click', () => {
-      this.cookieFileInputEl.click();
-    });
-    this.cookieFileInputEl.addEventListener('change', async () => {
-      const file = this.cookieFileInputEl.files?.[0];
-      if (!file) return;
-      const text = await file.text();
-      await this.handlers.onImportCookies(text);
-      this.cookieFileInputEl.value = '';
-    });
-    this.settingsEl.querySelector('.rp-yt-cookie-clr')!.addEventListener('click', () => {
-      void this.handlers.onClearCookies();
     });
     this.settingsEl.querySelector('.rp-exp-btn')!.addEventListener('click', () => {
       void this.handlers.onExportBackup();
@@ -375,8 +313,14 @@ export class SearchPanel {
     this.settingsEl.classList.add('rp-show');
     this.gearBtn.classList.add('rp-active');
     this.syncSettingsUI();
-    void this.refreshYtdlpStatus();
     this.handlers.onLayoutChanged();
+  }
+
+  closeOverlays(): void {
+    this.hideSuggest();
+    this.el.classList.remove('rp-settings-open');
+    this.settingsEl.classList.remove('rp-show');
+    this.gearBtn.classList.remove('rp-active');
   }
 
   toggleSettings(force?: boolean): void {
@@ -387,16 +331,12 @@ export class SearchPanel {
     this.gearBtn.classList.toggle('rp-active', show);
     if (show) {
       this.syncSettingsUI();
-      void this.refreshYtdlpStatus();
     }
     this.handlers.onLayoutChanged();
   }
 
   syncSettingsUI(): void {
     const cur = this.handlers.getSettingsState();
-    this.settingsEl.querySelectorAll<HTMLButtonElement>('[data-group="engine"] .rp-pill-btn').forEach((b) => {
-      b.classList.toggle('rp-active', b.dataset.val === cur.engineMode);
-    });
     this.settingsEl.querySelectorAll<HTMLButtonElement>('[data-group="proxy"] .rp-pill-btn').forEach((b) => {
       b.classList.toggle('rp-active', b.dataset.val === cur.proxyMode);
     });
@@ -410,20 +350,6 @@ export class SearchPanel {
         : 'http://127.0.0.1:7890';
     const customRow = this.settingsEl.querySelector('.rp-custom-proxy-row') as HTMLElement;
     customRow.style.opacity = cur.proxyMode === 'custom' ? '1' : '0.78';
-  }
-
-  async refreshYtdlpStatus(): Promise<void> {
-    try {
-      const st = await this.handlers.onCheckYtdlp();
-      this.ytdlpVerEl.textContent = st.installed ? `v${st.version || 'ok'}` : '未安装（使用网页引擎）';
-      this.ytdlpVerEl.title = st.version || '未检测到 yt-dlp';
-    } catch {
-      this.ytdlpVerEl.textContent = '检测失败';
-    }
-  }
-
-  showYtdlpStatus(installed: boolean, version: string | null): void {
-    this.ytdlpVerEl.textContent = installed ? `v${version || 'ok'}` : '未安装';
   }
 
   private async fetchSuggest(q: string): Promise<void> {
@@ -619,12 +545,14 @@ export class SearchPanel {
   private updateRowStateEl(row: HTMLElement, it: Track): void {
     const st = this.handlers.getRowState(it.videoId);
     const showViews = row.dataset.views === '1';
-    row.classList.toggle('rp-rowplaying', st === 'playing');
+    row.classList.toggle('rp-rowplaying', st === 'playing' || st === 'loading');
 
     const sub = row.querySelector('.rp-itemsub')!;
     const vc = it.vc ? ` · ${fmtCount(it.vc)}` : '';
     const dur = it.duration ? ` · ${it.duration}` : '';
-    if (st === 'playing') {
+    if (st === 'loading') {
+      sub.innerHTML = `<span class="rp-badge-inline rp-badge-loading">加载中…</span>${vc}${dur}`;
+    } else if (st === 'playing') {
       sub.innerHTML = `<span class="rp-badge-inline">正在播放</span>${vc}${dur}`;
     } else if (st === 'queued') {
       sub.textContent = `已在队列${vc}${dur}`;
@@ -635,7 +563,11 @@ export class SearchPanel {
     }
 
     const btn = row.querySelector('.rp-addbtn') as HTMLButtonElement;
-    if (st === 'playing') {
+    if (st === 'loading') {
+      btn.classList.remove('rp-wave', 'rp-added');
+      btn.innerHTML = ICON_SPIN;
+      btn.title = '加载中…';
+    } else if (st === 'playing') {
       btn.classList.remove('rp-added');
       btn.classList.add('rp-wave');
       btn.innerHTML = ICON_WAVE;

@@ -49,7 +49,7 @@ let currentItem: Track | null = null;
 let currentStatus: PlaybackStatus = 'idle';
 let currentTime = 0;
 let currentDuration = 0;
-let currentEngine: ActiveEngine = 'stream';
+let currentEngine: ActiveEngine = 'iframe';
 let currentChapters: Chapter[] = [];
 let muted = false;
 let lastProgressSavedAt = 0;
@@ -119,7 +119,7 @@ function notifyToast(msg: string, level: 'info' | 'success' | 'error' = 'info'):
   void emit('toast:notify', { msg, level } satisfies ToastPayload);
 }
 
-async function startPlayTrack(item: Track, forceIframe = false): Promise<void> {
+async function startPlayTrack(item: Track): Promise<void> {
   if (!item?.videoId) return;
   const seq = ++activePlaySeq;
 
@@ -135,6 +135,7 @@ async function startPlayTrack(item: Track, forceIframe = false): Promise<void> {
   restoreChecked = false;
   lastProgressRatio = -1;
   currentStatus = 'loading';
+  currentEngine = 'iframe';
   syncVisualState();
   pet.triggerBounce('♪');
   pushSnapshot(true);
@@ -154,63 +155,14 @@ async function startPlayTrack(item: Track, forceIframe = false): Promise<void> {
     pushSnapshot(true);
   }).catch(() => {});
 
-  if (forceIframe) {
-    if (!engine) {
-      notifyToast('音频引擎正在初始化，请稍候', 'info');
-      return;
-    }
-    currentEngine = 'iframe';
-    engine.playIframe(item.videoId, savedSec >= 3 ? savedSec : 0);
-    if (savedSec >= 3) {
-      restoreChecked = true;
-      notifyToast(`已从 ${fmtTime(savedSec)} 续播`, 'info');
-    }
-    pushSnapshot(true);
+  if (!engine) {
+    notifyToast('播放引擎正在初始化，请稍候', 'info');
     return;
   }
-
-  const res = await ipc.resolveAudioStream(item.videoId).catch(() => ({
-    engine: 'iframe' as const,
-    streamUrl: null,
-    title: null,
-    channel: null,
-    duration: null,
-    fallbackReason: '音频流解析失败，已切换内嵌兜底',
-  }));
-  if (seq !== activePlaySeq || !engine) return;
-  void ipc.logFrontendDiag(
-    'pet',
-    `resolveAudioStream(${item.videoId}) => engine=${res.engine} fallback=${res.fallbackReason || 'none'}`
-  );
-
-  if (res.title && currentItem && (!currentItem.title || currentItem.title.startsWith('视频 '))) {
-    currentItem.title = res.title;
-  }
-  if (res.channel && currentItem && !currentItem.channel) {
-    currentItem.channel = res.channel;
-  }
-  if (res.duration && res.duration > 0) {
-    currentDuration = res.duration;
-    backfillDurationInMemory(item.videoId, fmtTime(res.duration));
-  }
-
-  if (res.engine === 'stream' && res.streamUrl) {
-    currentEngine = 'stream';
-    engine.playStream(item.videoId, res.streamUrl, savedSec >= 3 ? savedSec : 0);
-    if (savedSec >= 3) {
-      restoreChecked = true;
-      notifyToast(`已从 ${fmtTime(savedSec)} 续播`, 'info');
-    }
-  } else {
-    currentEngine = 'iframe';
-    if (res.fallbackReason) {
-      notifyToast(res.fallbackReason, 'info');
-    }
-    engine.playIframe(item.videoId, savedSec >= 3 ? savedSec : 0);
-    if (savedSec >= 3) {
-      restoreChecked = true;
-      notifyToast(`已从 ${fmtTime(savedSec)} 续播`, 'info');
-    }
+  engine.play(item.videoId, savedSec >= 3 ? savedSec : 0);
+  if (savedSec >= 3) {
+    restoreChecked = true;
+    notifyToast(`已从 ${fmtTime(savedSec)} 续播`, 'info');
   }
   pushSnapshot(true);
 }
@@ -562,11 +514,7 @@ async function bootstrap(): Promise<void> {
   pet.setTheme(activeTheme);
   syncVisualState();
 
-  const host = document.createElement('div');
-  host.className = 'audio-host';
-  document.body.appendChild(host);
-
-  engine = new DualAudioEngine(host, payload.localServerPort, {
+  engine = new DualAudioEngine({
     onStatus: (st) => {
       currentStatus = st;
       syncVisualState();
@@ -610,20 +558,10 @@ async function bootstrap(): Promise<void> {
       handleNextTrack(true);
     },
     onError: (msg) => {
-      if (msg === 'stream_error' && currentItem && state.settings.engineMode !== 'stream') {
-        notifyToast('音频流播放中断，已自动切换内嵌兜底', 'info');
-        void startPlayTrack(currentItem, true);
-        return;
-      }
       currentStatus = 'paused';
       syncVisualState();
       pushSnapshot(true);
-      notifyToast(msg === 'stream_error' ? '音频流加载失败，请切换引擎或检查代理' : msg, 'error');
-    },
-    onBeat: (energy) => {
-      if (!isEdgeDocked && currentStatus === 'playing') {
-        pet.setBeatEnergy(energy);
-      }
+      notifyToast(msg, 'error');
     },
     onNotice: (msg) => {
       notifyToast(msg, 'info');
@@ -703,9 +641,6 @@ async function bootstrap(): Promise<void> {
     applyTheme(activeTheme);
     pet.setTheme(activeTheme);
     pet.setPreviewTheme(null);
-  });
-  await listen<string>('settings:engine-changed', (ev) => {
-    state.settings.engineMode = ev.payload as PersistedState['settings']['engineMode'];
   });
   await listen<string>('settings:playmode-changed', (ev) => {
     state.settings.playMode = ev.payload as PersistedState['settings']['playMode'];

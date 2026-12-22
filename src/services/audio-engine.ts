@@ -8,7 +8,6 @@ export interface EngineCallbacks {
   onMeta: (videoId: string, title: string, channel: string, duration: number) => void;
   onEnded: () => void;
   onError: (msg: string) => void;
-  onBeat?: (energy: number) => void;
   onNotice?: (msg: string) => void;
   onDiag?: (msg: string) => void;
 }
@@ -26,14 +25,10 @@ interface YtWebStatePayload {
 }
 
 /**
- * 双保险音频播放宿主（常驻于 pet 窗口）：
- * - 主路径：local 127.0.0.1 代理后的 yt-dlp 纯音频流（<audio crossorigin="anonymous"> + AnalyserNode 实时律动）
- * - 兜底路径：独立隐藏官方 https://www.youtube.com/watch 网页窗口（yt_web，免疫 Error 150，支持登录账号）
+ * 极简网页播放引擎宿主：
+ * 直接驱动离屏官方 YouTube 网页窗口 (`yt_web`)，同页 SPA 秒切曲目，零 yt-dlp 等待。
  */
 export class DualAudioEngine {
-  private audioEl: HTMLAudioElement;
-
-  private activeEngine: ActiveEngine = 'stream';
   private volume = 100;
   private muted = false;
   private status: PlaybackStatus = 'idle';
@@ -44,61 +39,13 @@ export class DualAudioEngine {
   private adNotifiedFor = '';
   private cb: EngineCallbacks;
 
-  constructor(host: HTMLElement, _localPort: number, cb: EngineCallbacks) {
+  constructor(cb: EngineCallbacks) {
     this.cb = cb;
-
-    this.audioEl = document.createElement('audio');
-    this.audioEl.crossOrigin = 'anonymous';
-    this.audioEl.preload = 'auto';
-    host.appendChild(this.audioEl);
-
-    this.bindAudioEvents();
     this.bindWebPlayerEvents();
-  }
-
-  private bindAudioEvents(): void {
-    this.audioEl.addEventListener('playing', () => {
-      if (this.activeEngine !== 'stream') return;
-      this.setStatus('playing');
-    });
-    this.audioEl.addEventListener('pause', () => {
-      if (this.activeEngine !== 'stream') return;
-      if (!this.audioEl.ended) {
-        this.setStatus('paused');
-      }
-    });
-    this.audioEl.addEventListener('waiting', () => {
-      if (this.activeEngine !== 'stream') return;
-      this.setStatus('loading');
-    });
-    this.audioEl.addEventListener('ended', () => {
-      if (this.activeEngine !== 'stream') return;
-      this.setStatus('paused');
-      this.cb.onEnded();
-    });
-    this.audioEl.addEventListener('timeupdate', () => {
-      if (this.activeEngine !== 'stream') return;
-      const dur = Number.isFinite(this.audioEl.duration) ? this.audioEl.duration : 0;
-      this.cb.onProgress(this.audioEl.currentTime || 0, dur);
-    });
-    this.audioEl.addEventListener('loadedmetadata', () => {
-      if (this.activeEngine !== 'stream') return;
-      const dur = Number.isFinite(this.audioEl.duration) ? this.audioEl.duration : 0;
-      if (dur > 0) {
-        this.cb.onMeta(this.currentVideoId, '', '', dur);
-      }
-    });
-    this.audioEl.addEventListener('error', () => {
-      if (this.activeEngine !== 'stream') return;
-      const err = this.audioEl.error;
-      this.cb.onDiag?.(`audio error code=${err?.code ?? 'none'} msg=${err?.message || ''}`);
-      this.cb.onError('stream_error');
-    });
   }
 
   private bindWebPlayerEvents(): void {
     void listen<YtWebStatePayload>('yt-web:state', (ev) => {
-      if (this.activeEngine !== 'iframe') return;
       const msg = ev.payload;
       if (!msg) return;
       if (msg.v && this.currentVideoId && msg.v !== this.currentVideoId) return;
@@ -115,7 +62,7 @@ export class DualAudioEngine {
 
       if (msg.ad === 1 && this.currentVideoId && this.adNotifiedFor !== this.currentVideoId) {
         this.adNotifiedFor = this.currentVideoId;
-        this.cb.onNotice?.('YouTube 贴片广告播放中，结束后自动切入正片');
+        this.cb.onNotice?.('YouTube 贴片广告播放中（已静音），可自动跳过');
       }
 
       if (msg.title || (msg.d && msg.d > 0)) {
@@ -167,51 +114,14 @@ export class DualAudioEngine {
   }
 
   getActiveEngine(): ActiveEngine {
-    return this.activeEngine;
+    return 'iframe';
   }
 
   getCurrentTime(): number {
-    if (this.activeEngine === 'stream') {
-      return this.audioEl.currentTime || 0;
-    }
     return this.webCurrentTime;
   }
 
-  playStream(videoId: string, streamUrl: string, startSeconds = 0): void {
-    this.stopAll();
-    this.activeEngine = 'stream';
-    this.currentVideoId = videoId;
-    this.lastEndedVid = '';
-    this.loginNotifiedFor = '';
-    this.adNotifiedFor = '';
-    this.setStatus('loading');
-    this.audioEl.volume = this.muted ? 0 : Math.min(1, Math.max(0, this.volume / 100));
-    this.audioEl.src = streamUrl;
-    if (startSeconds >= 3) {
-      const seekOnce = () => {
-        try {
-          this.audioEl.currentTime = startSeconds;
-        } catch {
-          // ignore
-        }
-        this.audioEl.removeEventListener('loadedmetadata', seekOnce);
-      };
-      this.audioEl.addEventListener('loadedmetadata', seekOnce);
-    }
-    void this.audioEl.play().catch((err) => {
-      // 自动播放受限交由用户点击继续
-      this.cb.onDiag?.(`audio play rejected: ${String(err)}`);
-      this.setStatus('paused');
-    });
-  }
-
-  /**
-   * 网页兜底引擎：加载到独立隐藏官方 YouTube 网页窗口 (yt_web)
-   * （保留方法名以最小化上层改动）
-   */
-  playIframe(videoId: string, startSeconds = 0): void {
-    this.stopAll(true);
-    this.activeEngine = 'iframe';
+  play(videoId: string, startSeconds = 0): void {
     this.currentVideoId = videoId;
     this.webCurrentTime = 0;
     this.lastEndedVid = '';
@@ -221,7 +131,7 @@ export class DualAudioEngine {
     void ipc.webPlayerLoad(videoId, startSeconds, this.volume, this.muted).catch((err) => {
       this.cb.onDiag?.(`yt_web load failed: ${String(err)}`);
       this.setStatus('paused');
-      this.cb.onError(`网页引擎启动失败：${String(err)}`);
+      this.cb.onError(`播放启动失败：${String(err)}`);
     });
   }
 
@@ -235,66 +145,32 @@ export class DualAudioEngine {
 
   resume(): void {
     if (!this.currentVideoId) return;
-    if (this.activeEngine === 'stream') {
-      void this.audioEl.play().catch((err) => {
-        this.cb.onDiag?.(`audio resume rejected: ${String(err)}`);
-      });
-    } else {
-      void ipc.webPlayerCmd('play').catch(() => {});
-    }
+    void ipc.webPlayerCmd('play').catch(() => {});
   }
 
   pause(): void {
-    if (this.activeEngine === 'stream') {
-      this.audioEl.pause();
-    } else {
-      void ipc.webPlayerCmd('pause').catch(() => {});
-    }
+    void ipc.webPlayerCmd('pause').catch(() => {});
     this.setStatus('paused');
   }
 
   seekTo(seconds: number): void {
     const s = Math.max(0, seconds);
-    if (this.activeEngine === 'stream') {
-      try {
-        this.audioEl.currentTime = s;
-      } catch {
-        // ignore
-      }
-    } else {
-      void ipc.webPlayerCmd('seekTo', s).catch(() => {});
-    }
+    void ipc.webPlayerCmd('seekTo', s).catch(() => {});
   }
 
   setVolume(vol: number): void {
     this.volume = Math.min(100, Math.max(0, Math.round(vol)));
-    if (this.activeEngine === 'stream') {
-      this.audioEl.volume = this.muted ? 0 : this.volume / 100;
-    } else {
-      void ipc.webPlayerCmd('setVolume', this.volume).catch(() => {});
-    }
+    void ipc.webPlayerCmd('setVolume', this.volume).catch(() => {});
   }
 
   setMuted(muted: boolean): void {
     this.muted = muted;
-    if (this.activeEngine === 'stream') {
-      this.audioEl.volume = this.muted ? 0 : this.volume / 100;
-    } else {
-      void ipc.webPlayerCmd(this.muted ? 'mute' : 'unMute').catch(() => {});
-    }
+    void ipc.webPlayerCmd(this.muted ? 'mute' : 'unMute').catch(() => {});
   }
 
-  stopAll(skipWebStop = false): void {
+  stopAll(): void {
+    this.currentVideoId = '';
     this.webCurrentTime = 0;
-    try {
-      this.audioEl.pause();
-      this.audioEl.removeAttribute('src');
-      this.audioEl.load();
-    } catch {
-      // ignore
-    }
-    if (!skipWebStop) {
-      void ipc.webPlayerCmd('stop').catch(() => {});
-    }
+    void ipc.webPlayerCmd('stop').catch(() => {});
   }
 }

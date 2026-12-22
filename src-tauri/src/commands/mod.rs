@@ -1,7 +1,6 @@
-use crate::engine::ytdlp;
 use crate::models::{
     AppSettings, BootstrapPayload, PlaybackSnapshot, ProxyTestResult, SearchResponse, Track,
-    VideoDetail, YtdlpStatus,
+    VideoDetail,
 };
 use crate::storage;
 use crate::window;
@@ -141,7 +140,6 @@ pub async fn get_bootstrap_state(state: State<'_, AppState>) -> Result<Bootstrap
     let effective_proxy = resolve_effective_proxy(&guard.settings);
     Ok(BootstrapPayload {
         state: guard.clone(),
-        local_server_port: state.local_port,
         effective_proxy,
     })
 }
@@ -403,74 +401,6 @@ pub async fn batch_fill_durations(
 }
 
 #[tauri::command]
-pub async fn resolve_audio_stream(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    video_id: String,
-) -> Result<crate::models::StreamResolveResult, String> {
-    let (engine_mode, proxy, cookie_source) = {
-        let guard = state.persisted.lock().await;
-        (
-            guard.settings.engine_mode.clone(),
-            resolve_effective_proxy(&guard.settings),
-            guard.settings.ytdlp_cookie_source.clone(),
-        )
-    };
-
-    if engine_mode != "iframe" && cookie_source.trim() != "file" {
-        let auto_path = ytdlp::auto_cookies_file_path(&state.app_data_dir);
-        let need_sync = match std::fs::metadata(&auto_path).and_then(|m| m.modified()) {
-            Ok(mod_time) => mod_time
-                .elapsed()
-                .map(|d| d.as_secs() > 600)
-                .unwrap_or(true),
-            Err(_) => true,
-        };
-        if need_sync {
-            let _ = crate::engine::web_player::sync_youtube_cookies_to_file(&app, &auto_path);
-        }
-    }
-
-    let res = ytdlp::resolve_audio_stream(
-        &app,
-        video_id.trim(),
-        &engine_mode,
-        proxy.as_deref(),
-        &cookie_source,
-        &state.app_data_dir,
-        state.local_port,
-        &state.stream_registry,
-    )
-    .await;
-
-    if let Some(ref reason) = res.fallback_reason {
-        let _ = app.emit(
-            "player:engine-fallback",
-            json!({ "reason": reason, "videoId": video_id }),
-        );
-    }
-
-    Ok(res)
-}
-
-#[tauri::command]
-pub async fn check_ytdlp_status(state: State<'_, AppState>) -> Result<YtdlpStatus, String> {
-    Ok(ytdlp::check_status(&state.app_data_dir).await)
-}
-
-#[tauri::command]
-pub async fn update_ytdlp(app: AppHandle, state: State<'_, AppState>) -> Result<YtdlpStatus, String> {
-    let proxy = {
-        let guard = state.persisted.lock().await;
-        resolve_effective_proxy(&guard.settings)
-    };
-    let status = ytdlp::update_ytdlp(&state.app_data_dir, proxy.as_deref()).await?;
-    ytdlp::clear_bot_block_cache();
-    let _ = app.emit("ytdlp:status-changed", &status);
-    Ok(status)
-}
-
-#[tauri::command]
 pub async fn test_proxy(
     state: State<'_, AppState>,
     proxy_mode: String,
@@ -588,28 +518,21 @@ pub async fn save_settings(
     settings: AppSettings,
 ) -> Result<(), String> {
     let prev_theme;
-    let prev_engine;
     let prev_autostart;
     {
         let mut guard = state.persisted.lock().await;
         prev_theme = guard.settings.theme.clone();
-        prev_engine = guard.settings.engine_mode.clone();
         prev_autostart = guard.settings.autostart;
         storage::set_settings(&mut guard, settings.clone());
         storage::save_state_atomic(&state.state_path, &guard)?;
     }
-    ytdlp::clear_bot_block_cache();
 
     if settings.theme != prev_theme {
         let _ = app.emit("theme:changed", &settings.theme);
     }
-    if settings.engine_mode != prev_engine {
-        crate::system::tray::sync_tray_checks(&app, &settings.engine_mode, None);
-        let _ = app.emit("settings:engine-changed", &settings.engine_mode);
-    }
     if settings.autostart != prev_autostart {
         let _ = crate::system::hotkey::apply_autostart(&app, settings.autostart);
-        crate::system::tray::sync_tray_checks(&app, "", Some(settings.autostart));
+        crate::system::tray::sync_tray_checks(&app, settings.autostart);
     }
     Ok(())
 }
@@ -633,11 +556,7 @@ pub async fn import_backup(
         *guard = parsed.clone();
         storage::save_state_atomic(&state.state_path, &guard)?;
     }
-    crate::system::tray::sync_tray_checks(
-        &app,
-        &parsed.settings.engine_mode,
-        Some(parsed.settings.autostart),
-    );
+    crate::system::tray::sync_tray_checks(&app, parsed.settings.autostart);
     let _ = app.emit("theme:changed", &parsed.settings.theme);
     let _ = app.emit("state:reloaded", &parsed);
     Ok(parsed)
@@ -748,46 +667,6 @@ pub async fn web_player_cmd(app: AppHandle, cmd: String, arg: Option<f64>) -> Re
 #[tauri::command]
 pub async fn open_youtube_login(app: AppHandle) -> Result<(), String> {
     crate::engine::web_player::open_login_window(&app)
-}
-
-#[tauri::command]
-pub async fn save_ytdlp_cookies(
-    state: State<'_, AppState>,
-    content: String,
-) -> Result<(), String> {
-    let trimmed = content.trim();
-    if trimmed.is_empty() {
-        return Err("Cookie 内容为空".to_string());
-    }
-    let path = ytdlp::cookies_file_path(&state.app_data_dir);
-    if let Some(parent) = path.parent() {
-        tokio::fs::create_dir_all(parent)
-            .await
-            .map_err(|e| format!("创建数据目录失败: {}", e))?;
-    }
-    tokio::fs::write(&path, trimmed.as_bytes())
-        .await
-        .map_err(|e| format!("写入 Cookie 文件失败: {}", e))?;
-    let mut guard = state.persisted.lock().await;
-    guard.settings.ytdlp_cookie_source = "file".to_string();
-    storage::save_state_atomic(&state.state_path, &guard)?;
-    ytdlp::clear_bot_block_cache();
-    crate::diag::log("ytdlp", &format!("saved cookies.txt ({} bytes)", trimmed.len()));
-    Ok(())
-}
-
-#[tauri::command]
-pub async fn clear_ytdlp_cookies(state: State<'_, AppState>) -> Result<(), String> {
-    let path = ytdlp::cookies_file_path(&state.app_data_dir);
-    if path.exists() {
-        let _ = tokio::fs::remove_file(&path).await;
-    }
-    let mut guard = state.persisted.lock().await;
-    guard.settings.ytdlp_cookie_source = "none".to_string();
-    storage::save_state_atomic(&state.state_path, &guard)?;
-    ytdlp::clear_bot_block_cache();
-    crate::diag::log("ytdlp", "cleared cookies.txt");
-    Ok(())
 }
 
 #[tauri::command]

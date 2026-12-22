@@ -37,6 +37,7 @@ export type EngineMode = 'auto' | 'stream' | 'iframe';
 export type ProxyMode = 'system' | 'custom' | 'direct';
 export type PlaybackStatus = 'idle' | 'loading' | 'playing' | 'paused';
 export type ActiveEngine = 'stream' | 'iframe';
+export type RowState = '' | 'loading' | 'playing' | 'queued';
 
 export interface AppSettings {
   theme: string;
@@ -66,7 +67,6 @@ export interface PersistedState {
 
 export interface BootstrapPayload {
   state: PersistedState;
-  localServerPort: number;
   effectiveProxy: string | null;
 }
 
@@ -79,21 +79,6 @@ export interface PlaybackSnapshot {
   muted: boolean;
   engine: ActiveEngine;
   chapters: Chapter[];
-}
-
-export interface YtdlpStatus {
-  installed: boolean;
-  path: string | null;
-  version: string | null;
-}
-
-export interface StreamResolveResult {
-  engine: ActiveEngine;
-  streamUrl: string | null;
-  title: string | null;
-  channel: string | null;
-  duration: number | null;
-  fallbackReason: string | null;
 }
 
 export interface ProxyTestResult {

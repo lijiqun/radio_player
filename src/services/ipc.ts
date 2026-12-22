@@ -6,10 +6,8 @@ import type {
   PlaybackSnapshot,
   ProxyTestResult,
   SearchResponse,
-  StreamResolveResult,
   Track,
   VideoDetail,
-  YtdlpStatus,
 } from '../types/models';
 
 export const ipc = {
@@ -27,10 +25,6 @@ export const ipc = {
   batchFillDurations: (videoIds: string[]) =>
     invoke<Record<string, string>>('batch_fill_durations', { videoIds }),
 
-  resolveAudioStream: (videoId: string) =>
-    invoke<StreamResolveResult>('resolve_audio_stream', { videoId }),
-  checkYtdlpStatus: () => invoke<YtdlpStatus>('check_ytdlp_status'),
-  updateYtdlp: () => invoke<YtdlpStatus>('update_ytdlp'),
   testProxy: (proxyMode: string, customProxy: string) =>
     invoke<ProxyTestResult>('test_proxy', { proxyMode, customProxy }),
 
@@ -68,8 +62,6 @@ export const ipc = {
   webPlayerCmd: (cmd: string, arg?: number) =>
     invoke<void>('web_player_cmd', { cmd, arg: arg ?? null }),
   openYoutubeLogin: () => invoke<void>('open_youtube_login'),
-  saveYtdlpCookies: (content: string) => invoke<void>('save_ytdlp_cookies', { content }),
-  clearYtdlpCookies: () => invoke<void>('clear_ytdlp_cookies'),
   logFrontendDiag: (windowLabel: string, message: string) =>
     invoke<void>('log_frontend_diag', { windowLabel, message }).catch(() => {}),
   quitApp: () => invoke<void>('quit_app'),

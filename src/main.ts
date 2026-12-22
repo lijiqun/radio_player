@@ -14,9 +14,9 @@ import {
   type PersistedState,
   type PlaybackSnapshot,
   type PlayMode,
+  type RowState,
   type ToastPayload,
   type Track,
-  type YtdlpStatus,
 } from './types/models';
 
 type ActivePopup = 'none' | 'search' | 'favorites' | 'queue' | 'skin';
@@ -57,7 +57,7 @@ let snapshot: PlaybackSnapshot = {
   duration: 0,
   volume: 100,
   muted: false,
-  engine: 'stream',
+  engine: 'iframe',
   chapters: [],
 };
 let activePopup: ActivePopup = 'none';
@@ -75,8 +75,10 @@ function applyTheme(id: string): void {
   document.documentElement.dataset.ytjTheme = id || 'dark';
 }
 
-function getRowState(videoId: string): '' | 'playing' | 'queued' {
-  if (snapshot.item && snapshot.item.videoId === videoId) return 'playing';
+function getRowState(videoId: string): RowState {
+  if (snapshot.item && snapshot.item.videoId === videoId) {
+    return snapshot.status === 'loading' ? 'loading' : 'playing';
+  }
   if (state.queue.some((x) => x.videoId === videoId)) return 'queued';
   return '';
 }
@@ -97,7 +99,13 @@ function refreshAllViews(): void {
   dock.render(snapshot);
   dock.syncFavState(isFav(snapshot.item?.videoId));
   dock.syncThemeTitle(state.settings.theme);
-  queuePanel.render(state.queue, state.qIndex, state.favorites, state.settings.playMode);
+  queuePanel.render(
+    state.queue,
+    state.qIndex,
+    state.favorites,
+    state.settings.playMode,
+    snapshot.status
+  );
   favPanel.render(state.favorites);
   searchPanel.syncRowStates();
 }
@@ -127,7 +135,13 @@ function setPopup(next: ActivePopup): void {
     popupSlot.appendChild(favPanel.el);
     void backfillDurations();
   } else if (next === 'queue') {
-    queuePanel.render(state.queue, state.qIndex, state.favorites, state.settings.playMode);
+    queuePanel.render(
+      state.queue,
+      state.qIndex,
+      state.favorites,
+      state.settings.playMode,
+      snapshot.status
+    );
     popupSlot.appendChild(queuePanel.el);
     void backfillDurations();
   } else if (next === 'skin') {
@@ -320,7 +334,6 @@ async function bootstrap(): Promise<void> {
       void ipc.saveSettings(state.settings);
     },
     getSettingsState: () => ({
-      engineMode: state.settings.engineMode,
       proxyMode: state.settings.proxyMode,
       customProxy: state.settings.customProxy,
       apiKey: state.settings.apiKey,
@@ -330,31 +343,11 @@ async function bootstrap(): Promise<void> {
       Object.assign(state.settings, partial);
       void ipc.saveSettings(state.settings);
     },
-    onCheckYtdlp: () => ipc.checkYtdlpStatus(),
-    onUpdateYtdlp: () => ipc.updateYtdlp(),
     onOpenYoutubeLogin: async () => {
       try {
         await ipc.openYoutubeLogin();
       } catch (e) {
         showToast(`打开登录窗口失败：${String(e)}`, 'error');
-      }
-    },
-    onImportCookies: async (content) => {
-      try {
-        await ipc.saveYtdlpCookies(content);
-        state.settings.ytdlpCookieSource = 'file';
-        showToast('已导入 Cookie（纯音频流将自动使用）', 'success');
-      } catch (e) {
-        showToast(`导入 Cookie 失败：${String(e)}`, 'error');
-      }
-    },
-    onClearCookies: async () => {
-      try {
-        await ipc.clearYtdlpCookies();
-        state.settings.ytdlpCookieSource = 'none';
-        showToast('已清除 yt-dlp Cookie', 'info');
-      } catch (e) {
-        showToast(`清除失败：${String(e)}`, 'error');
       }
     },
     onTestProxy: (pm, cp) => ipc.testProxy(pm, cp),
@@ -500,13 +493,6 @@ async function bootstrap(): Promise<void> {
     skinPanel.clearPreview();
     applyTheme(state.settings.theme);
   });
-  await listen<string>('settings:engine-changed', (ev) => {
-    state.settings.engineMode = ev.payload as PersistedState['settings']['engineMode'];
-    searchPanel.syncSettingsUI();
-  });
-  await listen<YtdlpStatus>('ytdlp:status-changed', (ev) => {
-    searchPanel.showYtdlpStatus(ev.payload.installed, ev.payload.version);
-  });
   await listen<ToastPayload>('toast:notify', (ev) => {
     if (ev.payload?.msg) showToast(ev.payload.msg, ev.payload.level || 'info');
   });
@@ -521,7 +507,13 @@ async function bootstrap(): Promise<void> {
   await listen<boolean>('panel:visibility-changed', (ev) => {
     panelVisible = !!ev.payload;
     if (!panelVisible) {
+      // 点击空白处收起后彻底重置：下次点击桌宠只展示干净的播放坞
       skinPanel.clearPreview();
+      dock.collapseChapters();
+      searchPanel.closeOverlays();
+      if (activePopup !== 'none') {
+        setPopup('none');
+      }
     } else {
       refreshAllViews();
       scheduleResize();

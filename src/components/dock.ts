@@ -288,6 +288,11 @@ export class PlayerDock {
     this.favBtn.title = isFav ? '取消收藏' : '收藏当前曲目';
   }
 
+  collapseChapters(): void {
+    this.chaptersEl.classList.remove('rp-show');
+    this.chBtn.classList.remove('rp-active');
+  }
+
   render(snap: PlaybackSnapshot): void {
     const prevId = this.currentSnap?.item?.videoId;
     const prevHadChapters = (this.currentSnap?.chapters.length || 0) >= 2;
@@ -312,6 +317,7 @@ export class PlayerDock {
     }
 
     this.dotEl.classList.toggle('rp-on', snap.status === 'playing');
+    this.dotEl.classList.toggle('rp-loading', hasTrack && snap.status === 'loading');
     if (snap.status === 'loading') {
       this.playBtn.innerHTML = ICON_SPIN;
     } else if (snap.status === 'playing') {
@@ -343,14 +349,17 @@ export class PlayerDock {
       this.renderChapters();
     }
 
-    // 单处克制内核状态微标（无重复、无水印）
-    this.enginePillEl.classList.toggle('rp-iframe', hasTrack && snap.engine === 'iframe');
+    // 真实状态微标（无虚标）
+    this.enginePillEl.classList.toggle('rp-iframe', hasTrack && snap.status === 'loading');
+    this.enginePillEl.classList.toggle('rp-playing', hasTrack && snap.status === 'playing');
     if (!hasTrack) {
       this.engineTextEl.textContent = '待命';
-    } else if (snap.engine === 'stream') {
-      this.engineTextEl.textContent = '音频流';
+    } else if (snap.status === 'loading') {
+      this.engineTextEl.textContent = '加载中…';
+    } else if (snap.status === 'playing') {
+      this.engineTextEl.textContent = '播放中';
     } else {
-      this.engineTextEl.textContent = '网页引擎';
+      this.engineTextEl.textContent = '已暂停';
     }
 
     if (prevId !== snap.item?.videoId || prevHadChapters !== hasChapters) {

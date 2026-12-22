@@ -136,6 +136,11 @@ body {
   box-shadow: var(--ytj-dot-glow);
 }
 
+.rp-dot.rp-loading {
+  background: #f59e0b;
+  box-shadow: 0 0 6px rgba(245, 158, 11, 0.55);
+}
+
 .rp-titlebox {
   flex: 1 1 auto;
   min-width: 0;
@@ -450,6 +455,10 @@ body {
   background: #f59e0b;
 }
 
+.rp-engine-pill.rp-playing i {
+  background: var(--ytj-dot-on);
+}
+
 /* 搜索面板与 24px 紧凑分段排序条 */
 .rp-searchwrap {
   position: relative;
@@ -679,6 +688,10 @@ body {
 .rp-badge-inline {
   color: var(--ytj-accent-tx);
   font-weight: 600;
+}
+
+.rp-badge-loading {
+  color: #f59e0b;
 }
 
 .rp-itembtn {

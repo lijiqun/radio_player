@@ -1,4 +1,4 @@
-import type { PlayMode, Track } from '../types/models';
+import type { PlaybackStatus, PlayMode, Track } from '../types/models';
 import { ICON_HEART, ICON_LIST, ICON_REPEAT_ALL, ICON_REPEAT_ONE, ICON_SEQ, ICON_TRASH, ICON_X } from '../utils/icons';
 
 const MODE_META: Record<PlayMode, { icon: string; label: string }> = {
@@ -45,7 +45,13 @@ export class QueuePanel {
     this.el.querySelector('.rp-qclose')!.addEventListener('click', () => this.handlers.onClose());
   }
 
-  render(queue: Track[], qIndex: number, favorites: Track[], playMode: PlayMode): void {
+  render(
+    queue: Track[],
+    qIndex: number,
+    favorites: Track[],
+    playMode: PlayMode,
+    status: PlaybackStatus = 'idle'
+  ): void {
     const meta = MODE_META[playMode] || MODE_META.seq;
     this.modeBtn.innerHTML = meta.icon;
     this.modeBtn.title = `播放模式：${meta.label}（点击切换）`;
@@ -74,8 +80,11 @@ export class QueuePanel {
       const sub = document.createElement('div');
       sub.className = 'rp-itemsub';
       const parts = [];
-      if (i === qIndex) parts.push('正在播放');
-      else if (it.channel) parts.push(it.channel);
+      if (i === qIndex) {
+        parts.push(status === 'loading' ? '加载中…' : status === 'paused' ? '已暂停' : '正在播放');
+      } else if (it.channel) {
+        parts.push(it.channel);
+      }
       if (it.duration) parts.push(it.duration);
       sub.textContent = parts.join(' · ');
       main.appendChild(t);

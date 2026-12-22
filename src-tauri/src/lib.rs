@@ -7,7 +7,6 @@ mod system;
 mod window;
 mod youtube;
 
-use engine::local_server::StreamRegistry;
 use models::{PersistedState, PlaybackSnapshot, SearchCtx};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -21,12 +20,10 @@ use tokio::sync::Mutex as AsyncMutex;
 pub struct AppState {
     pub app_data_dir: PathBuf,
     pub state_path: PathBuf,
-    pub local_port: u16,
     pub persisted: AsyncMutex<PersistedState>,
     pub search_ctx: AsyncMutex<SearchCtx>,
     pub channel_id_cache: AsyncMutex<HashMap<String, String>>,
     pub playback: AsyncMutex<PlaybackSnapshot>,
-    pub stream_registry: StreamRegistry,
     pub tray: Mutex<Option<TrayHandles>>,
     pub last_panel_blur_ms: Mutex<u64>,
     pub last_panel_show_ms: Mutex<u64>,
@@ -51,16 +48,6 @@ pub fn exit_app_cleanly(app: &tauri::AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let stream_registry = StreamRegistry::default();
-    let rt = tokio::runtime::Runtime::new().expect("创建 Tokio 运行时失败");
-    let local_port = rt
-        .block_on(engine::local_server::start_local_server(
-            stream_registry.clone(),
-        ))
-        .expect("启动本地 127.0.0.1 兜底服务失败");
-    // 保持 runtime 存活在后台线程上供本地服务监听
-    std::mem::forget(rt);
-
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_autostart::init(
@@ -75,7 +62,6 @@ pub fn run() {
                 .app_data_dir()
                 .unwrap_or_else(|_| PathBuf::from("."));
             diag::init(&app_data_dir);
-            diag::log("setup", &format!("local_server port={}", local_port));
 
             let state_path = storage::state_file_path(&app_data_dir);
             let persisted = storage::load_state_from_path(&state_path);
@@ -83,7 +69,6 @@ pub fn run() {
             let pet_x = persisted.settings.pet_x;
             let pet_y = persisted.settings.pet_y;
             let pet_docked = persisted.settings.pet_edge_docked;
-            let engine_mode = persisted.settings.engine_mode.clone();
             let autostart = persisted.settings.autostart;
             let settings_snapshot = persisted.settings.clone();
 
@@ -91,12 +76,10 @@ pub fn run() {
             app.manage(AppState {
                 app_data_dir,
                 state_path,
-                local_port,
                 persisted: AsyncMutex::new(persisted),
                 search_ctx: AsyncMutex::new(SearchCtx::default()),
                 channel_id_cache: AsyncMutex::new(HashMap::new()),
                 playback: AsyncMutex::new(PlaybackSnapshot::default()),
-                stream_registry: stream_registry.clone(),
                 tray: Mutex::new(None),
                 last_panel_blur_ms: Mutex::new(0),
                 last_panel_show_ms: Mutex::new(0),
@@ -113,7 +96,7 @@ pub fn run() {
             system::hotkey::sync_settings_autostart(app.handle(), &settings_snapshot);
 
             // 5. 创建系统托盘
-            match system::tray::setup_tray(app.handle(), &engine_mode, autostart) {
+            match system::tray::setup_tray(app.handle(), autostart) {
                 Ok(handles) => {
                     let st = app.state::<AppState>();
                     *st.tray.lock().unwrap() = Some(handles);
@@ -136,34 +119,6 @@ pub fn run() {
                 Err(e) => diag::log("setup", &format!("smtc init failed: {}", e)),
             }
 
-            // 8. 后台静默预热 yt-dlp（延迟 1.5s，避免影响首帧启动速度）
-            let prewarm_app = app.handle().clone();
-            tauri::async_runtime::spawn(async move {
-                tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
-                let st = prewarm_app.state::<AppState>();
-                let (mode, proxy) = {
-                    let guard = st.persisted.lock().await;
-                    (
-                        guard.settings.engine_mode.clone(),
-                        youtube::client::resolve_effective_proxy(&guard.settings),
-                    )
-                };
-                if mode != "iframe" && engine::ytdlp::find_ytdlp(&st.app_data_dir).is_none() {
-                    let _ = engine::ytdlp::ensure_ytdlp_ready(
-                        &prewarm_app,
-                        &st.app_data_dir,
-                        proxy.as_deref(),
-                        false,
-                    )
-                    .await;
-                }
-                let auto_cookie_path = engine::ytdlp::auto_cookies_file_path(&st.app_data_dir);
-                let _ = engine::web_player::sync_youtube_cookies_to_file(
-                    &prewarm_app,
-                    &auto_cookie_path,
-                );
-            });
-
             Ok(())
         })
         .on_window_event(|win, event| {
@@ -177,13 +132,6 @@ pub fn run() {
                         .unwrap_or(false);
                     if !exiting {
                         api.prevent_close();
-                        if let Some(st) = win.app_handle().try_state::<AppState>() {
-                            let _ = engine::web_player::sync_youtube_cookies_to_file(
-                                win.app_handle(),
-                                &engine::ytdlp::auto_cookies_file_path(&st.app_data_dir),
-                            );
-                            engine::ytdlp::clear_bot_block_cache();
-                        }
                         if let Some(wv) = win.app_handle().get_webview_window("yt_web") {
                             let is_watch = wv
                                 .url()
@@ -228,9 +176,6 @@ pub fn run() {
             commands::get_video_detail,
             commands::get_author_videos,
             commands::batch_fill_durations,
-            commands::resolve_audio_stream,
-            commands::check_ytdlp_status,
-            commands::update_ytdlp,
             commands::test_proxy,
             commands::save_queue,
             commands::save_favorites,
@@ -254,8 +199,6 @@ pub fn run() {
             commands::web_player_load,
             commands::web_player_cmd,
             commands::open_youtube_login,
-            commands::save_ytdlp_cookies,
-            commands::clear_ytdlp_cookies,
             commands::log_frontend_diag,
             commands::quit_app,
         ])

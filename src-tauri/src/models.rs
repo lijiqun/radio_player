@@ -157,7 +157,6 @@ impl Default for PersistedState {
 #[serde(rename_all = "camelCase")]
 pub struct BootstrapPayload {
     pub state: PersistedState,
-    pub local_server_port: u16,
     pub effective_proxy: Option<String>,
 }
 
@@ -185,30 +184,10 @@ impl Default for PlaybackSnapshot {
             duration: 0.0,
             volume: 100,
             muted: false,
-            engine: "stream".to_string(),
+            engine: "iframe".to_string(),
             chapters: Vec::new(),
         }
     }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct YtdlpStatus {
-    pub installed: bool,
-    pub path: Option<String>,
-    pub version: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct StreamResolveResult {
-    /// stream | iframe
-    pub engine: String,
-    pub stream_url: Option<String>,
-    pub title: Option<String>,
-    pub channel: Option<String>,
-    pub duration: Option<u64>,
-    pub fallback_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

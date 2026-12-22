@@ -101,19 +101,3 @@ pub fn build_http_client(proxy_url: Option<&str>, timeout_secs: u64) -> Result<r
 
     builder.build().map_err(|e| format!("初始化 HTTP 客户端失败: {}", e))
 }
-
-/// 专用于长音频流转发的 HTTP 客户端：仅限制建连超时，不设总超时以免播放 60s 后断流
-pub fn build_stream_http_client(proxy_url: Option<&str>) -> Result<reqwest::Client, String> {
-    let mut builder = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(15))
-        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
-
-    if let Some(p) = proxy_url {
-        let proxy = reqwest::Proxy::all(p).map_err(|e| format!("代理地址无效 ({}): {}", p, e))?;
-        builder = builder.proxy(proxy);
-    } else {
-        builder = builder.no_proxy();
-    }
-
-    builder.build().map_err(|e| format!("初始化音频流 HTTP 客户端失败: {}", e))
-}

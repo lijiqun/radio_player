@@ -51,6 +51,14 @@ const YT_WEB_BRIDGE_JS: &str = r#"
   let lastAppliedVol = -1;
   let lastAppliedMuted = null;
   let lastPushedSig = '';
+  let spaFallbackTimer = null;
+
+  function clearSpaFallback() {
+    if (spaFallbackTimer !== null) {
+      clearTimeout(spaFallbackTimer);
+      spaFallbackTimer = null;
+    }
+  }
 
   function syncLiteMode(isWatch) {
     try {
@@ -248,13 +256,79 @@ const YT_WEB_BRIDGE_JS: &str = r#"
           lastAppliedMuted = null;
           applyVolume(video, mp);
           break;
-        case 'stop':
+      case 'stop':
           userPaused = true;
+          clearSpaFallback();
           if (mp && typeof mp.stopVideo === 'function') mp.stopVideo();
           if (video) video.pause();
           break;
       }
     } catch (e) {}
+  };
+
+  window.__rpYtLoad = function (vid, start, vol, muted, fallbackUrl) {
+    try {
+      clearSpaFallback();
+      const targetVid = String(vid || '').trim();
+      if (!targetVid) return;
+      const startSec = Math.max(0, Math.floor(Number(start) || 0));
+      desiredVol = Math.max(0, Math.min(100, Number(vol) || 0));
+      desiredMuted = !!muted;
+      userPaused = false;
+
+      const video = document.querySelector('video.html5-main-video');
+      if (video) {
+        try {
+          video.muted = true;
+          video.pause();
+        } catch (e) {}
+      }
+
+      const mp = document.getElementById('movie_player');
+      if (mp && typeof mp.loadVideoById === 'function') {
+        lastVid = targetVid;
+        pendingStart = 0;
+        appliedStartFor = targetVid;
+        playedOnceFor = '';
+        autoPlayTries = 0;
+        lastPlayTryAt = 0;
+        lastPlayErr = '';
+        wasAdShowing = false;
+        lastAdPlayTryAt = 0;
+        lastSkipClickAt = 0;
+        lastEndedFor = '';
+        qualityAppliedFor = '';
+        qualityPlayingFor = '';
+        cachedMetaVid = '';
+        cachedTitle = '';
+        cachedAuthor = '';
+        lastAppliedVol = -1;
+        lastAppliedMuted = null;
+        lastPushedSig = '';
+        try {
+          history.replaceState(null, '', '/watch?v=' + encodeURIComponent(targetVid));
+        } catch (e) {}
+        mp.loadVideoById({ videoId: targetVid, startSeconds: startSec });
+        pushState({
+          v: targetVid, t: 0, d: 0, st: 'loading', title: '', author: '', login: false,
+          rs: 0, ns: 0, p: 1, ms: -1, ad: 0, hid: document.hidden ? 1 : 0, err: 0, pe: ''
+        });
+        spaFallbackTimer = setTimeout(function () {
+          spaFallbackTimer = null;
+          if (currentVideoId() !== targetVid || playedOnceFor === targetVid) return;
+          const curMp = document.getElementById('movie_player');
+          const curAd = !!(curMp && curMp.classList && curMp.classList.contains('ad-showing'));
+          const curV = document.querySelector('video.html5-main-video');
+          if (curAd || (curV && curV.readyState >= 2 && !curV.paused)) return;
+          if (fallbackUrl) location.replace(String(fallbackUrl));
+        }, 5000);
+        return;
+      }
+
+      if (fallbackUrl) location.replace(String(fallbackUrl));
+    } catch (e) {
+      if (fallbackUrl) location.replace(String(fallbackUrl));
+    }
   };
 
   parseHash();
@@ -273,6 +347,7 @@ const YT_WEB_BRIDGE_JS: &str = r#"
       syncLiteMode(true);
 
       if (vid !== lastVid) {
+        clearSpaFallback();
         lastVid = vid;
         userPaused = false;
         appliedStartFor = '';
@@ -302,9 +377,26 @@ const YT_WEB_BRIDGE_JS: &str = r#"
       const hid = document.hidden ? 1 : 0;
 
       let mpState = -9;
+      let mpVid = '';
+      let isLive = false;
       try {
         if (mp && typeof mp.getPlayerState === 'function') mpState = Number(mp.getPlayerState());
+        if (mp && typeof mp.getVideoData === 'function') {
+          const vd = mp.getVideoData();
+          if (vd && vd.video_id) mpVid = String(vd.video_id);
+          if (vd && vd.isLive) isLive = true;
+        }
       } catch (e) {}
+
+      // SPA 切歌过渡保护：movie_player 仍持有旧曲 ID 时强制报 loading，绝不闪烁旧进度/旧状态
+      if (!adShowing && mpVid && mpVid !== vid) {
+        pushState({
+          v: vid, t: 0, d: 0, st: 'loading', title: '', author: '', login: false,
+          rs: 0, ns: 0, p: 1, ms: mpState, ad: 0, hid: hid, err: 0, pe: ''
+        });
+        nextDelay = 350;
+        return;
+      }
 
       if (mp && qualityAppliedFor !== vid) {
         if (applyLowestQuality(mp)) qualityAppliedFor = vid;
@@ -352,8 +444,13 @@ const YT_WEB_BRIDGE_JS: &str = r#"
         pendingStart = 0;
       }
 
-      if (!video.paused && (video.readyState >= 2 || video.currentTime > 0)) {
+      if (adShowing) {
+        clearSpaFallback();
+      }
+
+      if (!video.paused && video.readyState >= 2 && mpState !== 3) {
         playedOnceFor = vid;
+        clearSpaFallback();
       }
 
       // 贴片广告期间临时静音保活并在官方“跳过广告”按钮出现时自动点击；正片期间节流重试自动起播
@@ -399,14 +496,6 @@ const YT_WEB_BRIDGE_JS: &str = r#"
         }
       }
 
-      let isLive = false;
-      try {
-        if (mp && typeof mp.getVideoData === 'function') {
-          const vd = mp.getVideoData();
-          if (vd && vd.isLive) isLive = true;
-        }
-      } catch (e) {}
-
       const cur = Number.isFinite(video.currentTime) ? video.currentTime : 0;
       let dur = 0;
       if (!adShowing && !isLive) {
@@ -432,7 +521,7 @@ const YT_WEB_BRIDGE_JS: &str = r#"
           return;
         }
         lastEndedFor = vid;
-      } else if (!video.paused && (video.readyState >= 2 || cur > 0 || mpState === 1)) {
+      } else if (!video.paused && video.readyState >= 2 && mpState !== 3) {
         st = 'playing';
       } else if (userPaused || (playedOnceFor === vid && video.paused && video.readyState >= 2)) {
         st = 'paused';
@@ -554,85 +643,7 @@ fn build_hidden_window(app: &AppHandle, initial_url: &str) -> Result<WebviewWind
     Ok(win)
 }
 
-/// 从 WebView2 Cookie 存储自动导出已登录的 YouTube Cookie 为 Netscape 格式供 yt-dlp 免广告纯音频使用
-pub fn sync_youtube_cookies_to_file(
-    app: &AppHandle,
-    target_path: &std::path::Path,
-) -> Result<bool, String> {
-    let Some(win) = app
-        .get_webview_window("pet")
-        .or_else(|| app.get_webview_window(WINDOW_LABEL))
-    else {
-        return Ok(false);
-    };
-    let yt_url: Url = "https://www.youtube.com"
-        .parse()
-        .map_err(|e| format!("解析 YouTube URL 失败: {}", e))?;
-    let cookies = win
-        .cookies_for_url(yt_url)
-        .map_err(|e| format!("读取 WebView2 Cookie 失败: {}", e))?;
-
-    let has_auth = cookies.iter().any(|c| {
-        matches!(
-            c.name(),
-            "LOGIN_INFO" | "SAPISID" | "SID" | "__Secure-1PSID" | "__Secure-3PSID"
-        )
-    });
-    if !has_auth {
-        crate::diag::log(
-            "yt_web",
-            &format!("sync_youtube_cookies: no auth cookies found (total={})", cookies.len()),
-        );
-        return Ok(false);
-    }
-
-    let has_ctrl = |s: &str| s.contains('\r') || s.contains('\n') || s.contains('\t');
-    let mut lines = String::from("# Netscape HTTP Cookie File\n");
-    let mut written = 0usize;
-    for c in cookies {
-        let name = c.name();
-        let value = c.value();
-        let domain = c.domain().unwrap_or(".youtube.com");
-        let path = c.path().unwrap_or("/");
-        if name.is_empty() || has_ctrl(name) || has_ctrl(value) || has_ctrl(domain) || has_ctrl(path)
-        {
-            continue;
-        }
-        let include_subdomains = if domain.starts_with('.') { "TRUE" } else { "FALSE" };
-        let secure = if c.secure().unwrap_or(false) { "TRUE" } else { "FALSE" };
-        let expires = c
-            .expires_datetime()
-            .map(|dt| dt.unix_timestamp().max(0))
-            .unwrap_or(0);
-        lines.push_str(&format!(
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
-            domain, include_subdomains, path, secure, expires, name, value
-        ));
-        written += 1;
-    }
-
-    if written == 0 {
-        return Ok(false);
-    }
-    if let Some(parent) = target_path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let tmp_path = target_path.with_extension("tmp");
-    std::fs::write(&tmp_path, lines.as_bytes())
-        .map_err(|e| format!("写入临时 Cookie 文件失败: {}", e))?;
-    if target_path.exists() {
-        let _ = std::fs::remove_file(target_path);
-    }
-    std::fs::rename(&tmp_path, target_path)
-        .map_err(|e| format!("替换 Cookie 文件失败: {}", e))?;
-    crate::diag::log(
-        "yt_web",
-        &format!("sync_youtube_cookies: wrote {} cookies", written),
-    );
-    Ok(true)
-}
-
-/// 停止播放或切回纯音频流后立即卸载 YouTube SPA 并隐藏 `yt_web`，释放 CPU 与内存
+/// 停止播放后立即卸载 YouTube SPA 并隐藏 `yt_web`，释放 CPU 与内存
 pub fn suspend_idle(win: &WebviewWindow) {
     if let Ok(blank) = "about:blank".parse::<Url>() {
         let _ = win.navigate(blank);
@@ -679,18 +690,43 @@ pub fn load_video(
         let _ = win.unminimize();
         park_background(&win);
     }
-    let parsed: Url = url_str
-        .parse()
-        .map_err(|e| format!("解析 YouTube URL 失败: {}", e))?;
-    win.navigate(parsed)
-        .map_err(|e| format!("导航 YouTube 播放页失败: {}", e))?;
-    crate::diag::log(
-        "yt_web",
-        &format!(
-            "load_video vid={} start={} vol={} muted={}",
-            video_id, start_seconds, volume, muted
-        ),
-    );
+    let on_watch = win
+        .url()
+        .map(|u| u.as_str().contains("youtube.com/watch"))
+        .unwrap_or(false);
+    if on_watch {
+        let script = format!(
+            "if (window.__rpYtLoad) {{ window.__rpYtLoad({}, {}, {}, {}, {}); }} else {{ location.replace({}); }}",
+            serde_json::to_string(video_id).unwrap_or_else(|_| "\"\"".to_string()),
+            start_seconds,
+            volume.min(100),
+            if muted { "true" } else { "false" },
+            serde_json::to_string(&url_str).unwrap_or_else(|_| "\"\"".to_string()),
+            serde_json::to_string(&url_str).unwrap_or_else(|_| "\"\"".to_string()),
+        );
+        win.eval(&script)
+            .map_err(|e| format!("SPA 切歌失败: {}", e))?;
+        crate::diag::log(
+            "yt_web",
+            &format!(
+                "load_video(spa) vid={} start={} vol={} muted={}",
+                video_id, start_seconds, volume, muted
+            ),
+        );
+    } else {
+        let parsed: Url = url_str
+            .parse()
+            .map_err(|e| format!("解析 YouTube URL 失败: {}", e))?;
+        win.navigate(parsed)
+            .map_err(|e| format!("导航 YouTube 播放页失败: {}", e))?;
+        crate::diag::log(
+            "yt_web",
+            &format!(
+                "load_video(nav) vid={} start={} vol={} muted={}",
+                video_id, start_seconds, volume, muted
+            ),
+        );
+    }
     Ok(())
 }
 
