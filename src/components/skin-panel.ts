@@ -4,14 +4,38 @@ import { THEMES, getThemeMeta } from '../utils/format';
 import { ICON_PALETTE, ICON_X } from '../utils/icons';
 import { showToast } from './toast';
 
+import orbDark from '../assets/orbs/orb-dark.webp';
+import orbObsidianGlass from '../assets/orbs/orb-obsidian-glass.webp';
+import orbTeenageDeck from '../assets/orbs/orb-teenage-deck.webp';
+import orbVinylHiFi from '../assets/orbs/orb-vinyl-hi-fi.webp';
+import orbMatchaPaper from '../assets/orbs/orb-matcha-paper.webp';
+import orbCyberCassette from '../assets/orbs/orb-cyber-cassette.webp';
+import orbCrimsonNocturne from '../assets/orbs/orb-crimson-nocturne.webp';
+import orbPorcelainMist from '../assets/orbs/orb-porcelain-mist.webp';
+import orbInkStone from '../assets/orbs/orb-ink-stone.webp';
+import orbEbonyGold from '../assets/orbs/orb-ebony-gold.webp';
+
+const ORB_IMG_MAP: Record<string, string> = {
+  dark: orbDark,
+  'obsidian-glass': orbObsidianGlass,
+  'teenage-deck': orbTeenageDeck,
+  'vinyl-hi-fi': orbVinylHiFi,
+  'matcha-paper': orbMatchaPaper,
+  'cyber-cassette': orbCyberCassette,
+  'crimson-nocturne': orbCrimsonNocturne,
+  'porcelain-mist': orbPorcelainMist,
+  'ink-stone': orbInkStone,
+  'ebony-gold': orbEbonyGold,
+};
+
 export interface SkinPanelHandlers {
   onClose: () => void;
   onSelectTheme: (themeId: string) => void;
 }
 
 /**
- * 严格 300px × 116px 外观皮肤色盘弹窗（纠偏 M-2）：
- * 5×2 共 10 颗 22px 精密材质色珠（无 Hex 文字行），悬停实时预览同步柴音音，退出自动还原
+ * 严格 300px × 116px 外观皮肤色盘弹窗：
+ * 5×2 共 10 颗官方精绘 22px 材质色珠（无 Hex 文字行），悬停实时预览同步柴音音，退出自动还原
  */
 export class SkinPanel {
   el: HTMLElement;
@@ -54,7 +78,18 @@ export class SkinPanel {
       orb.className = 'rp-orb' + (t.id === this.currentTheme ? ' rp-cur' : '');
       orb.dataset.themeId = t.id;
       orb.setAttribute('aria-label', t.name);
-      orb.style.background = t.orb;
+      orb.title = t.name;
+      const orbSrc = ORB_IMG_MAP[t.id];
+      if (orbSrc) {
+        const img = document.createElement('img');
+        img.className = 'rp-orb-img';
+        img.src = orbSrc;
+        img.alt = t.name;
+        img.draggable = false;
+        orb.appendChild(img);
+      } else {
+        orb.style.background = t.orb;
+      }
       orb.addEventListener('mouseenter', () => this.preview(t.id));
       orb.addEventListener('focus', () => this.preview(t.id));
       orb.addEventListener('click', () => {

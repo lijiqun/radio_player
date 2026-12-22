@@ -11,6 +11,7 @@ body {
   overflow: hidden;
   background: transparent;
   user-select: none;
+  -webkit-user-select: none;
 }
 
 #pet-app {
@@ -21,107 +22,71 @@ body {
   justify-content: center;
   position: relative;
   cursor: grab;
+  touch-action: none;
 }
 
 #pet-app:active {
   cursor: grabbing;
 }
 
-/* 柴音音主 SVG 容器（96×96 逻辑画布，主体约 68~72px） */
+/* 柴音音容器（104×104 正常态 / 64×104 贴边探头态） */
 .chiba-stage {
-  width: 96px;
-  height: 96px;
+  width: 104px;
+  height: 104px;
   display: flex;
   align-items: center;
   justify-content: center;
   position: relative;
 }
 
-.chiba-svg {
-  width: 96px;
-  height: 96px;
-  overflow: visible;
-  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.28));
-  transition: transform 0.16s ease;
-}
-
-.chiba-stage:hover .chiba-svg {
-  transform: scale(1.03);
-}
-
-/* 图层显隐切换 */
-.chiba-svg .mode-idle,
-.chiba-svg .mode-active,
-.chiba-svg .mode-paused,
-.chiba-svg .mode-loading,
-.chiba-svg .mode-edge {
-  display: none;
-}
-
-.chiba-stage[data-state='idle'] .mode-idle {
-  display: block;
-}
-
-.chiba-stage[data-state='playing'] .mode-active {
-  display: block;
-}
-
-.chiba-stage[data-state='paused'] .mode-active,
-.chiba-stage[data-state='paused'] .mode-paused {
-  display: block;
-}
-
-.chiba-stage[data-state='loading'] .mode-active,
-.chiba-stage[data-state='loading'] .mode-loading {
-  display: block;
-}
-
-/* 贴边探头态 */
 .chiba-stage[data-state='edge-peek'] {
-  width: 44px;
-  height: 96px;
+  width: 64px;
+  height: 104px;
   justify-content: flex-end;
 }
 
-.chiba-stage[data-state='edge-peek'] .chiba-svg {
-  width: 44px;
+/* 官方高清透明切图主体 */
+.chiba-img {
+  position: relative;
+  z-index: 2;
+  width: 96px;
   height: 96px;
+  object-fit: contain;
+  pointer-events: none;
+  -webkit-user-drag: none;
+  user-select: none;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.28));
+  transition: transform 0.16s ease;
+  transform-origin: center bottom;
 }
 
-.chiba-stage[data-state='edge-peek'] .mode-edge {
+.chiba-stage:hover .chiba-img {
+  filter: drop-shadow(0 5px 12px rgba(0, 0, 0, 0.34));
+}
+
+.chiba-stage[data-state='edge-peek'] .chiba-img {
+  width: 64px;
+  height: 104px;
+  object-fit: contain;
+  object-position: right center;
+  transform-origin: right center;
+}
+
+/* 外圈动态播放进度环（仅听歌态展示，预览换肤时隐藏保持干净） */
+.chiba-ring-svg {
+  position: absolute;
+  inset: 0;
+  width: 104px;
+  height: 104px;
+  z-index: 1;
+  pointer-events: none;
+  display: none;
+}
+
+.chiba-stage[data-state='playing']:not([data-preview='1']) .chiba-ring-svg {
   display: block;
 }
 
-/* 皮肤联动配饰着色 */
-.pet-accent {
-  fill: var(--pet-accent);
-}
-
-.pet-accent-2 {
-  fill: var(--pet-accent-2);
-}
-
-.pet-accent-stroke {
-  stroke: var(--pet-accent);
-}
-
-.pet-earpad {
-  fill: var(--pet-earpad);
-}
-
-.pet-scarf {
-  fill: var(--pet-scarf);
-}
-
-.pet-scarf-dark {
-  fill: var(--pet-scarf-dark);
-}
-
-.pet-stroke {
-  stroke: var(--pet-stroke);
-}
-
-/* 进度环 */
 .pet-ring-bg {
   stroke: var(--ytj-ring-bg);
 }
@@ -129,143 +94,109 @@ body {
 .pet-ring-fg {
   stroke: var(--pet-accent);
   transition: stroke-dashoffset 0.35s linear;
+  filter: drop-shadow(0 0 5px var(--pet-glow));
+}
+
+.pet-ring-dot {
   filter: drop-shadow(0 0 4px var(--pet-glow));
+  transition: cx 0.35s linear, cy 0.35s linear;
 }
 
-/* 动画关键帧 */
-#layer-head,
-#layer-body,
-#layer-tail,
-#layer-paws,
-#layer-fx-notes,
-#layer-fx-zzz {
-  transform-box: fill-box;
-  transform-origin: center;
+/* 贴边探头右缘磨砂槽内动态竖向进度条 */
+.edge-prog-track {
+  position: absolute;
+  right: 3px;
+  top: 15px;
+  bottom: 14px;
+  width: 4px;
+  border-radius: 999px;
+  overflow: hidden;
+  z-index: 3;
+  pointer-events: none;
+  display: none;
+  align-items: flex-end;
 }
 
-/* 待机打盹：轻呼吸 + Zzz 上浮 */
-.chiba-stage[data-state='idle'] .idle-breathe {
+.chiba-stage[data-state='edge-peek'] .edge-prog-track {
+  display: flex;
+}
+
+.edge-prog-bar {
+  width: 100%;
+  height: 0%;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--pet-accent), var(--pet-accent-2));
+  box-shadow: 0 0 6px var(--pet-glow);
+  opacity: 0.92;
+  transition: height 0.35s linear;
+}
+
+/* 丝滑状态微动效 */
+.chiba-stage[data-state='idle'] .chiba-img {
   animation: chibaBreathe 3.2s ease-in-out infinite;
-  transform-box: fill-box;
-  transform-origin: center bottom;
 }
 
-.chiba-stage[data-state='idle'] .zzz-1 {
-  animation: chibaZzz 2.8s ease-in-out infinite;
+.chiba-stage[data-state='playing'] .chiba-img {
+  width: 86px;
+  height: 86px;
+  animation: chibaGroove 1.15s ease-in-out infinite;
 }
 
-.chiba-stage[data-state='idle'] .zzz-2 {
-  animation: chibaZzz 2.8s ease-in-out infinite 0.9s;
+.chiba-stage[data-state='paused'] .chiba-img {
+  animation: chibaFloat 3s ease-in-out infinite;
 }
 
-.chiba-stage[data-state='idle'] .zzz-3 {
-  animation: chibaZzz 2.8s ease-in-out infinite 1.8s;
+.chiba-stage[data-state='loading'] .chiba-img {
+  animation: chibaWaitTilt 1.6s ease-in-out infinite;
+}
+
+.chiba-stage[data-preview='1'] .chiba-img {
+  width: 94px;
+  height: 94px;
+  animation: none;
+  transform: scale(1.03);
 }
 
 @keyframes chibaBreathe {
   0%,
   100% {
-    transform: scaleY(1);
+    transform: scaleY(1) translateY(0);
   }
   50% {
-    transform: scaleY(1.035);
+    transform: scaleY(1.028) translateY(-1.5px);
   }
 }
 
-@keyframes chibaZzz {
-  0% {
-    opacity: 0;
-    transform: translate(0, 4px) scale(0.75);
-  }
-  35% {
-    opacity: 0.95;
-  }
-  100% {
-    opacity: 0;
-    transform: translate(7px, -12px) scale(1.08);
-  }
-}
-
-/* 沉浸听歌：节拍摆动（可通过 JS --beat 能量变量实时增强） */
-.chiba-stage[data-state='playing'] .playing-head {
-  transform: translateY(calc(var(--beat, 0) * -2.2px)) rotate(calc(var(--tilt, 0) * 1deg));
-  animation: chibaBob 1.15s ease-in-out infinite;
-  transform-box: fill-box;
-  transform-origin: center bottom;
-}
-
-.chiba-stage[data-state='playing'] .playing-tail {
-  animation: chibaWag 0.65s ease-in-out infinite alternate;
-  transform-box: fill-box;
-  transform-origin: left bottom;
-}
-
-.chiba-stage[data-state='playing'] .note-1 {
-  animation: chibaNoteFloat 2.1s ease-out infinite;
-}
-
-.chiba-stage[data-state='playing'] .note-2 {
-  animation: chibaNoteFloat 2.1s ease-out infinite 1.05s;
-}
-
-@keyframes chibaBob {
+@keyframes chibaGroove {
   0%,
   100% {
-    transform: translateY(calc(var(--beat, 0) * -2px)) rotate(-3deg);
+    transform: translateY(calc(var(--beat, 0) * -2px))
+      scale(calc(1 + var(--beat, 0) * 0.045)) rotate(-2.5deg);
   }
   50% {
-    transform: translateY(calc(-2px - var(--beat, 0) * 3px)) rotate(3.5deg);
+    transform: translateY(calc(-2.4px - var(--beat, 0) * 3px))
+      scale(calc(1.015 + var(--beat, 0) * 0.045)) rotate(2.5deg);
   }
 }
 
-@keyframes chibaWag {
-  from {
-    transform: rotate(-10deg);
-  }
-  to {
-    transform: rotate(12deg);
-  }
-}
-
-@keyframes chibaNoteFloat {
-  0% {
-    opacity: 0;
-    transform: translate(0, 6px) scale(0.75);
-  }
-  25% {
-    opacity: 1;
-  }
+@keyframes chibaFloat {
+  0%,
   100% {
-    opacity: 0;
-    transform: translate(8px, -16px) scale(1.05);
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-2.5px);
   }
 }
 
-/* 暂停态：轻轻歪头 */
-.chiba-stage[data-state='paused'] .playing-head {
-  transform: rotate(-7deg);
-  transform-box: fill-box;
-  transform-origin: center bottom;
-}
-
-/* 加载态：旋转光晕 */
-.chiba-stage[data-state='loading'] .loading-spinner {
-  animation: chibaSpin 1s linear infinite;
-  transform-box: fill-box;
-  transform-origin: center;
-}
-
-@keyframes chibaSpin {
-  to {
-    transform: rotate(360deg);
+@keyframes chibaWaitTilt {
+  0%,
+  100% {
+    transform: rotate(-3deg);
   }
-}
-
-/* 贴边竖向发光进度条 */
-.edge-prog-fill {
-  fill: var(--pet-accent);
-  filter: drop-shadow(0 0 3px var(--pet-glow));
-  transition: height 0.35s linear, y 0.35s linear;
+  50% {
+    transform: rotate(3deg);
+  }
 }
 
 /* 隐藏播放宿主容器（满足 YouTube 嵌入最低视口尺寸，同时离屏不可见） */
@@ -286,7 +217,7 @@ body {
   top: 2px;
   left: 50%;
   transform: translateX(-50%);
-  max-width: 92px;
+  max-width: 100px;
   padding: 2px 6px;
   border-radius: 6px;
   background: var(--ytj-toast-bg);

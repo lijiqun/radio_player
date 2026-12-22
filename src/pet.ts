@@ -1,7 +1,6 @@
 import './styles/themes.css';
 import './styles/pet.css';
 import { listen, emit } from '@tauri-apps/api/event';
-import { getCurrentWindow } from '@tauri-apps/api/window';
 import { ChibaPet } from './components/chiba-pet';
 import { DualAudioEngine } from './services/audio-engine';
 import { ipc } from './services/ipc';
@@ -317,55 +316,190 @@ function handleClosePlayback(): void {
 }
 
 function bindPetInteractions(container: HTMLElement): void {
-  const win = getCurrentWindow();
   let pointerDown = false;
+  let activePointerId: number | null = null;
   let moved = false;
-  let startX = 0;
-  let startY = 0;
+  let startScreenX = 0;
+  let startScreenY = 0;
+  let latestScreenX = 0;
+  let latestScreenY = 0;
+  let originX = 0;
+  let originY = 0;
+  let originSf = 1;
+  let originReady = false;
+  let originPromise: Promise<void> | null = null;
+  let expandPromise: Promise<void> | null = null;
+  let dragRafId: number | null = null;
   let hoverTimer: number | null = null;
   let hideHudTimer: number | null = null;
 
-  container.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
-    pointerDown = true;
-    moved = false;
-    startX = e.screenX;
-    startY = e.screenY;
-  });
+  const cancelDragRaf = () => {
+    if (dragRafId !== null) {
+      window.cancelAnimationFrame(dragRafId);
+      dragRafId = null;
+    }
+  };
 
-  container.addEventListener('pointermove', (e) => {
-    if (!pointerDown || moved) return;
-    const dx = Math.abs(e.screenX - startX);
-    const dy = Math.abs(e.screenY - startY);
-    if (dx + dy >= 5) {
-      moved = true;
-      void ipc.hideHud();
+  const flushMoveNow = () => {
+    if (!originReady) return;
+    const dx = latestScreenX - startScreenX;
+    const dy = latestScreenY - startScreenY;
+    const targetX = Math.round(originX + dx * originSf);
+    const targetY = Math.round(originY + dy * originSf);
+    void ipc.movePetWindow(targetX, targetY);
+  };
+
+  const scheduleMove = () => {
+    if (dragRafId !== null) return;
+    dragRafId = window.requestAnimationFrame(() => {
+      dragRafId = null;
+      if (!pointerDown || !moved || !originReady) return;
+      flushMoveNow();
+    });
+  };
+
+  const ensureOrigin = () => {
+    if (originPromise) return originPromise;
+    originPromise = ipc
+      .getPetDragOrigin()
+      .then((res) => {
+        if (res) {
+          [originX, originY, originSf] = res;
+          originReady = true;
+        }
+      })
+      .catch(() => {});
+    return originPromise;
+  };
+
+  const resetPointerState = (pointerId: number | null) => {
+    cancelDragRaf();
+    if (pointerId !== null) {
+      try {
+        if (container.hasPointerCapture(pointerId)) {
+          container.releasePointerCapture(pointerId);
+        }
+      } catch {
+        // ignore
+      }
+    }
+    pointerDown = false;
+    activePointerId = null;
+  };
+
+  const finishPointer = (ev?: PointerEvent) => {
+    if (!pointerDown) return;
+    if (ev && activePointerId !== null && ev.pointerId !== activePointerId) return;
+
+    const wasMoved = moved;
+    const pid = activePointerId;
+    const pendingExpand = expandPromise;
+    const pendingOrigin = originPromise;
+    resetPointerState(pid);
+    expandPromise = null;
+    originPromise = null;
+
+    if (!wasMoved) {
       if (isEdgeDocked) {
         isEdgeDocked = false;
         syncVisualState();
         void ipc.setPetEdgeDock(false);
+        return;
       }
-      void win.startDragging().then(() => {
-        pointerDown = false;
-        void ipc.finishPetDrag().then((docked) => {
-          isEdgeDocked = docked;
-          syncVisualState();
-        });
+      void ipc.togglePanel();
+      return;
+    }
+
+    // 移动结束：确保展开/基准就绪并补发最后一帧坐标后再执行右缘贴边吸附判定
+    void (async () => {
+      try {
+        if (pendingExpand) await pendingExpand;
+        else if (pendingOrigin) await pendingOrigin;
+        flushMoveNow();
+        const docked = await ipc.finishPetDrag();
+        isEdgeDocked = docked;
+        syncVisualState();
+      } catch {
+        // ignore
+      }
+    })();
+  };
+
+  container.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    if (hoverTimer !== null) {
+      window.clearTimeout(hoverTimer);
+      hoverTimer = null;
+    }
+    pointerDown = true;
+    activePointerId = e.pointerId;
+    moved = false;
+    startScreenX = e.screenX;
+    startScreenY = e.screenY;
+    latestScreenX = e.screenX;
+    latestScreenY = e.screenY;
+    originReady = false;
+    expandPromise = null;
+    originPromise = null;
+    try {
+      container.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+    void ensureOrigin();
+  });
+
+  container.addEventListener('pointermove', (e) => {
+    if (!pointerDown) return;
+    if (activePointerId !== null && e.pointerId !== activePointerId) return;
+    latestScreenX = e.screenX;
+    latestScreenY = e.screenY;
+
+    if (!moved) {
+      const dx = Math.abs(e.screenX - startScreenX);
+      const dy = Math.abs(e.screenY - startScreenY);
+      if (dx + dy < 5) return;
+      moved = true;
+      void ipc.hideHud();
+
+      if (isEdgeDocked) {
+        // 从贴边最小化态起拖：先原地展开并更新起始坐标基准，再无缝跟随拖动
+        originReady = false;
+        isEdgeDocked = false;
+        syncVisualState();
+        expandPromise = ipc
+          .expandPetForDrag()
+          .then((res) => {
+            if (res) {
+              [originX, originY, originSf] = res;
+              startScreenX = latestScreenX;
+              startScreenY = latestScreenY;
+              originReady = true;
+              if (pointerDown && moved) flushMoveNow();
+            }
+          })
+          .catch(() => {});
+        return;
+      }
+    }
+
+    if (expandPromise && !originReady) return;
+    if (originReady) {
+      scheduleMove();
+    } else {
+      void ensureOrigin().then(() => {
+        if (pointerDown && moved && originReady) scheduleMove();
       });
     }
   });
 
-  container.addEventListener('pointerup', () => {
-    if (!pointerDown) return;
-    pointerDown = false;
-    if (moved) return;
-    if (isEdgeDocked) {
-      isEdgeDocked = false;
-      syncVisualState();
-      void ipc.setPetEdgeDock(false);
-      return;
+  container.addEventListener('pointerup', (e) => finishPointer(e));
+  container.addEventListener('pointercancel', (e) => finishPointer(e));
+  container.addEventListener('lostpointercapture', (e) => finishPointer(e));
+  window.addEventListener('blur', () => {
+    if (pointerDown && !moved) {
+      resetPointerState(activePointerId);
     }
-    void ipc.togglePanel();
   });
 
   // 悬停显示 HUD 微控制胶囊（听歌/暂停且非贴边时生效，移出 300ms 延迟隐藏）
@@ -374,9 +508,11 @@ function bindPetInteractions(container: HTMLElement): void {
       window.clearTimeout(hideHudTimer);
       hideHudTimer = null;
     }
-    if (isEdgeDocked || !currentItem) return;
+    if (isEdgeDocked || !currentItem || pointerDown) return;
     hoverTimer = window.setTimeout(() => {
-      void ipc.showHud();
+      if (!pointerDown && !isEdgeDocked && currentItem) {
+        void ipc.showHud();
+      }
     }, 180);
   });
 
@@ -400,6 +536,7 @@ async function bootstrap(): Promise<void> {
     return;
   }
   pet = new ChibaPet(root);
+  pet.setTheme(activeTheme);
   syncVisualState();
   bindPetInteractions(root);
 
@@ -416,6 +553,7 @@ async function bootstrap(): Promise<void> {
   activeTheme = state.settings.theme || 'dark';
   isEdgeDocked = !!state.settings.petEdgeDocked;
   applyTheme(activeTheme);
+  pet.setTheme(activeTheme);
   syncVisualState();
 
   const host = document.createElement('div');
@@ -550,6 +688,8 @@ async function bootstrap(): Promise<void> {
     state = ev.payload;
     activeTheme = state.settings.theme || 'dark';
     applyTheme(activeTheme);
+    pet.setTheme(activeTheme);
+    pet.setPreviewTheme(null);
   });
   await listen<string>('settings:engine-changed', (ev) => {
     state.settings.engineMode = ev.payload as PersistedState['settings']['engineMode'];
@@ -558,17 +698,21 @@ async function bootstrap(): Promise<void> {
     state.settings.playMode = ev.payload as PersistedState['settings']['playMode'];
   });
 
-  // 主题实时预览与正式切换（毫秒级同步柴音音配饰）
+  // 主题实时预览与正式切换（毫秒级同步柴音音官方换肤真图）
   await listen<string>('theme:preview', (ev) => {
     applyTheme(ev.payload);
+    pet.setPreviewTheme(ev.payload);
   });
   await listen<string>('theme:changed', (ev) => {
     activeTheme = ev.payload;
     state.settings.theme = ev.payload;
     applyTheme(activeTheme);
+    pet.setTheme(activeTheme);
+    pet.setPreviewTheme(null);
   });
   await listen('theme:restore-preview', () => {
     applyTheme(activeTheme);
+    pet.setPreviewTheme(null);
   });
 
   await listen<boolean>('pet:dock-changed', (ev) => {

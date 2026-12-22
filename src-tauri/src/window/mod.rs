@@ -5,9 +5,9 @@ use tauri::{
     WebviewWindowBuilder,
 };
 
-pub const PET_WIDTH: f64 = 96.0;
-pub const PET_HEIGHT: f64 = 96.0;
-pub const PET_EDGE_WIDTH: f64 = 44.0;
+pub const PET_WIDTH: f64 = 104.0;
+pub const PET_HEIGHT: f64 = 104.0;
+pub const PET_EDGE_WIDTH: f64 = 64.0;
 pub const PANEL_WIDTH: f64 = 324.0; // 300px 卡片 + 左右各 12px 阴影留白
 pub const HUD_WIDTH: f64 = 236.0;
 pub const HUD_HEIGHT: f64 = 54.0;
@@ -418,6 +418,58 @@ pub fn set_pet_edge_dock(app: &AppHandle, dock: bool) -> (f64, f64, bool) {
     }
 }
 
+pub fn get_pet_drag_origin(app: &AppHandle) -> Option<(i32, i32, f64)> {
+    let pet = app.get_webview_window("pet")?;
+    let pos = pet.outer_position().ok()?;
+    let sf = pet
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| pet.primary_monitor().ok().flatten())
+        .map(|m| m.scale_factor())
+        .unwrap_or_else(|| pet.scale_factor().unwrap_or(1.0));
+    Some((pos.x, pos.y, sf))
+}
+
+/// 贴边最小化态起拖时：保持当前右缘与 Y 坐标原地展开为完整 104×104 桌宠
+pub fn expand_pet_for_drag(app: &AppHandle) -> Option<(i32, i32, f64)> {
+    let pet = app.get_webview_window("pet")?;
+    let (wa_x, wa_y, wa_w, wa_h, sf) = monitor_work_area_physical(&pet)?;
+    let pos = pet.outer_position().ok()?;
+    let cur_size = pet.outer_size().ok()?;
+    let full_pw = to_phys(PET_WIDTH, sf);
+    let full_ph = to_phys(PET_HEIGHT, sf);
+    let right_edge = pos.x + cur_size.width as i32;
+    let x = clamp_i32(right_edge - full_pw, wa_x, wa_x + wa_w - full_pw);
+    let y = clamp_i32(pos.y, wa_y, wa_y + wa_h - full_ph);
+    let _ = pet.set_size(PhysicalSize::new(full_pw as u32, full_ph as u32));
+    let _ = pet.set_position(PhysicalPosition::new(x, y));
+    let _ = app.emit("pet:dock-changed", false);
+    crate::diag::log(
+        "window",
+        &format!("expand_pet_for_drag: x={} y={} sf={}", x, y, sf),
+    );
+    Some((x, y, sf))
+}
+
+/// 直接按物理坐标移动桌宠窗口；垂直方向限制在当前屏工作区内，水平允许贴到最右缘
+pub fn move_pet_window(app: &AppHandle, phys_x: i32, phys_y: i32) {
+    let Some(pet) = app.get_webview_window("pet") else {
+        return;
+    };
+    if let (Some((wa_x, wa_y, wa_w, wa_h, _sf)), Ok(size)) =
+        (monitor_work_area_physical(&pet), pet.outer_size())
+    {
+        let pw = size.width as i32;
+        let ph = size.height as i32;
+        let x = clamp_i32(phys_x, wa_x, wa_x + wa_w - pw);
+        let y = clamp_i32(phys_y, wa_y, wa_y + wa_h - ph);
+        let _ = pet.set_position(PhysicalPosition::new(x, y));
+    } else {
+        let _ = pet.set_position(PhysicalPosition::new(phys_x, phys_y));
+    }
+}
+
 pub fn should_edge_dock_after_drag(app: &AppHandle) -> Option<(f64, f64, bool)> {
     let pet = app.get_webview_window("pet")?;
     let (wa_x, wa_y, wa_w, wa_h, sf) = monitor_work_area_physical(&pet)?;
@@ -427,7 +479,16 @@ pub fn should_edge_dock_after_drag(app: &AppHandle) -> Option<(f64, f64, bool)> 
     let pw = size.width as i32;
     let py = clamp_i32(pos.y, wa_y, wa_y + wa_h - ph);
     let dist_right = (wa_x + wa_w) - (pos.x + pw);
-    if dist_right <= to_phys(24.0, sf) {
+    let threshold = to_phys(36.0, sf);
+    let should_dock = dist_right <= threshold;
+    crate::diag::log(
+        "window",
+        &format!(
+            "finish_pet_drag: pos=({},{}) size=({},{}) wa=({},{},{},{}) dist_right={} thresh={} dock={}",
+            pos.x, pos.y, pw, size.height, wa_x, wa_y, wa_w, wa_h, dist_right, threshold, should_dock
+        ),
+    );
+    if should_dock {
         Some(set_pet_edge_dock(app, true))
     } else {
         let full_pw = to_phys(PET_WIDTH, sf);

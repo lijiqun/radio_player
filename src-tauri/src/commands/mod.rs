@@ -643,6 +643,21 @@ pub fn hide_hud(app: AppHandle) {
 }
 
 #[tauri::command]
+pub fn get_pet_drag_origin(app: AppHandle) -> Option<(i32, i32, f64)> {
+    window::get_pet_drag_origin(&app)
+}
+
+#[tauri::command]
+pub fn expand_pet_for_drag(app: AppHandle) -> Option<(i32, i32, f64)> {
+    window::expand_pet_for_drag(&app)
+}
+
+#[tauri::command]
+pub fn move_pet_window(app: AppHandle, phys_x: i32, phys_y: i32) {
+    window::move_pet_window(&app, phys_x, phys_y);
+}
+
+#[tauri::command]
 pub async fn finish_pet_drag(app: AppHandle, state: State<'_, AppState>) -> Result<bool, String> {
     let Some((x, y, docked)) = window::should_edge_dock_after_drag(&app) else {
         return Ok(false);
