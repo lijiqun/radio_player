@@ -38,3 +38,17 @@
 - 默认主分支为 **`main`**，根配置含 `.gitattributes`（`* text=auto`）。
 - 仓库已在 `<WS_ROOT>/03config/local_knowledge/Git推送策略/个人项目.md` 登记为 **`auto-push`**（推送分支：`main`）：每次需求改动提交后直接推送 GitHub 触发 Windows CI 构建，构建完成并下载最新产物至 `dist-windows/` 后再通知用户测试和使用。
 - 大体积外部二进制（如 `yt-dlp.exe`）、本地数据库及密钥/代理隐私配置严禁提交进 Git。
+
+## 六、版本号递增规范（强制执行）
+
+遵循 `<WS_ROOT>/03config/local_knowledge/common/软件版本号递增与发版规范.md`：每次修改代码并重新构建安装包时，**必须同步递增**以下三处版本号（严禁复用旧版本号）：
+- `package.json`（`version`）
+- `src-tauri/tauri.conf.json`（`version`）
+- `src-tauri/Cargo.toml`（`version`）
+
+递增规则（SemVer `MAJOR.MINOR.PATCH`）：
+- **MAJOR**：架构重构、不兼容的数据/配置结构变更或大改版。
+- **MINOR**：新增独立功能模块、核心引擎/交互能力新增或多项核心体验升级。
+- **PATCH**：Bug 修复、UI 细节/裁剪微调、文案或性能优化。
+
+发版提交消息末尾标注 `(vX.Y.Z)`，产物由 CI 动态命名为 `radio_player-v<version>-win-x64.exe` 与 `radio_player-v<version>-win-x64-setup.exe`。
