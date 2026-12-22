@@ -339,7 +339,7 @@ body {
 .rp-ctrlrow {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
 }
 
 .rp-play {
@@ -372,9 +372,9 @@ body {
 }
 
 .rp-vol {
-  flex: 0 1 54px;
-  min-width: 38px;
-  width: 54px;
+  flex: 0 1 46px;
+  min-width: 32px;
+  width: 46px;
   display: none;
   -webkit-appearance: none;
   appearance: none;
@@ -404,9 +404,9 @@ body {
   display: none;
   color: var(--ytj-muted);
   font-family: var(--ytj-num-font);
-  font-size: 10.5px;
+  font-size: 10px;
   font-variant-numeric: tabular-nums;
-  min-width: 28px;
+  min-width: 24px;
   white-space: nowrap;
 }
 
@@ -505,21 +505,15 @@ body {
   display: inline-flex;
 }
 
-/* 模糊联想下拉 */
+/* 模糊联想下拉（文档流内展开，配合窗口自适应高度杜绝裁剪与遮挡） */
 .rp-sugwrap {
-  position: absolute;
-  left: 10px;
-  right: 39px;
-  top: 40px;
-  z-index: 20;
+  margin-top: 6px;
   background: var(--ytj-surface-sub);
-  -webkit-backdrop-filter: var(--ytj-blur);
-  backdrop-filter: var(--ytj-blur);
   border: 1px solid var(--ytj-border-strong);
   border-radius: calc(var(--ytj-radius) - 4px);
   box-shadow: var(--ytj-shadow-sug);
   display: none;
-  max-height: 156px;
+  max-height: 168px;
   overflow-y: auto;
 }
 
@@ -616,7 +610,7 @@ body {
 
 /* 列表区与缩略图 */
 .rp-list {
-  max-height: 256px;
+  max-height: 236px;
   overflow-y: auto;
   padding: 2px 6px 6px;
 }
@@ -860,7 +854,13 @@ body {
   }
 }
 
-/* 桌面设置抽屉 */
+/* 桌面设置抽屉（展开时互斥隐藏搜索与结果，杜绝超高裁剪） */
+.rp-card.rp-settings-open .rp-searchwrap,
+.rp-card.rp-settings-open .rp-sortbar,
+.rp-card.rp-settings-open .rp-results {
+  display: none;
+}
+
 .rp-settings {
   display: none;
   flex-direction: column;
@@ -869,6 +869,8 @@ body {
   border-top: 1px solid var(--ytj-border);
   background: var(--ytj-surface-sub);
   font-size: 11px;
+  max-height: 360px;
+  overflow-y: auto;
 }
 
 .rp-settings.rp-show {
@@ -886,11 +888,12 @@ body {
 .rp-set-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  flex-wrap: wrap;
 }
 
 .rp-set-label {
-  flex: 0 0 60px;
+  flex: 0 0 54px;
   color: var(--ytj-muted);
   font-size: 10.5px;
 }
@@ -941,7 +944,7 @@ body {
   background: var(--ytj-bg-chip);
   color: var(--ytj-fg);
   border-radius: 5px;
-  padding: 3px 8px;
+  padding: 3px 7px;
   font-size: 10.5px;
   cursor: pointer;
   font-family: inherit;
@@ -968,9 +971,10 @@ body {
   white-space: nowrap;
 }
 
-/* 外观皮肤弹窗（严格 300px × 116px，5×2 22px 材质色珠，无 Hex 行） */
+/* 外观皮肤弹窗（300px 宽，自适应高度避免底行悬停与选中光环被裁剪） */
 .rp-skinpanel {
-  height: 116px;
+  min-height: 116px;
+  height: auto;
 }
 
 .rp-skinpanel .rp-phead {
@@ -988,8 +992,8 @@ body {
 .rp-swatchgrid {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
-  gap: 13px 0;
-  padding: 13px 22px 15px;
+  gap: 12px 0;
+  padding: 12px 20px 14px;
   justify-items: center;
   align-items: center;
 }

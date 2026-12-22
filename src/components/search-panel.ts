@@ -355,6 +355,7 @@ export class SearchPanel {
   }
 
   openForSearch(): void {
+    this.el.classList.remove('rp-settings-open');
     this.settingsEl.classList.remove('rp-show');
     this.gearBtn.classList.remove('rp-active');
     this.artistMode = false;
@@ -369,6 +370,8 @@ export class SearchPanel {
   }
 
   openForSettings(): void {
+    this.hideSuggest();
+    this.el.classList.add('rp-settings-open');
     this.settingsEl.classList.add('rp-show');
     this.gearBtn.classList.add('rp-active');
     this.syncSettingsUI();
@@ -378,6 +381,8 @@ export class SearchPanel {
 
   toggleSettings(force?: boolean): void {
     const show = force !== undefined ? force : !this.settingsEl.classList.contains('rp-show');
+    if (show) this.hideSuggest();
+    this.el.classList.toggle('rp-settings-open', show);
     this.settingsEl.classList.toggle('rp-show', show);
     this.gearBtn.classList.toggle('rp-active', show);
     if (show) {
@@ -437,7 +442,9 @@ export class SearchPanel {
     this.sugActiveIdx = -1;
     this.sugEl.textContent = '';
     if (!list.length) {
+      const wasShown = this.sugEl.classList.contains('rp-show');
       this.sugEl.classList.remove('rp-show');
+      if (wasShown) this.handlers.onLayoutChanged();
       return;
     }
     list.forEach((s, idx) => {
@@ -463,6 +470,7 @@ export class SearchPanel {
       this.sugEl.appendChild(row);
     });
     this.sugEl.classList.add('rp-show');
+    this.handlers.onLayoutChanged();
   }
 
   private highlightSuggest(): void {
@@ -472,9 +480,11 @@ export class SearchPanel {
   }
 
   private hideSuggest(): void {
+    const wasShown = this.sugEl.classList.contains('rp-show');
     this.sugEl.classList.remove('rp-show');
     this.sugItems = [];
     this.sugActiveIdx = -1;
+    if (wasShown) this.handlers.onLayoutChanged();
   }
 
   private renderSkeleton(): void {
@@ -733,6 +743,7 @@ export class SearchPanel {
   }
 
   showArtistResults(author: string, loader: () => Promise<Track[]>): void {
+    this.el.classList.remove('rp-settings-open');
     this.settingsEl.classList.remove('rp-show');
     this.gearBtn.classList.remove('rp-active');
     this.qEl.value = author;

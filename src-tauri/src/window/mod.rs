@@ -346,7 +346,7 @@ pub fn anchor_panel_above_pet(app: &AppHandle, requested_height: Option<f64>) {
             .ok()
             .map(|s| s.height as f64 / sf)
             .unwrap_or(220.0);
-        let mut target_h_logical = requested_height.unwrap_or(current_h_logical).clamp(136.0, 620.0);
+        let mut target_h_logical = requested_height.unwrap_or(current_h_logical).clamp(136.0, 680.0);
         let max_h_logical = ((wa_h as f64 / sf) - 24.0).max(160.0);
         target_h_logical = target_h_logical.min(max_h_logical);
 
@@ -382,7 +382,7 @@ pub fn anchor_panel_above_pet(app: &AppHandle, requested_height: Option<f64>) {
         let sf = panel.scale_factor().unwrap_or(1.0);
         let _ = panel.set_size(PhysicalSize::new(
             to_phys(PANEL_WIDTH, sf) as u32,
-            to_phys(h.clamp(136.0, 620.0), sf) as u32,
+            to_phys(h.clamp(136.0, 680.0), sf) as u32,
         ));
     }
 }
