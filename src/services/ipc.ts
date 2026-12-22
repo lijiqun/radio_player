@@ -55,6 +55,7 @@ export const ipc = {
   showHud: () => invoke<void>('show_hud'),
   hideHud: () => invoke<void>('hide_hud'),
   hideTrayMenu: () => invoke<void>('hide_tray_menu'),
+  openTrayMenuAtCursor: () => invoke<void>('open_tray_menu_at_cursor'),
   trayMenuAction: (action: string) => invoke<void>('tray_menu_action', { action }),
   getPetDragOrigin: () => invoke<[number, number] | null>('get_pet_drag_origin'),
   expandPetForDrag: () => invoke<[number, number] | null>('expand_pet_for_drag'),

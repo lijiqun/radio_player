@@ -742,8 +742,26 @@ pub fn hide_hud(app: AppHandle) {
 }
 
 #[tauri::command]
-pub fn hide_tray_menu(app: AppHandle) {
+pub async fn hide_tray_menu(app: AppHandle) {
     window::hide_tray_menu(&app);
+}
+
+#[tauri::command]
+pub async fn open_tray_menu_at_cursor(app: AppHandle) {
+    let cursor = app
+        .get_webview_window("pet")
+        .and_then(|p| p.cursor_position().ok());
+    if let Some(pos) = cursor {
+        window::toggle_tray_menu_at(&app, pos.x, pos.y);
+    } else if let Some(pet) = app.get_webview_window("pet") {
+        if let (Ok(pos), Ok(size)) = (pet.outer_position(), pet.outer_size()) {
+            window::toggle_tray_menu_at(
+                &app,
+                pos.x as f64 + size.width as f64 / 2.0,
+                pos.y as f64,
+            );
+        }
+    }
 }
 
 #[tauri::command]

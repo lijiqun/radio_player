@@ -33,7 +33,7 @@ body {
 
 .tm-card {
   position: relative;
-  width: 252px;
+  width: 284px;
   border-radius: 12px;
   background: var(--ytj-surface);
   -webkit-backdrop-filter: var(--ytj-blur);
@@ -43,7 +43,7 @@ body {
     0 2px 5px rgba(0, 0, 0, 0.24),
     0 0 0 1px rgba(12, 14, 22, 0.18);
   color: var(--ytj-fg);
-  font: 12.5px/1.2 var(--ytj-font);
+  font: 13.5px/1.25 var(--ytj-font);
   padding: 6px 0 0;
   overflow: visible;
 }
@@ -62,7 +62,7 @@ body {
 
 .tm-caret {
   position: absolute;
-  left: var(--caret-x, 126px);
+  left: var(--caret-x, 142px);
   bottom: -6px;
   width: 10px;
   height: 10px;
@@ -90,14 +90,14 @@ body {
 }
 
 .tm-brand {
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 600;
   color: var(--ytj-fg);
   letter-spacing: 0.02em;
 }
 
 .tm-ver {
-  font-size: 10.5px;
+  font-size: 11.5px;
   line-height: 1.3;
   color: var(--ytj-muted);
   background: var(--ytj-bg-chip);
@@ -116,15 +116,15 @@ body {
 
 .tm-item {
   width: 100%;
-  height: 30px;
-  padding: 0 8px;
+  height: 33px;
+  padding: 0 10px;
   border: 0;
   border-radius: 7px;
   background: transparent;
   color: var(--ytj-fg);
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   cursor: pointer;
   text-align: left;
   font: inherit;
@@ -164,14 +164,14 @@ body {
 
 .tm-kbd {
   flex: 0 0 auto;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ytj-muted);
   letter-spacing: 0.01em;
 }
 
 .tm-badge {
   flex: 0 0 auto;
-  font-size: 10px;
+  font-size: 11.5px;
   line-height: 1.3;
   color: var(--ytj-accent-tx);
   background: var(--ytj-bg-chip);
@@ -182,11 +182,11 @@ body {
 
 .tm-icon-row {
   width: 100%;
-  height: 32px;
-  padding: 0 8px;
+  height: 36px;
+  padding: 0 10px;
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   color: var(--ytj-fg);
 }
 
@@ -198,8 +198,8 @@ body {
 }
 
 .tm-icon-opt {
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   padding: 2px;
   border-radius: 6px;
   border: 1px solid var(--ytj-border);
@@ -223,8 +223,8 @@ body {
 }
 
 .tm-icon-opt img {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   object-fit: contain;
   pointer-events: none;
 }
@@ -251,7 +251,7 @@ body {
 }
 
 .tm-foot-btn {
-  height: 28px;
+  height: 32px;
   padding: 0 8px;
   border: 0;
   border-radius: 7px;
@@ -262,7 +262,7 @@ body {
   justify-content: center;
   gap: 7px;
   cursor: pointer;
-  font: 12px/1 var(--ytj-font);
+  font: 13px/1 var(--ytj-font);
   white-space: nowrap;
   transition: background 0.12s ease, color 0.12s ease;
 }

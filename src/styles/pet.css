@@ -1598,12 +1598,12 @@ body {
 }
 
 .hud-pill {
-  width: 224px;
-  height: 36px;
+  width: 264px;
+  height: 42px;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 8px 0 6px;
+  gap: 8px;
+  padding: 0 10px 0 8px;
   border-radius: 999px;
   background: var(--ytj-surface);
   -webkit-backdrop-filter: var(--ytj-blur);
@@ -1613,12 +1613,12 @@ body {
     0 0 0 1px rgba(12, 14, 22, 0.28),
     inset 0 1px 0 rgba(255, 255, 255, 0.14);
   color: var(--ytj-fg);
-  font: 11px/1.2 var(--ytj-font);
+  font: 13px/1.25 var(--ytj-font);
 }
 
 .hud-badge {
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
   flex: 0 0 auto;
   display: flex;
@@ -1654,13 +1654,13 @@ body {
   }
   85%,
   100% {
-    transform: translateX(calc(-100% + 120px));
+    transform: translateX(calc(-100% + 148px));
   }
 }
 
 .hud-btn {
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
   border: 0;
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.08);

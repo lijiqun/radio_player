@@ -52,7 +52,7 @@ let autostart = false;
 let playing = false;
 let activeTrayIcon: TrayIconId = '10';
 let activePetStyle: PetStyle = 'mini';
-let caretX = Number(initParams.get('caretX')) || 126;
+let caretX = Number(initParams.get('caretX')) || 142;
 let caretPos: 'bottom' | 'top' = initParams.get('caretPos') === 'top' ? 'top' : 'bottom';
 
 let rootEl: HTMLElement | null = null;
@@ -82,7 +82,7 @@ function syncDynamicUi(): void {
     });
   }
   if (cardEl) {
-    const clamped = Math.max(20, Math.min(232, Math.round(caretX)));
+    const clamped = Math.max(20, Math.min(264, Math.round(caretX)));
     cardEl.style.setProperty('--caret-x', `${clamped}px`);
   }
   if (petIconEl) {

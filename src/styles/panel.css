@@ -10,7 +10,7 @@ body {
   height: 100%;
   overflow: hidden;
   background: transparent;
-  font: 12px/1.4 var(--ytj-font);
+  font: 14px/1.45 var(--ytj-font);
   color: var(--ytj-fg);
   user-select: none;
   -webkit-font-smoothing: antialiased;
@@ -27,7 +27,7 @@ body {
 
 .rp-card {
   position: relative;
-  width: 300px;
+  width: 360px;
   background: var(--ytj-surface);
   -webkit-backdrop-filter: var(--ytj-blur);
   backdrop-filter: var(--ytj-blur);
@@ -62,8 +62,8 @@ body {
 .rp-phead {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 8px 10px 7px;
+  gap: 6px;
+  padding: 10px 12px 9px;
   border-bottom: 1px solid var(--ytj-border);
 }
 
@@ -74,7 +74,7 @@ body {
   align-items: center;
   gap: 6px;
   font-weight: 600;
-  font-size: 12.5px;
+  font-size: 15px;
   font-family: var(--ytj-title-font);
   letter-spacing: var(--ytj-title-track);
   color: var(--ytj-fg);
@@ -88,8 +88,8 @@ body {
   background: none;
   color: var(--ytj-fg-btn);
   cursor: pointer;
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   border-radius: var(--ytj-btn-radius);
   flex: 0 0 auto;
   display: inline-flex;
@@ -122,8 +122,8 @@ body {
 .rp-dock-head {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 10px 10px 8px;
+  gap: 8px;
+  padding: 12px 12px 9px;
 }
 
 .rp-dot {
@@ -151,7 +151,7 @@ body {
 }
 
 .rp-title {
-  font-size: 12px;
+  font-size: 14.5px;
   font-weight: 600;
   font-family: var(--ytj-title-font);
   letter-spacing: var(--ytj-title-track);
@@ -178,8 +178,8 @@ body {
 
 .rp-author {
   color: var(--ytj-muted);
-  font-size: 11px;
-  margin-top: 1px;
+  font-size: 13px;
+  margin-top: 2px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -208,8 +208,8 @@ body {
 }
 
 .rp-dock-actions .rp-btn {
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
 }
 
 .rp-empty-hero {
@@ -233,26 +233,26 @@ body {
 }
 
 .rp-empty-title {
-  font-size: 12px;
+  font-size: 14.5px;
   font-weight: 600;
   color: var(--ytj-fg);
 }
 
 .rp-empty-sub {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--ytj-muted);
   margin-top: 2px;
 }
 
 .rp-dock-body {
-  padding: 0 10px 8px;
+  padding: 0 12px 10px;
 }
 
 .rp-seekrow {
   display: flex;
   align-items: center;
-  gap: 7px;
-  margin-bottom: 7px;
+  gap: 8px;
+  margin-bottom: 8px;
 }
 
 .rp-time {
@@ -260,8 +260,8 @@ body {
   font-family: var(--ytj-num-font);
   font-variant-numeric: tabular-nums;
   color: var(--ytj-muted);
-  font-size: 10.5px;
-  min-width: 26px;
+  font-size: 12.5px;
+  min-width: 34px;
 }
 
 .rp-time-r {
@@ -313,10 +313,10 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 3px 6px;
+  padding: 5px 7px;
   border-radius: 4px;
   cursor: pointer;
-  font-size: 11.5px;
+  font-size: 13.5px;
 }
 
 .rp-chrow:hover,
@@ -333,7 +333,7 @@ body {
   flex: 0 0 auto;
   color: var(--ytj-muted);
   font-family: var(--ytj-num-font);
-  font-size: 10.5px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -413,9 +413,9 @@ body {
   display: none;
   color: var(--ytj-muted);
   font-family: var(--ytj-num-font);
-  font-size: 10px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
-  min-width: 24px;
+  min-width: 30px;
   white-space: nowrap;
 }
 
@@ -433,7 +433,7 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 0 10px 7px;
+  padding: 0 12px 9px;
 }
 
 .rp-ep-now {
@@ -441,7 +441,7 @@ body {
   align-items: center;
   gap: 6px;
   margin-bottom: 6px;
-  padding: 3px 6px;
+  padding: 5px 8px;
   border-radius: 5px;
   background: var(--ytj-bg-chip);
   border: 1px solid var(--ytj-border);
@@ -460,20 +460,20 @@ body {
 
 .rp-ep-now-badge {
   flex: 0 0 auto;
-  padding: 0 5px;
+  padding: 0 6px;
   border-radius: 4px;
   background: var(--ytj-accent);
   color: #fff;
   font-family: var(--ytj-num-font);
-  font-size: 9.5px;
+  font-size: 11.5px;
   font-weight: 600;
-  line-height: 15px;
+  line-height: 18px;
 }
 
 .rp-ep-now-title {
   flex: 1 1 auto;
   min-width: 0;
-  font-size: 11px;
+  font-size: 13px;
   color: var(--ytj-fg-soft);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -498,9 +498,9 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 5px 8px;
+  padding: 7px 10px;
   border-bottom: 1px solid var(--ytj-border);
-  font-size: 10.5px;
+  font-size: 12.5px;
 }
 
 .rp-ep-head-title {
@@ -517,11 +517,11 @@ body {
   flex: 0 0 auto;
   color: var(--ytj-muted);
   font-family: var(--ytj-num-font);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .rp-ep-list {
-  max-height: 156px;
+  max-height: 188px;
   overflow-y: auto;
   padding: 3px;
 }
@@ -530,10 +530,10 @@ body {
   display: flex;
   align-items: center;
   gap: 7px;
-  padding: 4px 6px;
+  padding: 6px 8px;
   border-radius: 4px;
   cursor: pointer;
-  font-size: 11px;
+  font-size: 13px;
   color: var(--ytj-fg-soft);
   transition: background 0.1s;
 }
@@ -552,10 +552,10 @@ body {
 
 .rp-epidx {
   flex: 0 0 auto;
-  min-width: 24px;
+  min-width: 28px;
   color: var(--ytj-muted);
   font-family: var(--ytj-num-font);
-  font-size: 10px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -575,21 +575,21 @@ body {
   flex: 0 0 auto;
   color: var(--ytj-muted);
   font-family: var(--ytj-num-font);
-  font-size: 10px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
 .rp-ep-toggle {
   display: none;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   border: 1px solid var(--ytj-border);
   background: var(--ytj-bg-chip);
   color: var(--ytj-fg-soft);
   font-family: inherit;
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1;
-  padding: 2px 6px 2px 7px;
+  padding: 4px 8px 4px 9px;
   border-radius: 99px;
   cursor: pointer;
   transition: background 0.12s, color 0.12s, border-color 0.12s;
@@ -624,9 +624,9 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--ytj-muted);
-  padding: 1px 6px;
+  padding: 2px 8px;
   border-radius: 99px;
   background: var(--ytj-bg-chip);
   border: 1px solid var(--ytj-border);
@@ -656,7 +656,7 @@ body {
   border: 1px solid var(--ytj-border);
   border-radius: 6px;
   padding: 1px;
-  height: 22px;
+  height: 26px;
   flex: 0 0 auto;
 }
 
@@ -664,9 +664,9 @@ body {
   border: 0;
   background: transparent;
   color: var(--ytj-muted);
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1;
-  padding: 3px 7px;
+  padding: 4px 9px;
   border-radius: 4px;
   cursor: pointer;
   font-family: inherit;
@@ -692,13 +692,13 @@ body {
 
 .rp-searchwrap {
   position: relative;
-  padding: 9px 10px 6px;
+  padding: 10px 12px 8px;
 }
 
 .rp-searchrow {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
 }
 
 .rp-input-box {
@@ -711,13 +711,13 @@ body {
 
 .rp-q {
   width: 100%;
-  height: 28px;
+  height: 34px;
   border: 1px solid var(--ytj-border-strong);
   border-radius: var(--ytj-btn-radius);
   background: var(--ytj-bg-input);
   color: var(--ytj-fg);
-  font-size: 12px;
-  padding: 0 24px 0 8px;
+  font-size: 14px;
+  padding: 0 28px 0 10px;
   outline: 0;
   font-family: inherit;
 }
@@ -752,7 +752,7 @@ body {
   border-radius: calc(var(--ytj-radius) - 4px);
   box-shadow: var(--ytj-shadow-sug);
   display: none;
-  max-height: 168px;
+  max-height: 196px;
   overflow-y: auto;
 }
 
@@ -763,9 +763,9 @@ body {
 .rp-sug {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 5px 9px;
-  font-size: 11.5px;
+  gap: 8px;
+  padding: 7px 10px;
+  font-size: 13.5px;
   color: var(--ytj-fg-soft);
   cursor: pointer;
 }
@@ -794,9 +794,9 @@ body {
 .rp-sortbar {
   display: none;
   align-items: center;
-  gap: 4px;
-  height: 24px;
-  padding: 0 10px;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
   margin-bottom: 4px;
 }
 
@@ -811,16 +811,16 @@ body {
   border: 1px solid var(--ytj-border);
   border-radius: 6px;
   padding: 1px;
-  height: 22px;
+  height: 26px;
 }
 
 .rp-sort-opt {
   border: 0;
   background: transparent;
   color: var(--ytj-muted);
-  font-size: 10.5px;
+  font-size: 12px;
   line-height: 1;
-  padding: 3px 9px;
+  padding: 4px 10px;
   border-radius: 4px;
   cursor: pointer;
   font-family: inherit;
@@ -839,30 +839,30 @@ body {
 
 .rp-sort-ctx {
   margin-left: auto;
-  font-size: 10.5px;
+  font-size: 12px;
   color: var(--ytj-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 120px;
+  max-width: 140px;
 }
 
 /* 列表区与缩略图 */
 .rp-list {
-  max-height: 236px;
+  max-height: 290px;
   overflow-y: auto;
   padding: 2px 6px 6px;
 }
 
 .rp-list-tall {
-  max-height: 280px;
+  max-height: 330px;
 }
 
 .rp-item {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 5px 6px;
+  gap: 9px;
+  padding: 6px 8px;
   border-radius: var(--ytj-item-radius);
   cursor: pointer;
   transition: background 0.12s;
@@ -885,8 +885,8 @@ body {
 }
 
 .rp-thumb {
-  width: 48px;
-  height: 28px;
+  width: 56px;
+  height: 32px;
   border-radius: 4px;
   object-fit: cover;
   flex: 0 0 auto;
@@ -899,7 +899,7 @@ body {
 }
 
 .rp-itemtitle {
-  font-size: 11.5px;
+  font-size: 13.5px;
   color: var(--ytj-fg);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -908,8 +908,8 @@ body {
 
 .rp-itemsub {
   color: var(--ytj-muted);
-  font-size: 10.5px;
-  margin-top: 1px;
+  font-size: 12px;
+  margin-top: 2px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -926,8 +926,8 @@ body {
 
 .rp-itembtn {
   flex: 0 0 auto;
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
   border: 0;
   border-radius: var(--ytj-btn-radius);
   background: none;
@@ -976,9 +976,9 @@ body {
 }
 
 .rp-status {
-  padding: 14px 10px;
+  padding: 16px 12px;
   color: var(--ytj-muted);
-  font-size: 11.5px;
+  font-size: 13.5px;
   text-align: center;
 }
 
@@ -987,9 +987,9 @@ body {
 }
 
 .rp-morebar {
-  padding: 7px 10px;
+  padding: 8px 12px;
   color: var(--ytj-muted);
-  font-size: 10.5px;
+  font-size: 12px;
   text-align: center;
 }
 
@@ -997,27 +997,27 @@ body {
 .rp-hhrow {
   display: flex;
   align-items: center;
-  padding: 2px 6px 5px;
+  padding: 3px 8px 6px;
   color: var(--ytj-muted);
-  font-size: 11px;
+  font-size: 12.5px;
 }
 
 .rp-histwrap {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
-  padding: 0 4px 6px;
+  gap: 6px;
+  padding: 0 6px 8px;
 }
 
 .rp-histchip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   max-width: 48%;
-  padding: 3px 8px;
+  padding: 4px 10px;
   background: var(--ytj-bg-chip);
-  border-radius: 11px;
-  font-size: 11px;
+  border-radius: 12px;
+  font-size: 12.5px;
   color: var(--ytj-fg-soft);
   cursor: pointer;
 }
@@ -1052,8 +1052,8 @@ body {
 }
 
 .rp-skthumb {
-  width: 48px;
-  height: 28px;
+  width: 56px;
+  height: 32px;
   border-radius: 4px;
   flex: 0 0 auto;
   background: linear-gradient(100deg, var(--ytj-sk-a) 30%, var(--ytj-sk-b) 50%, var(--ytj-sk-a) 70%);
@@ -1107,12 +1107,12 @@ body {
 .rp-settings {
   display: none;
   flex-direction: column;
-  gap: 7px;
-  padding: 9px 10px 10px;
+  gap: 9px;
+  padding: 11px 12px 12px;
   border-top: 1px solid var(--ytj-border);
   background: var(--ytj-surface-sub);
-  font-size: 11px;
-  max-height: 360px;
+  font-size: 13px;
+  max-height: 410px;
   overflow-y: auto;
 }
 
@@ -1131,20 +1131,20 @@ body {
 .rp-set-row {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
 .rp-set-label {
-  flex: 0 0 54px;
+  flex: 0 0 66px;
   color: var(--ytj-muted);
-  font-size: 10.5px;
+  font-size: 12.5px;
 }
 
 .rp-set-pills {
   display: inline-flex;
   flex: 1 1 auto;
-  gap: 3px;
+  gap: 4px;
 }
 
 .rp-pill-btn {
@@ -1153,8 +1153,8 @@ body {
   background: var(--ytj-bg-chip);
   color: var(--ytj-fg-soft);
   border-radius: 5px;
-  padding: 3px 4px;
-  font-size: 10.5px;
+  padding: 4px 6px;
+  font-size: 12px;
   cursor: pointer;
   font-family: inherit;
   white-space: nowrap;
@@ -1170,13 +1170,13 @@ body {
 .rp-input {
   flex: 1 1 auto;
   min-width: 0;
-  height: 24px;
+  height: 30px;
   border: 1px solid var(--ytj-border-strong);
   border-radius: var(--ytj-btn-radius);
   background: var(--ytj-bg-input);
   color: var(--ytj-fg);
-  font-size: 11px;
-  padding: 0 7px;
+  font-size: 13px;
+  padding: 0 9px;
   outline: 0;
   font-family: inherit;
 }
@@ -1187,8 +1187,8 @@ body {
   background: var(--ytj-bg-chip);
   color: var(--ytj-fg);
   border-radius: 5px;
-  padding: 3px 7px;
-  font-size: 10.5px;
+  padding: 4px 9px;
+  font-size: 12px;
   cursor: pointer;
   font-family: inherit;
   white-space: nowrap;
@@ -1207,26 +1207,26 @@ body {
   flex: 1 1 auto;
   min-width: 0;
   font-family: var(--ytj-num-font);
-  font-size: 10.5px;
+  font-size: 12px;
   color: var(--ytj-fg-soft);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* 外观皮肤弹窗（300px 宽，自适应高度避免底行悬停与选中光环被裁剪） */
+/* 外观皮肤弹窗（360px 宽，自适应高度避免底行悬停与选中光环被裁剪） */
 .rp-skinpanel {
-  min-height: 116px;
+  min-height: 124px;
   height: auto;
 }
 
 .rp-skinpanel .rp-phead {
-  padding: 8px 10px 7px;
+  padding: 10px 12px 9px;
 }
 
 .rp-skinhint {
   flex: 0 0 auto;
-  font-size: 10.5px;
+  font-size: 12px;
   color: var(--ytj-accent-tx);
   font-weight: 600;
   margin-right: 4px;
@@ -1235,16 +1235,16 @@ body {
 .rp-swatchgrid {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
-  gap: 12px 0;
-  padding: 12px 20px 14px;
+  gap: 14px 0;
+  padding: 14px 22px 16px;
   justify-items: center;
   align-items: center;
 }
 
 .rp-orb {
   position: relative;
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
   border: 0;
   padding: 0;
@@ -1284,14 +1284,14 @@ body {
   left: 50%;
   transform: translateX(-50%);
   z-index: 9999;
-  max-width: 290px;
-  padding: 6px 12px;
+  max-width: 340px;
+  padding: 7px 14px;
   border-radius: 7px;
   background: var(--ytj-toast-bg);
   color: var(--ytj-toast-fg);
   border: var(--ytj-toast-border);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
-  font-size: 11px;
+  font-size: 12.5px;
   line-height: 1.35;
   opacity: 0;
   pointer-events: none;

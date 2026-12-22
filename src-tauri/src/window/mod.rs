@@ -32,11 +32,11 @@ pub const PET_EDGE_WIDTH: f64 = 50.0;
 pub const PET_MINI_WIDTH: f64 = 46.0;
 pub const PET_MINI_HEIGHT: f64 = 46.0;
 pub const PET_MINI_EDGE_WIDTH: f64 = 32.0;
-pub const PANEL_WIDTH: f64 = 324.0; // 300px 卡片 + 左右各 12px 阴影留白
-pub const HUD_WIDTH: f64 = 228.0;
-pub const HUD_HEIGHT: f64 = 40.0;
-pub const TRAY_MENU_WIDTH: f64 = 276.0;
-pub const TRAY_MENU_HEIGHT: f64 = 524.0;
+pub const PANEL_WIDTH: f64 = 384.0; // 360px 卡片 + 左右各 12px 阴影留白
+pub const HUD_WIDTH: f64 = 268.0;
+pub const HUD_HEIGHT: f64 = 46.0;
+pub const TRAY_MENU_WIDTH: f64 = 308.0;
+pub const TRAY_MENU_HEIGHT: f64 = 568.0;
 pub const GAP: f64 = 8.0;
 
 pub fn pet_logical_dims(pet_style: &str, edge_docked: bool) -> (f64, f64) {
@@ -478,7 +478,7 @@ pub fn anchor_panel_above_pet(app: &AppHandle, requested_height: Option<f64>) {
             .ok()
             .map(|s| s.height as f64 / sf)
             .unwrap_or(220.0);
-        let mut target_h_logical = requested_height.unwrap_or(current_h_logical).clamp(136.0, 680.0);
+        let mut target_h_logical = requested_height.unwrap_or(current_h_logical).clamp(156.0, 760.0);
         let max_h_logical = ((wa_h as f64 / sf) - 24.0).max(160.0);
         target_h_logical = target_h_logical.min(max_h_logical);
 
@@ -514,7 +514,7 @@ pub fn anchor_panel_above_pet(app: &AppHandle, requested_height: Option<f64>) {
         let sf = panel.scale_factor().unwrap_or(1.0);
         let _ = panel.set_size(PhysicalSize::new(
             to_phys(PANEL_WIDTH, sf) as u32,
-            to_phys(h.clamp(136.0, 680.0), sf) as u32,
+            to_phys(h.clamp(156.0, 760.0), sf) as u32,
         ));
     }
 }
@@ -561,6 +561,11 @@ fn present_panel_with_open(app: &AppHandle, initial_open: Option<&str>) {
     if let Some(hud) = app.get_webview_window("hud") {
         let _ = hud.hide();
         let _ = app.emit("hud:visibility-changed", false);
+    }
+    if let Some(panel) = app.get_webview_window("panel") {
+        if panel.is_visible().unwrap_or(false) {
+            hide_panel(app);
+        }
     }
     let Some((panel, created)) = ensure_panel_window(app, initial_open) else {
         return;
@@ -693,26 +698,37 @@ pub fn toggle_tray_menu_at(app: &AppHandle, click_x: f64, click_y: f64) {
         let menu_w = to_phys(TRAY_MENU_WIDTH, sf);
         let menu_h = to_phys(TRAY_MENU_HEIGHT, sf);
 
+        let gap_y = to_phys(10.0, sf);
+        let pad_y = to_phys(4.0, sf);
+        let space_above = cy - gap_y - (wa_y + pad_y);
+        let space_below = (wa_y + wa_h - pad_y) - (cy + gap_y);
         let y = if cy < wa_y + to_phys(8.0, sf) {
             caret_pos = "top";
             wa_y + to_phys(2.0, sf)
-        } else {
+        } else if space_above >= menu_h || space_above >= space_below {
             caret_pos = "bottom";
             let anchor_bottom = if cy >= wa_y + wa_h - to_phys(8.0, sf) {
                 wa_y + wa_h - to_phys(2.0, sf)
             } else {
-                cy - to_phys(10.0, sf)
+                cy - gap_y
             };
             clamp_i32(
                 anchor_bottom - menu_h,
-                wa_y + to_phys(4.0, sf),
+                wa_y + pad_y,
+                wa_y + wa_h - menu_h - to_phys(2.0, sf),
+            )
+        } else {
+            caret_pos = "top";
+            clamp_i32(
+                cy + gap_y,
+                wa_y + pad_y,
                 wa_y + wa_h - menu_h - to_phys(2.0, sf),
             )
         };
 
         let margin_x = to_phys(4.0, sf);
         let x = clamp_i32(cx - menu_w / 2, wa_x + margin_x, wa_x + wa_w - menu_w - margin_x);
-        caret_x_in_card = (((cx - x) as f64 / sf) - 12.0).clamp(20.0, 232.0);
+        caret_x_in_card = (((cx - x) as f64 / sf) - 12.0).clamp(20.0, 264.0);
         target_rect = Some((x, y, menu_w as u32, menu_h as u32));
 
         crate::diag::log(
@@ -746,6 +762,11 @@ pub fn toggle_tray_menu_at(app: &AppHandle, click_x: f64, click_y: f64) {
     if let Some(hud) = app.get_webview_window("hud") {
         let _ = hud.hide();
         let _ = app.emit("hud:visibility-changed", false);
+    }
+    if let Some(panel) = app.get_webview_window("panel") {
+        if panel.is_visible().unwrap_or(false) {
+            hide_panel(app);
+        }
     }
 
     let mut need_async_sync = false;

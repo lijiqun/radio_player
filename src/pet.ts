@@ -734,7 +734,8 @@ function bindPetInteractions(container: HTMLElement): void {
   container.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     if (!pointerDown) {
-      pet.triggerPoke();
+      void ipc.hideHud();
+      void ipc.openTrayMenuAtCursor();
     }
   });
   container.addEventListener('pointercancel', (e) => finishPointer(e));

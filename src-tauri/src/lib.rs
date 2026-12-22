@@ -270,6 +270,7 @@ pub fn run() {
             commands::show_hud,
             commands::hide_hud,
             commands::hide_tray_menu,
+            commands::open_tray_menu_at_cursor,
             commands::tray_menu_action,
             commands::get_pet_drag_origin,
             commands::expand_pet_for_drag,
