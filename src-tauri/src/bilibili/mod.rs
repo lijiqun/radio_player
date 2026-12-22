@@ -269,30 +269,38 @@ fn parse_u64_field(v: Option<&Value>) -> u64 {
     }
 }
 
+async fn bili_get_once(
+    url: &str,
+    cookie_header: &str,
+    proxy: Option<&str>,
+) -> Result<reqwest::Response, String> {
+    let client = build_http_client(proxy, 15)?;
+    let mut req = client
+        .get(url)
+        .header("Referer", "https://www.bilibili.com/")
+        .header("Origin", "https://www.bilibili.com")
+        .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8");
+    if !cookie_header.is_empty() {
+        req = req.header("Cookie", cookie_header);
+    }
+    req.send()
+        .await
+        .map_err(|e| format!("B站网络请求失败: {}", e))
+}
+
 /// 国内 B 站接口优先直连；若直连网络异常且配置了备用代理，自动回退代理重试一次
 async fn bili_get(
     url: &str,
     cookie_header: &str,
     fallback_proxy: Option<&str>,
 ) -> Result<reqwest::Response, String> {
-    let send_once = |proxy: Option<&str>| async {
-        let client = build_http_client(proxy, 15)?;
-        let mut req = client
-            .get(url)
-            .header("Referer", "https://www.bilibili.com/")
-            .header("Origin", "https://www.bilibili.com")
-            .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8");
-        if !cookie_header.is_empty() {
-            req = req.header("Cookie", cookie_header);
-        }
-        req.send().await.map_err(|e| format!("B站网络请求失败: {}", e))
-    };
-
-    match send_once(None).await {
+    match bili_get_once(url, cookie_header, None).await {
         Ok(resp) => Ok(resp),
         Err(direct_err) => {
             if let Some(p) = fallback_proxy {
-                send_once(Some(p)).await.map_err(|_| direct_err)
+                bili_get_once(url, cookie_header, Some(p))
+                    .await
+                    .map_err(|_| direct_err)
             } else {
                 Err(direct_err)
             }
