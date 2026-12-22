@@ -19,9 +19,9 @@ pub fn setup_tray(app: &AppHandle, autostart_enabled: bool) -> Result<TrayHandle
         .map_err(|e| e.to_string())?;
     let sep1 = PredefinedMenuItem::separator(app).map_err(|e| e.to_string())?;
 
-    let play_pause = MenuItem::with_id(app, "play_pause", "播放 / 暂停", true, None::<&str>)
+    let play_pause = MenuItem::with_id(app, "play_pause", "播放 / 暂停\tCtrl+Alt+Space", true, None::<&str>)
         .map_err(|e| e.to_string())?;
-    let next_track = MenuItem::with_id(app, "next_track", "下一曲", true, None::<&str>)
+    let next_track = MenuItem::with_id(app, "next_track", "下一曲\tCtrl+Alt+N", true, None::<&str>)
         .map_err(|e| e.to_string())?;
     let sep2 = PredefinedMenuItem::separator(app).map_err(|e| e.to_string())?;
 
