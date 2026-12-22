@@ -150,7 +150,6 @@ body {
 
 .mini-jb-prog {
   stroke: var(--ytj-ring-fg);
-  transition: stroke-dashoffset 0.35s linear;
 }
 
 .mini-jb-eq,
@@ -181,7 +180,7 @@ body {
 }
 
 .chiba-stage[data-pet-style='mini'][data-display='playing'] .mini-jb-eq rect {
-  animation: ytjEq 1.1s ease-in-out infinite;
+  animation: ytjEq 1.2s steps(6, end) infinite;
 }
 
 .chiba-stage[data-pet-style='mini'][data-display='playing'] .mini-jb-eq rect:nth-child(2) {
@@ -318,11 +317,6 @@ body {
   height: 0%;
   background: var(--ytj-edge-fill);
   transition: height 0.35s linear;
-}
-
-.chiba-stage[data-pet-style='mini'] .pet-toast {
-  max-width: 44px;
-  font-size: 8.5px;
 }
 
 .chiba-rig-wrap {
@@ -884,32 +878,6 @@ body {
   left: -9999px;
   top: -9999px;
   overflow: hidden;
-}
-
-/* 面板收起态后台 Toast 微提示 */
-.pet-toast {
-  position: fixed;
-  top: 2px;
-  left: 50%;
-  transform: translateX(-50%);
-  max-width: 78px;
-  padding: 2px 5px;
-  border-radius: 6px;
-  background: var(--ytj-toast-bg);
-  color: var(--ytj-toast-fg);
-  border: var(--ytj-toast-border);
-  font: 9.5px/1.2 var(--ytj-font);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.2s;
-  z-index: 30;
-}
-
-.pet-toast.rp-show {
-  opacity: 0.96;
 }
 
 /* ───────────────────────── Hover HUD 微控制胶囊 ───────────────────────── */

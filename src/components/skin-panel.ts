@@ -2,7 +2,6 @@ import { emit } from '@tauri-apps/api/event';
 import type { ThemeMeta } from '../types/models';
 import { THEMES, getThemeMeta } from '../utils/format';
 import { ICON_PALETTE, ICON_X } from '../utils/icons';
-import { showToast } from './toast';
 
 import orbDark from '../assets/orbs/orb-dark.webp';
 import orbObsidianGlass from '../assets/orbs/orb-obsidian-glass.webp';
@@ -93,13 +92,11 @@ export class SkinPanel {
       orb.addEventListener('mouseenter', () => this.preview(t.id));
       orb.addEventListener('focus', () => this.preview(t.id));
       orb.addEventListener('click', () => {
-        const changed = t.id !== this.currentTheme;
         this.previewThemeId = null;
         this.currentTheme = t.id;
         this.syncHeader(t.id, false);
         this.syncSelection();
         this.handlers.onSelectTheme(t.id);
-        if (changed) showToast(`已应用皮肤：${t.name}`, 'success');
       });
       this.gridEl.appendChild(orb);
     });

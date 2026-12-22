@@ -165,7 +165,14 @@ pub async fn sync_playback_snapshot(
     let title = snapshot.item.as_ref().map(|i| i.title.as_str()).unwrap_or("");
     let artist = snapshot.item.as_ref().map(|i| i.channel.as_str()).unwrap_or("");
     state.smtc.update(title, artist, &snapshot.status);
-    let _ = app.emit("player:snapshot", &snapshot);
+    // 仅向当前已创建且可见的窗口定向广播快照，隐藏窗口零 IPC 唤醒与反序列化开销
+    for label in ["panel", "hud", "tray_menu"] {
+        if let Some(win) = app.get_webview_window(label) {
+            if win.is_visible().unwrap_or(false) {
+                let _ = app.emit_to(label, "player:snapshot", &snapshot);
+            }
+        }
+    }
     Ok(())
 }
 
@@ -723,16 +730,7 @@ pub fn resize_and_anchor_panel(app: AppHandle, height: f64) {
 
 #[tauri::command]
 pub fn show_hud(app: AppHandle) {
-    if let Some(panel) = app.get_webview_window("panel") {
-        if panel.is_visible().unwrap_or(false) {
-            return;
-        }
-    }
-    window::anchor_hud_near_pet(&app);
-    if let Some(hud) = app.get_webview_window("hud") {
-        let _ = hud.show();
-        let _ = app.emit("hud:visibility-changed", true);
-    }
+    window::show_hud(&app);
 }
 
 #[tauri::command]
@@ -789,13 +787,6 @@ pub async fn tray_menu_action(
                 let _ = storage::save_state_atomic(&state.state_path, &guard);
             }
             let _ = app.emit("pet:style-changed", &next_style);
-            let _ = app.emit(
-                "toast:notify",
-                json!({
-                    "msg": if next_style == "full" { "已切换为大柴犬桌宠" } else { "已切换为小图标圆环桌宠" },
-                    "level": "info"
-                }),
-            );
         }
         s if s.starts_with("set_tray_icon:") => {
             let target = s.trim_start_matches("set_tray_icon:");
@@ -805,14 +796,6 @@ pub async fn tray_menu_action(
                 guard.settings.tray_icon = normalized.clone();
                 let _ = storage::save_state_atomic(&state.state_path, &guard);
             }
-            let label = crate::system::tray::tray_icon_label(&normalized);
-            let _ = app.emit(
-                "toast:notify",
-                json!({
-                    "msg": format!("已切换托盘图标：{}", label),
-                    "level": "info"
-                }),
-            );
         }
         "reset_pet" => {
             crate::diag::log("tray", "menu reset_pet");
@@ -863,13 +846,6 @@ pub async fn tray_menu_action(
             };
             let _ = crate::system::hotkey::apply_autostart(&app, next_val);
             crate::system::tray::sync_tray_checks(&app, next_val);
-            let _ = app.emit(
-                "toast:notify",
-                json!({
-                    "msg": if next_val { "已开启开机自启" } else { "已关闭开机自启" },
-                    "level": "info"
-                }),
-            );
         }
         "quit" => {
             crate::exit_app_cleanly(&app);

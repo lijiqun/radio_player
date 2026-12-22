@@ -45,14 +45,15 @@ interface TrayMenuOpenPayload {
   petStyle?: string;
 }
 
+const initParams = new URLSearchParams(window.location.search);
 let activeTheme = 'dark';
-let petVisible = true;
+let petVisible = initParams.get('petVisible') !== '0';
 let autostart = false;
 let playing = false;
 let activeTrayIcon: TrayIconId = '10';
 let activePetStyle: PetStyle = 'mini';
-let caretX = 126;
-let caretPos: 'bottom' | 'top' = 'bottom';
+let caretX = Number(initParams.get('caretX')) || 126;
+let caretPos: 'bottom' | 'top' = initParams.get('caretPos') === 'top' ? 'top' : 'bottom';
 
 let rootEl: HTMLElement | null = null;
 let cardEl: HTMLElement | null = null;
@@ -285,8 +286,11 @@ async function bootstrap(): Promise<void> {
   });
 
   await listen<PlaybackSnapshot>('player:snapshot', (ev) => {
-    playing = ev.payload?.status === 'playing';
-    syncDynamicUi();
+    const nextPlaying = ev.payload?.status === 'playing';
+    if (nextPlaying !== playing) {
+      playing = nextPlaying;
+      syncDynamicUi();
+    }
   });
 
   await listen<string>('theme:preview', (ev) => {

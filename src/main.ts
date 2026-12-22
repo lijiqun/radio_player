@@ -76,7 +76,7 @@ let snapshot: PlaybackSnapshot = {
 };
 let activePopup: ActivePopup = 'none';
 let backfillRunning = false;
-let panelVisible = false;
+let panelVisible = true;
 
 let dock: PlayerDock;
 let searchPanel: SearchPanel;
@@ -194,24 +194,20 @@ function addToQueue(item: Track): void {
     return;
   }
   if (state.queue.some((x) => x.videoId === item.videoId)) {
-    showToast(`已在队列中：${item.title.slice(0, 18)}`, 'info');
     return;
   }
   state.queue.push({ ...item });
   void ipc.saveQueue(state.queue, state.qIndex);
   syncListsToPet();
   refreshAllViews();
-  showToast(`已加入队列：${item.title.slice(0, 20)}`, 'success');
 }
 
 function toggleFavoriteItem(item: Track): void {
   const idx = state.favorites.findIndex((x) => x.videoId === item.videoId);
   if (idx >= 0) {
     state.favorites.splice(idx, 1);
-    showToast('已取消收藏', 'info');
   } else {
     state.favorites.unshift({ ...item });
-    showToast('已收藏', 'success');
   }
   void ipc.saveFavorites(state.favorites);
   syncListsToPet();
@@ -245,7 +241,6 @@ async function backfillDurations(): Promise<void> {
     });
     syncListsToPet();
     refreshAllViews();
-    showToast(`已补全 ${keys.length} 条曲目时长`, 'info');
   } catch {
     // 静默
   } finally {
@@ -344,8 +339,6 @@ async function bootstrap(): Promise<void> {
         vc: 0,
         page,
       });
-      const pTip = page && page > 1 ? ` P${page}` : '';
-      showToast(`直接播放 ${src === 'bilibili' ? 'B站 ' : ''}${vid}${pTip}`, 'info');
     },
     onSearchSubmit: (q, src) => ipc.searchVideos(q, src),
     onSearchMore: () => ipc.searchMore(),
@@ -457,9 +450,7 @@ async function bootstrap(): Promise<void> {
       state.settings.playMode = next;
       void ipc.saveSettings(state.settings);
       void emit('settings:playmode-changed', next);
-      const labels: Record<PlayMode, string> = { seq: '顺序播放', all: '列表循环', one: '单曲循环' };
       refreshAllViews();
-      showToast(`播放模式：${labels[next]}`, 'info');
     },
   });
 
@@ -496,6 +487,14 @@ async function bootstrap(): Promise<void> {
     searchPanel.syncSourceUI();
     searchPanel.syncSettingsUI();
     skinPanel.setCurrentTheme(state.settings.theme);
+    const initialOpen = new URLSearchParams(window.location.search).get('open');
+    if (initialOpen === 'search') {
+      setPopup('search');
+      searchPanel.openForSearch();
+    } else if (initialOpen === 'settings') {
+      setPopup('search');
+      searchPanel.openForSettings();
+    }
     refreshAllViews();
     scheduleResize();
   } catch (e) {
@@ -562,6 +561,14 @@ async function bootstrap(): Promise<void> {
     } else {
       refreshAllViews();
       scheduleResize();
+      void ipc
+        .getPlaybackSnapshot()
+        .then((s) => {
+          snapshot = s;
+          refreshAllViews();
+          scheduleResize();
+        })
+        .catch(() => {});
     }
   });
 

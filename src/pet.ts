@@ -107,12 +107,16 @@ function buildSnapshot(): PlaybackSnapshot {
 let lastSnapshotPush = 0;
 let lastSnapSig = '';
 let lastProgressRatio = -1;
+let panelOpen = false;
+let hudOpen = false;
+let anyUiVisible = false;
 function pushSnapshot(force = false): void {
   const now = Date.now();
   const snap = buildSnapshot();
   const sig = `${snap.item?.videoId || ''}|${snap.status}|${Math.floor(snap.currentTime)}|${Math.floor(snap.duration)}|${snap.volume}|${snap.muted ? 1 : 0}|${snap.engine}|${snap.chapters.length}|${snap.episodes.length}|${snap.activeEpisodeVideoId}|${snap.activeEpisodePage}`;
+  const minInterval = anyUiVisible ? 950 : 5000;
   if (!force) {
-    if (now - lastSnapshotPush < 950) return;
+    if (now - lastSnapshotPush < minInterval) return;
     if (sig === lastSnapSig) return;
   }
   lastSnapshotPush = now;
@@ -215,8 +219,9 @@ function clearCollectionProgressFor(anchorId: string, colKey: string): void {
 }
 
 function notifyToast(msg: string, level: 'info' | 'success' | 'error' = 'info'): void {
-  pet.showMiniToast(msg);
-  void emit('toast:notify', { msg, level } satisfies ToastPayload);
+  if (level === 'error') {
+    void emit('toast:notify', { msg, level } satisfies ToastPayload);
+  }
 }
 
 function playEpisode(ep: Episode, startSec = 0): void {
@@ -260,7 +265,6 @@ async function startPlayTrack(item: Track): Promise<void> {
   let targetVid = item.videoId;
   let targetPage = 1;
   let startSec = 0;
-  let resumeLabel = '';
 
   if (explicitPage > 0) {
     targetPage = explicitPage;
@@ -269,11 +273,8 @@ async function startPlayTrack(item: Track): Promise<void> {
     targetVid = savedCol.videoId || item.videoId;
     targetPage = Math.max(1, savedCol.page || 1);
     startSec = savedCol.seconds >= 3 ? savedCol.seconds : 0;
-    const epTag = savedCol.title ? `P${targetPage} · ${savedCol.title.slice(0, 14)}` : `P${targetPage}`;
-    resumeLabel = startSec >= 3 ? `已定位到 ${epTag}（${fmtTime(startSec)}）` : `已定位到 ${epTag}`;
   } else if (singleSavedSec >= 3) {
     startSec = singleSavedSec;
-    resumeLabel = `已从 ${fmtTime(singleSavedSec)} 续播`;
   }
 
   currentItem = { ...item, source: src, page: undefined };
@@ -346,9 +347,7 @@ async function startPlayTrack(item: Track): Promise<void> {
         if (matchedIdx >= 0) {
           const ep = currentEpisodes[matchedIdx];
           const s = seasonSaved.seconds >= 3 ? seasonSaved.seconds : 0;
-          const tag = `P${ep.index} · ${ep.title.slice(0, 14)}`;
           playEpisode(ep, s);
-          notifyToast(s >= 3 ? `已定位到 ${tag}（${fmtTime(s)}）` : `已定位到 ${tag}`, 'info');
           return;
         }
       }
@@ -370,9 +369,8 @@ async function startPlayTrack(item: Track): Promise<void> {
     return;
   }
   engine.play(targetVid, startSec, src, targetPage);
-  if (resumeLabel) {
+  if (startSec >= 3) {
     restoreChecked = true;
-    notifyToast(resumeLabel, 'info');
   }
   pushSnapshot(true);
 }
@@ -640,6 +638,11 @@ function bindPetInteractions(container: HTMLElement): void {
         void ipc.setPetEdgeDock(false);
         return;
       }
+      if (currentStatus === 'paused' && currentItem) {
+        pet.triggerBounce('♪');
+        handleTogglePlay();
+        return;
+      }
       pet.triggerBounce('♥');
       void ipc.togglePanel();
       return;
@@ -787,7 +790,6 @@ async function bootstrap(): Promise<void> {
     payload = await fetchBootstrapWithRetry();
   } catch (e) {
     void ipc.logFrontendDiag('pet', `bootstrap failed permanently: ${String(e)}`);
-    pet.showMiniToast('后端初始化失败，请查看日志');
     return;
   }
 
@@ -822,17 +824,16 @@ async function bootstrap(): Promise<void> {
         const saved = state.progressMap[currentItem.videoId] || 0;
         if (saved >= 3 && saved < dur - 3 && cur < 2) {
           engine?.seekTo(saved);
-          notifyToast(`已从 ${fmtTime(saved)} 续播`, 'info');
         }
       }
       const ratio = currentDuration > 0 ? currentTime / currentDuration : 0;
-      if (Math.abs(ratio - lastProgressRatio) >= 0.002) {
+      if (Math.abs(ratio - lastProgressRatio) >= 0.008) {
         lastProgressRatio = ratio;
         pet.setProgress(ratio);
       }
       pushSnapshot(false);
       const now = Date.now();
-      if (currentItem && currentStatus === 'playing' && now - lastProgressSavedAt > 5000) {
+      if (currentItem && currentStatus === 'playing' && now - lastProgressSavedAt > 15000) {
         lastProgressSavedAt = now;
         saveCurrentPlaybackPosition();
       }
@@ -885,9 +886,6 @@ async function bootstrap(): Promise<void> {
       syncVisualState();
       pushSnapshot(true);
       notifyToast(msg, 'error');
-    },
-    onNotice: (msg) => {
-      notifyToast(msg, 'info');
     },
     onDiag: (msg) => {
       void ipc.logFrontendDiag('pet', msg);
@@ -1014,10 +1012,13 @@ async function bootstrap(): Promise<void> {
     isEdgeDocked = !!ev.payload;
     syncVisualState();
   });
-  await listen<ToastPayload>('toast:notify', (ev) => {
-    if (ev.payload?.msg) {
-      pet.showMiniToast(ev.payload.msg);
-    }
+  await listen<boolean>('panel:visibility-changed', (ev) => {
+    panelOpen = !!ev.payload;
+    anyUiVisible = panelOpen || hudOpen;
+  });
+  await listen<boolean>('hud:visibility-changed', (ev) => {
+    hudOpen = !!ev.payload;
+    anyUiVisible = panelOpen || hudOpen;
   });
 
   void ipc.logFrontendDiag('pet', 'bootstrap ready');

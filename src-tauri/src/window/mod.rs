@@ -194,7 +194,8 @@ fn clamp_i32(val: i32, min: i32, max: i32) -> i32 {
     }
 }
 
-/// 在 `app.manage(AppState)` 之后按顺序创建 `pet` / `panel` / `hud` 三个窗口，消除启动竞态
+/// 在 `app.manage(AppState)` 之后启动时仅创建 `pet` 窗口；
+/// `panel` / `hud` / `tray_menu` 改为首次打开时按需懒创建，零开机隐藏 WebView2 内存开销
 pub fn create_app_windows(
     app: &AppHandle,
     saved_x: Option<f64>,
@@ -222,8 +223,20 @@ pub fn create_app_windows(
         Err(e) => crate::diag::log("window", &format!("failed to create pet: {}", e)),
     }
 
+    position_pet_initial(app, saved_x, saved_y, edge_docked, pet_style);
+}
+
+fn ensure_panel_window(app: &AppHandle, initial_open: Option<&str>) -> Option<(WebviewWindow, bool)> {
+    if let Some(win) = app.get_webview_window("panel") {
+        return Some((win, false));
+    }
+    let path = match initial_open {
+        Some("search") => "panel.html?open=search",
+        Some("settings") => "panel.html?open=settings",
+        _ => "panel.html",
+    };
     let panel_builder = apply_platform_webview_args(
-        WebviewWindowBuilder::new(app, "panel", WebviewUrl::App("panel.html".into()))
+        WebviewWindowBuilder::new(app, "panel", WebviewUrl::App(path.into()))
             .title("柴音音")
             .inner_size(PANEL_WIDTH, 220.0)
             .transparent(true)
@@ -237,10 +250,21 @@ pub fn create_app_windows(
             .visible(false),
     );
     match panel_builder.build() {
-        Ok(_) => crate::diag::log("window", "created panel"),
-        Err(e) => crate::diag::log("window", &format!("failed to create panel: {}", e)),
+        Ok(win) => {
+            crate::diag::log("window", &format!("lazy-created panel ({})", path));
+            Some((win, true))
+        }
+        Err(e) => {
+            crate::diag::log("window", &format!("failed to create panel: {}", e));
+            None
+        }
     }
+}
 
+fn ensure_hud_window(app: &AppHandle) -> Option<(WebviewWindow, bool)> {
+    if let Some(win) = app.get_webview_window("hud") {
+        return Some((win, false));
+    }
     let hud_builder = apply_platform_webview_args(
         WebviewWindowBuilder::new(app, "hud", WebviewUrl::App("hud.html".into()))
             .title("柴音音微控制条")
@@ -257,12 +281,34 @@ pub fn create_app_windows(
             .visible(false),
     );
     match hud_builder.build() {
-        Ok(_) => crate::diag::log("window", "created hud"),
-        Err(e) => crate::diag::log("window", &format!("failed to create hud: {}", e)),
+        Ok(win) => {
+            crate::diag::log("window", "lazy-created hud");
+            Some((win, true))
+        }
+        Err(e) => {
+            crate::diag::log("window", &format!("failed to create hud: {}", e));
+            None
+        }
     }
+}
 
+fn ensure_tray_menu_window(
+    app: &AppHandle,
+    caret_x: f64,
+    caret_pos: &str,
+    pet_visible: bool,
+) -> Option<(WebviewWindow, bool)> {
+    if let Some(win) = app.get_webview_window("tray_menu") {
+        return Some((win, false));
+    }
+    let path = format!(
+        "tray-menu.html?caretX={:.0}&caretPos={}&petVisible={}",
+        caret_x,
+        caret_pos,
+        if pet_visible { 1 } else { 0 }
+    );
     let tray_menu_builder = apply_platform_webview_args(
-        WebviewWindowBuilder::new(app, "tray_menu", WebviewUrl::App("tray-menu.html".into()))
+        WebviewWindowBuilder::new(app, "tray_menu", WebviewUrl::App(path.into()))
             .title("托盘菜单")
             .inner_size(TRAY_MENU_WIDTH, TRAY_MENU_HEIGHT)
             .transparent(true)
@@ -276,11 +322,15 @@ pub fn create_app_windows(
             .visible(false),
     );
     match tray_menu_builder.build() {
-        Ok(_) => crate::diag::log("window", "created tray_menu"),
-        Err(e) => crate::diag::log("window", &format!("failed to create tray_menu: {}", e)),
+        Ok(win) => {
+            crate::diag::log("window", "lazy-created tray_menu");
+            Some((win, true))
+        }
+        Err(e) => {
+            crate::diag::log("window", &format!("failed to create tray_menu: {}", e));
+            None
+        }
     }
-
-    position_pet_initial(app, saved_x, saved_y, edge_docked, pet_style);
 }
 
 pub fn position_pet_initial(
@@ -467,16 +517,22 @@ pub fn anchor_hud_near_pet(app: &AppHandle) {
     }
 }
 
-/// 统一展示主面板并记录展示时间戳，配合 400ms 失焦宽限期防止被托盘/菜单退场秒藏
-pub fn present_panel(app: &AppHandle) {
+/// 统一展示主面板（首次按需懒创建）并记录展示时间戳，配合 400ms 失焦宽限期防止被托盘/菜单退场秒藏
+fn present_panel_with_open(app: &AppHandle, initial_open: Option<&str>) {
     if let Some(hud) = app.get_webview_window("hud") {
         let _ = hud.hide();
         let _ = app.emit("hud:visibility-changed", false);
     }
-    let Some(panel) = app.get_webview_window("panel") else {
-        crate::diag::log("panel", "present_panel: panel window missing");
+    let Some((panel, created)) = ensure_panel_window(app, initial_open) else {
         return;
     };
+    if !created {
+        if let Some(st) = app.try_state::<AppState>() {
+            if let Ok(snap) = st.playback.try_lock() {
+                let _ = app.emit_to("panel", "player:snapshot", &*snap);
+            }
+        }
+    }
     anchor_panel_above_pet(app, None);
     if let Some(st) = app.try_state::<AppState>() {
         *st.last_panel_show_ms.lock().unwrap() = now_ms();
@@ -486,10 +542,22 @@ pub fn present_panel(app: &AppHandle) {
     let _ = panel.set_always_on_top(true);
     let _ = panel.set_focus();
     let _ = app.emit("panel:visibility-changed", true);
+    if !created {
+        match initial_open {
+            Some("search") => {
+                let _ = app.emit_to("panel", "shortcut:open-search", ());
+            }
+            Some("settings") => {
+                let _ = app.emit_to("panel", "shortcut:open-settings", ());
+            }
+            _ => {}
+        }
+    }
     crate::diag::log(
         "panel",
         &format!(
-            "present_panel: visible={} pos={:?} size={:?}",
+            "present_panel: created={} visible={} pos={:?} size={:?}",
+            created,
             panel.is_visible().unwrap_or(false),
             panel.outer_position().ok(),
             panel.outer_size().ok()
@@ -497,14 +565,16 @@ pub fn present_panel(app: &AppHandle) {
     );
 }
 
+pub fn present_panel(app: &AppHandle) {
+    present_panel_with_open(app, None);
+}
+
 pub fn toggle_panel_visibility(app: &AppHandle) {
-    let Some(panel) = app.get_webview_window("panel") else {
-        return;
-    };
-    let is_vis = panel.is_visible().unwrap_or(false);
-    if is_vis {
-        hide_panel(app);
-        return;
+    if let Some(panel) = app.get_webview_window("panel") {
+        if panel.is_visible().unwrap_or(false) {
+            hide_panel(app);
+            return;
+        }
     }
 
     // 180ms 防抖：避免点桌宠时先触发 panel blur 隐藏、紧接着 click 又立刻弹出
@@ -516,6 +586,27 @@ pub fn toggle_panel_visibility(app: &AppHandle) {
     }
 
     present_panel(app);
+}
+
+pub fn show_hud(app: &AppHandle) {
+    if let Some(panel) = app.get_webview_window("panel") {
+        if panel.is_visible().unwrap_or(false) {
+            return;
+        }
+    }
+    let Some((hud, created)) = ensure_hud_window(app) else {
+        return;
+    };
+    if !created {
+        if let Some(st) = app.try_state::<AppState>() {
+            if let Ok(snap) = st.playback.try_lock() {
+                let _ = app.emit_to("hud", "player:snapshot", &*snap);
+            }
+        }
+    }
+    anchor_hud_near_pet(app);
+    let _ = hud.show();
+    let _ = app.emit("hud:visibility-changed", true);
 }
 
 pub fn hide_panel(app: &AppHandle) {
@@ -533,13 +624,11 @@ pub fn hide_tray_menu(app: &AppHandle) {
 }
 
 pub fn toggle_tray_menu_at(app: &AppHandle, click_x: f64, click_y: f64) {
-    let Some(win) = app.get_webview_window("tray_menu") else {
-        crate::diag::log("tray", "toggle_tray_menu_at: tray_menu window missing");
-        return;
-    };
-    if win.is_visible().unwrap_or(false) {
-        hide_tray_menu(app);
-        return;
+    if let Some(win) = app.get_webview_window("tray_menu") {
+        if win.is_visible().unwrap_or(false) {
+            hide_tray_menu(app);
+            return;
+        }
     }
 
     // 200ms 防抖：避免右键点托盘关闭菜单时触发 blur 后立刻再次弹出
@@ -552,17 +641,18 @@ pub fn toggle_tray_menu_at(app: &AppHandle, click_x: f64, click_y: f64) {
 
     let cx = click_x.round() as i32;
     let cy = click_y.round() as i32;
-    let areas = available_work_areas(&win);
-    let area = find_monitor_for_point(&areas, cx, cy)
-        .or_else(|| monitor_work_area_physical(&win));
+    let area = app.get_webview_window("pet").and_then(|pet| {
+        let areas = available_work_areas(&pet);
+        find_monitor_for_point(&areas, cx, cy).or_else(|| monitor_work_area_physical(&pet))
+    });
 
     let mut caret_x_in_card = 126.0_f64;
     let mut caret_pos = "bottom";
+    let mut target_rect: Option<(i32, i32, u32, u32)> = None;
 
     if let Some((wa_x, wa_y, wa_w, wa_h, sf)) = area {
         let menu_w = to_phys(TRAY_MENU_WIDTH, sf);
         let menu_h = to_phys(TRAY_MENU_HEIGHT, sf);
-        let _ = win.set_size(PhysicalSize::new(menu_w as u32, menu_h as u32));
 
         let y = if cy < wa_y + to_phys(8.0, sf) {
             caret_pos = "top";
@@ -584,7 +674,7 @@ pub fn toggle_tray_menu_at(app: &AppHandle, click_x: f64, click_y: f64) {
         let margin_x = to_phys(4.0, sf);
         let x = clamp_i32(cx - menu_w / 2, wa_x + margin_x, wa_x + wa_w - menu_w - margin_x);
         caret_x_in_card = (((cx - x) as f64 / sf) - 12.0).clamp(20.0, 232.0);
-        let _ = win.set_position(PhysicalPosition::new(x, y));
+        target_rect = Some((x, y, menu_w as u32, menu_h as u32));
 
         crate::diag::log(
             "tray",
@@ -595,6 +685,21 @@ pub fn toggle_tray_menu_at(app: &AppHandle, click_x: f64, click_y: f64) {
         );
     }
 
+    let pet_visible = app
+        .get_webview_window("pet")
+        .and_then(|p| p.is_visible().ok())
+        .unwrap_or(true);
+
+    let Some((win, _created)) = ensure_tray_menu_window(app, caret_x_in_card, caret_pos, pet_visible)
+    else {
+        return;
+    };
+
+    if let Some((x, y, mw, mh)) = target_rect {
+        let _ = win.set_size(PhysicalSize::new(mw, mh));
+        let _ = win.set_position(PhysicalPosition::new(x, y));
+    }
+
     if let Some(st) = app.try_state::<AppState>() {
         *st.last_tray_show_ms.lock().unwrap() = now_ms();
     }
@@ -603,11 +708,6 @@ pub fn toggle_tray_menu_at(app: &AppHandle, click_x: f64, click_y: f64) {
         let _ = hud.hide();
         let _ = app.emit("hud:visibility-changed", false);
     }
-
-    let pet_visible = app
-        .get_webview_window("pet")
-        .and_then(|p| p.is_visible().ok())
-        .unwrap_or(true);
 
     let mut need_async_sync = false;
     let mut payload = serde_json::json!({
@@ -630,7 +730,7 @@ pub fn toggle_tray_menu_at(app: &AppHandle, click_x: f64, click_y: f64) {
             need_async_sync = true;
         }
     }
-    let _ = app.emit("tray-menu:open", payload);
+    let _ = app.emit_to("tray_menu", "tray-menu:open", payload);
 
     if need_async_sync {
         let app_clone = app.clone();
@@ -646,7 +746,8 @@ pub fn toggle_tray_menu_at(app: &AppHandle, click_x: f64, click_y: f64) {
                 )
             };
             let playing = st.playback.lock().await.status == "playing";
-            let _ = app_clone.emit(
+            let _ = app_clone.emit_to(
+                "tray_menu",
                 "tray-menu:open",
                 serde_json::json!({
                     "caretX": caret_x_in_card,
@@ -669,13 +770,11 @@ pub fn toggle_tray_menu_at(app: &AppHandle, click_x: f64, click_y: f64) {
 }
 
 pub fn show_panel_for_search(app: &AppHandle) {
-    present_panel(app);
-    let _ = app.emit("shortcut:open-search", ());
+    present_panel_with_open(app, Some("search"));
 }
 
 pub fn show_panel_for_settings(app: &AppHandle) {
-    present_panel(app);
-    let _ = app.emit("shortcut:open-settings", ());
+    present_panel_with_open(app, Some("settings"));
 }
 
 pub fn toggle_pet_visibility(app: &AppHandle) {

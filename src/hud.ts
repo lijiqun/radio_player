@@ -6,7 +6,7 @@ import type { PlaybackSnapshot } from './types/models';
 import { ICON_MUSIC, ICON_NEXT, ICON_PAUSE, ICON_PLAY } from './utils/icons';
 
 let hoveringHud = false;
-let hudVisible = false;
+let hudVisible = true;
 let latestSnap: PlaybackSnapshot | null = null;
 let lastTitle = '';
 let lastPlayingIcon = false;
@@ -126,8 +126,15 @@ async function bootstrap(): Promise<void> {
     hudVisible = !!ev.payload;
     if (!hudVisible) {
       titleEl.classList.remove('hud-marquee');
-    } else if (latestSnap) {
-      renderSnap(latestSnap);
+    } else {
+      if (latestSnap) renderSnap(latestSnap);
+      void ipc
+        .getPlaybackSnapshot()
+        .then((s) => {
+          latestSnap = s;
+          if (hudVisible) renderSnap(s);
+        })
+        .catch(() => {});
     }
   });
   await listen<PlaybackSnapshot>('player:snapshot', (ev) => {

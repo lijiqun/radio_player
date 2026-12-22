@@ -14,14 +14,6 @@ pub fn normalize_tray_icon(id: &str) -> &'static str {
     }
 }
 
-pub fn tray_icon_label(id: &str) -> &'static str {
-    match normalize_tray_icon(id) {
-        "01" => "耳机柴头",
-        "04" => "播放柴徽",
-        _ => "萌柴徽章",
-    }
-}
-
 pub fn load_tray_icon(icon_id: &str) -> Result<Image<'static>, String> {
     let bytes = match normalize_tray_icon(icon_id) {
         "01" => TRAY_ICON_01,

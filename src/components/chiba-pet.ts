@@ -162,6 +162,16 @@ export function buildChibaPetMarkup(): string {
           </div>
         </div>
 
+        <!-- 大柴犬分层骨骼宿主：仅在 full 形态按需挂载，mini 形态零 DOM/位图解码开销 -->
+        <div class="full-rig-host"></div>
+      </div>
+      <div id="pet-poke-fx" class="pet-poke-fx" aria-hidden="true"></div>
+    </div>
+  `;
+}
+
+function buildFullRigMarkup(): string {
+  return `
         <div class="chiba-backdrop" aria-hidden="true"></div>
         <!-- 1. 待机打盹态（3 层） -->
         <div class="rig-state rig-idle">
@@ -273,29 +283,26 @@ export function buildChibaPetMarkup(): string {
             <div id="edge-prog-bar" class="edge-prog-bar"></div>
           </div>
         </div>
-      </div>
-      <div id="pet-poke-fx" class="pet-poke-fx" aria-hidden="true"></div>
-      <div id="pet-toast" class="pet-toast"></div>
-    </div>
   `;
 }
 
 export class ChibaPet {
   private stage: HTMLElement;
-  private playHeadEl: HTMLImageElement | null;
-  private playBodyEl: HTMLImageElement | null;
-  private playTailEl: HTMLImageElement | null;
-  private playNotesEl: HTMLImageElement | null;
-  private ringFg: SVGCircleElement | null;
-  private ringDot: SVGCircleElement | null;
+  private fullRigHost: HTMLElement | null;
+  private fullRigMounted = false;
+  private lastProgress = 0;
+  private playHeadEl: HTMLImageElement | null = null;
+  private playBodyEl: HTMLImageElement | null = null;
+  private playTailEl: HTMLImageElement | null = null;
+  private playNotesEl: HTMLImageElement | null = null;
+  private ringFg: SVGCircleElement | null = null;
+  private ringDot: SVGCircleElement | null = null;
   private miniIconEl: HTMLImageElement | null;
   private miniEdgeIconEl: HTMLImageElement | null;
   private miniRingFg: SVGCircleElement | null;
   private miniEdgeBar: HTMLElement | null;
-  private edgeBar: HTMLElement | null;
+  private edgeBar: HTMLElement | null = null;
   private pokeFxEl: HTMLElement | null;
-  private toastEl: HTMLElement | null;
-  private toastTimer: number | null = null;
   private bounceTimer: number | null = null;
   private pokeTimer: number | null = null;
   private pokeIdx = 0;
@@ -310,24 +317,44 @@ export class ChibaPet {
   constructor(container: HTMLElement) {
     container.innerHTML = buildChibaPetMarkup();
     this.stage = container.querySelector('.chiba-stage')!;
-    this.playHeadEl = container.querySelector('.play-head');
-    this.playBodyEl = container.querySelector('.play-body');
-    this.playTailEl = container.querySelector('.play-tail');
-    this.playNotesEl = container.querySelector('.play-notes');
-    this.ringFg = container.querySelector('#pet-ring-fg');
-    this.ringDot = container.querySelector('#pet-ring-dot');
+    this.fullRigHost = container.querySelector('.full-rig-host');
     this.miniIconEl = container.querySelector('.mini-icon-img');
     this.miniEdgeIconEl = container.querySelector('.mini-edge-img');
     this.miniRingFg = container.querySelector('#mini-ring-fg');
     this.miniEdgeBar = container.querySelector('#mini-edge-prog-bar');
-    this.edgeBar = container.querySelector('#edge-prog-bar');
     this.pokeFxEl = container.querySelector('#pet-poke-fx');
-    this.toastEl = container.querySelector('#pet-toast');
     this.stage.style.setProperty('--drag-tilt', '0deg');
     this.syncVisual();
   }
 
+  private syncFullRigMount(): void {
+    if (!this.fullRigHost) return;
+    if (this.petStyle === 'full' && !this.fullRigMounted) {
+      this.fullRigHost.innerHTML = buildFullRigMarkup();
+      this.playHeadEl = this.fullRigHost.querySelector('.play-head');
+      this.playBodyEl = this.fullRigHost.querySelector('.play-body');
+      this.playTailEl = this.fullRigHost.querySelector('.play-tail');
+      this.playNotesEl = this.fullRigHost.querySelector('.play-notes');
+      this.ringFg = this.fullRigHost.querySelector('#pet-ring-fg');
+      this.ringDot = this.fullRigHost.querySelector('#pet-ring-dot');
+      this.edgeBar = this.fullRigHost.querySelector('#edge-prog-bar');
+      this.fullRigMounted = true;
+      this.setProgress(this.lastProgress);
+    } else if (this.petStyle === 'mini' && this.fullRigMounted) {
+      this.fullRigHost.textContent = '';
+      this.playHeadEl = null;
+      this.playBodyEl = null;
+      this.playTailEl = null;
+      this.playNotesEl = null;
+      this.ringFg = null;
+      this.ringDot = null;
+      this.edgeBar = null;
+      this.fullRigMounted = false;
+    }
+  }
+
   private syncVisual(): void {
+    this.syncFullRigMount();
     const isPreviewing = !!this.previewThemeId && this.state !== 'edge-peek';
     const iconSrc = TRAY_ICON_MAP[this.trayIconId] || trayIcon10Img;
     if (this.miniIconEl && this.miniIconEl.getAttribute('src') !== iconSrc) {
@@ -336,18 +363,20 @@ export class ChibaPet {
     if (this.miniEdgeIconEl && this.miniEdgeIconEl.getAttribute('src') !== iconSrc) {
       this.miniEdgeIconEl.setAttribute('src', iconSrc);
     }
-    const activeRig = resolveSkinRig(isPreviewing ? this.previewThemeId! : this.themeId);
-    if (this.playHeadEl && this.playHeadEl.getAttribute('src') !== activeRig.head) {
-      this.playHeadEl.setAttribute('src', activeRig.head);
-    }
-    if (this.playBodyEl && this.playBodyEl.getAttribute('src') !== activeRig.body) {
-      this.playBodyEl.setAttribute('src', activeRig.body);
-    }
-    if (this.playTailEl && this.playTailEl.getAttribute('src') !== activeRig.tail) {
-      this.playTailEl.setAttribute('src', activeRig.tail);
-    }
-    if (this.playNotesEl && this.playNotesEl.getAttribute('src') !== activeRig.notes) {
-      this.playNotesEl.setAttribute('src', activeRig.notes);
+    if (this.fullRigMounted) {
+      const activeRig = resolveSkinRig(isPreviewing ? this.previewThemeId! : this.themeId);
+      if (this.playHeadEl && this.playHeadEl.getAttribute('src') !== activeRig.head) {
+        this.playHeadEl.setAttribute('src', activeRig.head);
+      }
+      if (this.playBodyEl && this.playBodyEl.getAttribute('src') !== activeRig.body) {
+        this.playBodyEl.setAttribute('src', activeRig.body);
+      }
+      if (this.playTailEl && this.playTailEl.getAttribute('src') !== activeRig.tail) {
+        this.playTailEl.setAttribute('src', activeRig.tail);
+      }
+      if (this.playNotesEl && this.playNotesEl.getAttribute('src') !== activeRig.notes) {
+        this.playNotesEl.setAttribute('src', activeRig.notes);
+      }
     }
     this.stage.dataset.petStyle = this.petStyle;
     this.stage.dataset.preview = isPreviewing ? '1' : '0';
@@ -501,6 +530,7 @@ export class ChibaPet {
 
   setProgress(ratio: number): void {
     const p = Math.min(1, Math.max(0, ratio || 0));
+    this.lastProgress = p;
     if (this.ringFg) {
       this.ringFg.style.strokeDashoffset = (RING_CIRCUMFERENCE * (1 - p)).toFixed(2);
     }
@@ -526,15 +556,5 @@ export class ChibaPet {
   setBeatEnergy(energy: number): void {
     const clamped = Math.min(1, Math.max(0, energy));
     this.stage.style.setProperty('--beat', clamped.toFixed(3));
-  }
-
-  showMiniToast(msg: string): void {
-    if (!this.toastEl) return;
-    this.toastEl.textContent = msg;
-    this.toastEl.classList.add('rp-show');
-    if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
-    this.toastTimer = window.setTimeout(() => {
-      this.toastEl?.classList.remove('rp-show');
-    }, 2200);
   }
 }
