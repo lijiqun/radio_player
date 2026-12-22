@@ -331,6 +331,31 @@ async function bootstrap(): Promise<void> {
     },
     onCheckYtdlp: () => ipc.checkYtdlpStatus(),
     onUpdateYtdlp: () => ipc.updateYtdlp(),
+    onOpenYoutubeLogin: async () => {
+      try {
+        await ipc.openYoutubeLogin();
+      } catch (e) {
+        showToast(`打开登录窗口失败：${String(e)}`, 'error');
+      }
+    },
+    onImportCookies: async (content) => {
+      try {
+        await ipc.saveYtdlpCookies(content);
+        state.settings.ytdlpCookieSource = 'file';
+        showToast('已导入 Cookie（纯音频流将自动使用）', 'success');
+      } catch (e) {
+        showToast(`导入 Cookie 失败：${String(e)}`, 'error');
+      }
+    },
+    onClearCookies: async () => {
+      try {
+        await ipc.clearYtdlpCookies();
+        state.settings.ytdlpCookieSource = 'none';
+        showToast('已清除 yt-dlp Cookie', 'info');
+      } catch (e) {
+        showToast(`清除失败：${String(e)}`, 'error');
+      }
+    },
     onTestProxy: (pm, cp) => ipc.testProxy(pm, cp),
     onExportBackup: async () => {
       const json = await ipc.exportBackup();

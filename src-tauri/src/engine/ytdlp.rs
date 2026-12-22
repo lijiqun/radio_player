@@ -36,6 +36,10 @@ pub fn app_ytdlp_path(app_data_dir: &Path) -> PathBuf {
     }
 }
 
+pub fn cookies_file_path(app_data_dir: &Path) -> PathBuf {
+    app_data_dir.join("cookies.txt")
+}
+
 pub fn find_ytdlp(app_data_dir: &Path) -> Option<PathBuf> {
     let bin_name = if cfg!(windows) { "yt-dlp.exe" } else { "yt-dlp" };
 
@@ -228,6 +232,7 @@ async fn run_ytdlp_json(
     proxy_url: Option<&str>,
     js_runtime: Option<&str>,
     extractor_args: Option<&str>,
+    cookie_args: &[String],
     label: &str,
 ) -> Result<(Value, String, HashMap<String, String>), String> {
     let mut cmd = Command::new(ytdlp_path);
@@ -237,6 +242,9 @@ async fn run_ytdlp_json(
     }
     if let Some(ea) = extractor_args {
         cmd.args(["--extractor-args", ea]);
+    }
+    if !cookie_args.is_empty() {
+        cmd.args(cookie_args);
     }
     if let Some(p) = proxy_url {
         cmd.args(["--proxy", p]);
@@ -279,6 +287,7 @@ pub async fn resolve_audio_stream(
     video_id: &str,
     engine_mode: &str,
     proxy_url: Option<&str>,
+    cookie_source: &str,
     app_data_dir: &Path,
     local_port: u16,
     registry: &StreamRegistry,
@@ -310,7 +319,7 @@ pub async fn resolve_audio_stream(
                     title: None,
                     channel: None,
                     duration: None,
-                    fallback_reason: Some(format!("自动安装 yt-dlp 失败（{}），已切换内嵌兜底", e)),
+                    fallback_reason: Some(format!("自动安装 yt-dlp 失败（{}），已切至网页引擎", e)),
                 };
             }
             Err(_) => {
@@ -320,11 +329,27 @@ pub async fn resolve_audio_stream(
                     title: None,
                     channel: None,
                     duration: None,
-                    fallback_reason: Some("自动安装 yt-dlp 超时，已切换内嵌兜底".to_string()),
+                    fallback_reason: Some("自动安装 yt-dlp 超时，已切至网页引擎".to_string()),
                 };
             }
         },
     };
+
+    let mut cookie_args: Vec<String> = Vec::new();
+    match cookie_source.trim() {
+        "file" => {
+            let cf = cookies_file_path(app_data_dir);
+            if cf.is_file() {
+                cookie_args.push("--cookies".to_string());
+                cookie_args.push(cf.to_string_lossy().to_string());
+            }
+        }
+        "firefox" | "edge" | "chrome" | "brave" => {
+            cookie_args.push("--cookies-from-browser".to_string());
+            cookie_args.push(cookie_source.trim().to_string());
+        }
+        _ => {}
+    }
 
     let watch_url = format!("https://www.youtube.com/watch?v={}", video_id);
     let js_runtime = detect_js_runtime();
@@ -337,6 +362,7 @@ pub async fn resolve_audio_stream(
         proxy_url,
         js_runtime,
         None,
+        &cookie_args,
         "attempt1",
     )
     .await;
@@ -352,23 +378,28 @@ pub async fn resolve_audio_stream(
                 proxy_url,
                 None,
                 Some("youtube:player_client=android_vr,ios,web"),
+                &cookie_args,
                 "attempt2",
             )
             .await
             {
                 Ok(res) => res,
                 Err(second_err) => {
-                    let brief: String = format!("{} | {}", first_err, second_err)
-                        .chars()
-                        .take(90)
-                        .collect();
+                    let combined = format!("{} | {}", first_err, second_err);
+                    let lower = combined.to_lowercase();
+                    let reason = if lower.contains("sign in to confirm") || lower.contains("not a bot") {
+                        "代理节点触发 YouTube 校验，已自动切至网页引擎播放".to_string()
+                    } else {
+                        let brief: String = combined.chars().take(90).collect();
+                        format!("音频流解析失败（{}），已切至网页引擎", brief)
+                    };
                     return StreamResolveResult {
                         engine: "iframe".to_string(),
                         stream_url: None,
                         title: None,
                         channel: None,
                         duration: None,
-                        fallback_reason: Some(format!("音频流解析失败（{}），已切换内嵌兜底", brief)),
+                        fallback_reason: Some(reason),
                     };
                 }
             }

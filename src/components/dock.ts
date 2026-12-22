@@ -350,7 +350,7 @@ export class PlayerDock {
     } else if (snap.engine === 'stream') {
       this.engineTextEl.textContent = '音频流';
     } else {
-      this.engineTextEl.textContent = 'IFrame 兜底';
+      this.engineTextEl.textContent = '网页引擎';
     }
 
     if (prevId !== snap.item?.videoId || prevHadChapters !== hasChapters) {

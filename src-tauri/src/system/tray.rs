@@ -39,6 +39,8 @@ pub fn setup_tray(app: &AppHandle, engine_mode: &str, autostart_enabled: bool) -
 
     let proxy_settings = MenuItem::with_id(app, "proxy_settings", "网络代理与设置", true, None::<&str>)
         .map_err(|e| e.to_string())?;
+    let youtube_login = MenuItem::with_id(app, "youtube_login", "登录 YouTube 账号", true, None::<&str>)
+        .map_err(|e| e.to_string())?;
     let update_ytdlp = MenuItem::with_id(app, "update_ytdlp", "更新音频引擎 (yt-dlp)", true, None::<&str>)
         .map_err(|e| e.to_string())?;
     let sep3 = PredefinedMenuItem::separator(app).map_err(|e| e.to_string())?;
@@ -63,6 +65,7 @@ pub fn setup_tray(app: &AppHandle, engine_mode: &str, autostart_enabled: bool) -
             &sep2,
             &engine_sub,
             &proxy_settings,
+            &youtube_login,
             &update_ytdlp,
             &sep3,
             &autostart,
@@ -156,6 +159,9 @@ pub fn setup_tray(app: &AppHandle, engine_mode: &str, autostart_enabled: bool) -
                 }
                 "proxy_settings" => {
                     crate::window::show_panel_for_settings(app);
+                }
+                "youtube_login" => {
+                    let _ = crate::engine::web_player::open_login_window(app);
                 }
                 "update_ytdlp" => {
                     let app_clone = app.clone();

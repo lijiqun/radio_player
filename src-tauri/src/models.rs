@@ -92,6 +92,8 @@ pub struct AppSettings {
     pub pet_y: Option<f64>,
     #[serde(default)]
     pub pet_edge_docked: bool,
+    #[serde(default)]
+    pub ytdlp_cookie_source: String,
 }
 
 impl Default for AppSettings {
@@ -109,6 +111,7 @@ impl Default for AppSettings {
             pet_x: None,
             pet_y: None,
             pet_edge_docked: false,
+            ytdlp_cookie_source: String::new(),
         }
     }
 }

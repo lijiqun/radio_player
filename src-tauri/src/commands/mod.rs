@@ -408,9 +408,13 @@ pub async fn resolve_audio_stream(
     state: State<'_, AppState>,
     video_id: String,
 ) -> Result<crate::models::StreamResolveResult, String> {
-    let (engine_mode, proxy) = {
+    let (engine_mode, proxy, cookie_source) = {
         let guard = state.persisted.lock().await;
-        (guard.settings.engine_mode.clone(), resolve_effective_proxy(&guard.settings))
+        (
+            guard.settings.engine_mode.clone(),
+            resolve_effective_proxy(&guard.settings),
+            guard.settings.ytdlp_cookie_source.clone(),
+        )
     };
 
     let res = ytdlp::resolve_audio_stream(
@@ -418,6 +422,7 @@ pub async fn resolve_audio_stream(
         video_id.trim(),
         &engine_mode,
         proxy.as_deref(),
+        &cookie_source,
         &state.app_data_dir,
         state.local_port,
         &state.stream_registry,
@@ -688,6 +693,65 @@ pub async fn set_pet_edge_dock(
         let _ = storage::save_state_atomic(&state.state_path, &guard);
     }
     let _ = app.emit("pet:dock-changed", docked);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn web_player_load(
+    app: AppHandle,
+    video_id: String,
+    start_seconds: u64,
+    volume: u8,
+    muted: bool,
+) -> Result<(), String> {
+    crate::engine::web_player::load_video(&app, video_id.trim(), start_seconds, volume, muted)
+}
+
+#[tauri::command]
+pub fn web_player_cmd(app: AppHandle, cmd: String, arg: Option<f64>) -> Result<(), String> {
+    crate::engine::web_player::send_cmd(&app, &cmd, arg)
+}
+
+#[tauri::command]
+pub fn open_youtube_login(app: AppHandle) -> Result<(), String> {
+    crate::engine::web_player::open_login_window(&app)
+}
+
+#[tauri::command]
+pub async fn save_ytdlp_cookies(
+    state: State<'_, AppState>,
+    content: String,
+) -> Result<(), String> {
+    let trimmed = content.trim();
+    if trimmed.is_empty() {
+        return Err("Cookie 内容为空".to_string());
+    }
+    let path = ytdlp::cookies_file_path(&state.app_data_dir);
+    if let Some(parent) = path.parent() {
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|e| format!("创建数据目录失败: {}", e))?;
+    }
+    tokio::fs::write(&path, trimmed.as_bytes())
+        .await
+        .map_err(|e| format!("写入 Cookie 文件失败: {}", e))?;
+    let mut guard = state.persisted.lock().await;
+    guard.settings.ytdlp_cookie_source = "file".to_string();
+    storage::save_state_atomic(&state.state_path, &guard)?;
+    crate::diag::log("ytdlp", &format!("saved cookies.txt ({} bytes)", trimmed.len()));
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn clear_ytdlp_cookies(state: State<'_, AppState>) -> Result<(), String> {
+    let path = ytdlp::cookies_file_path(&state.app_data_dir);
+    if path.exists() {
+        let _ = tokio::fs::remove_file(&path).await;
+    }
+    let mut guard = state.persisted.lock().await;
+    guard.settings.ytdlp_cookie_source = "none".to_string();
+    storage::save_state_atomic(&state.state_path, &guard)?;
+    crate::diag::log("ytdlp", "cleared cookies.txt");
     Ok(())
 }
 

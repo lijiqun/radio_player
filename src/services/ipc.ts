@@ -58,6 +58,18 @@ export const ipc = {
     invoke<void>('move_pet_window', { physX, physY }),
   finishPetDrag: () => invoke<boolean>('finish_pet_drag'),
   setPetEdgeDock: (dock: boolean) => invoke<void>('set_pet_edge_dock', { dock }),
+  webPlayerLoad: (videoId: string, startSeconds: number, volume: number, muted: boolean) =>
+    invoke<void>('web_player_load', {
+      videoId,
+      startSeconds: Math.floor(startSeconds || 0),
+      volume: Math.min(100, Math.max(0, Math.round(volume))),
+      muted: !!muted,
+    }),
+  webPlayerCmd: (cmd: string, arg?: number) =>
+    invoke<void>('web_player_cmd', { cmd, arg: arg ?? null }),
+  openYoutubeLogin: () => invoke<void>('open_youtube_login'),
+  saveYtdlpCookies: (content: string) => invoke<void>('save_ytdlp_cookies', { content }),
+  clearYtdlpCookies: () => invoke<void>('clear_ytdlp_cookies'),
   logFrontendDiag: (windowLabel: string, message: string) =>
     invoke<void>('log_frontend_diag', { windowLabel, message }).catch(() => {}),
   quitApp: () => invoke<void>('quit_app'),

@@ -51,6 +51,7 @@ export interface AppSettings {
   petX: number | null;
   petY: number | null;
   petEdgeDocked: boolean;
+  ytdlpCookieSource?: string;
 }
 
 export interface PersistedState {
@@ -128,6 +129,7 @@ export function createDefaultPersistedState(): PersistedState {
       petX: null,
       petY: null,
       petEdgeDocked: false,
+      ytdlpCookieSource: 'none',
     },
     queue: [],
     qIndex: -1,

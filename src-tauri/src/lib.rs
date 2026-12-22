@@ -143,6 +143,14 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|win, event| {
+            // yt_web 登录/播放窗口点击关闭仅隐藏，保留登录态与后台播放
+            if win.label() == "yt_web" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = win.hide();
+                }
+                return;
+            }
             // 仅主面板失焦自动收起，不影响桌宠常驻与后台播放
             if win.label() == "panel" {
                 if let WindowEvent::Focused(false) = event {
@@ -195,6 +203,11 @@ pub fn run() {
             commands::move_pet_window,
             commands::finish_pet_drag,
             commands::set_pet_edge_dock,
+            commands::web_player_load,
+            commands::web_player_cmd,
+            commands::open_youtube_login,
+            commands::save_ytdlp_cookies,
+            commands::clear_ytdlp_cookies,
             commands::log_frontend_diag,
             commands::quit_app,
         ])

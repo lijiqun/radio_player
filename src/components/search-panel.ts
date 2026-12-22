@@ -31,6 +31,9 @@ export interface SearchPanelHandlers {
   }) => void;
   onCheckYtdlp: () => Promise<{ installed: boolean; version: string | null }>;
   onUpdateYtdlp: () => Promise<{ installed: boolean; version: string | null }>;
+  onOpenYoutubeLogin: () => Promise<void>;
+  onImportCookies: (content: string) => Promise<void>;
+  onClearCookies: () => Promise<void>;
   onTestProxy: (proxyMode: ProxyMode, customProxy: string) => Promise<{ ok: boolean; message: string }>;
   onExportBackup: () => Promise<void>;
   onImportBackup: (json: string) => Promise<void>;
@@ -56,6 +59,7 @@ export class SearchPanel {
   private proxyTestBtn: HTMLButtonElement;
   private gearBtn: HTMLButtonElement;
   private fileInputEl: HTMLInputElement;
+  private cookieFileInputEl: HTMLInputElement;
 
   private handlers: SearchPanelHandlers;
   private searchOriginal: Track[] = [];
@@ -127,6 +131,13 @@ export class SearchPanel {
           <button class="rp-mini-btn rp-ytdlp-upd">下载/更新</button>
         </div>
         <div class="rp-set-row">
+          <span class="rp-set-label">YouTube</span>
+          <button class="rp-mini-btn rp-yt-login">登录账号</button>
+          <button class="rp-mini-btn rp-yt-cookie-imp">导入Cookie</button>
+          <button class="rp-mini-btn rp-yt-cookie-clr">清除</button>
+          <input class="rp-cookie-file" type="file" accept=".txt" style="display:none" />
+        </div>
+        <div class="rp-set-row">
           <span class="rp-set-label">API Key</span>
           <input class="rp-input rp-api-in" type="password" placeholder="可选，搜索兜底" />
         </div>
@@ -155,6 +166,7 @@ export class SearchPanel {
     this.proxyTestBtn = this.el.querySelector('.rp-proxy-test')!;
     this.gearBtn = this.el.querySelector('.rp-gear')!;
     this.fileInputEl = this.el.querySelector('.rp-imp-file')!;
+    this.cookieFileInputEl = this.el.querySelector('.rp-cookie-file')!;
 
     this.bindEvents();
   }
@@ -292,6 +304,22 @@ export class SearchPanel {
         this.ytdlpBtn.textContent = '下载/更新';
       }
     });
+    this.settingsEl.querySelector('.rp-yt-login')!.addEventListener('click', () => {
+      void this.handlers.onOpenYoutubeLogin();
+    });
+    this.settingsEl.querySelector('.rp-yt-cookie-imp')!.addEventListener('click', () => {
+      this.cookieFileInputEl.click();
+    });
+    this.cookieFileInputEl.addEventListener('change', async () => {
+      const file = this.cookieFileInputEl.files?.[0];
+      if (!file) return;
+      const text = await file.text();
+      await this.handlers.onImportCookies(text);
+      this.cookieFileInputEl.value = '';
+    });
+    this.settingsEl.querySelector('.rp-yt-cookie-clr')!.addEventListener('click', () => {
+      void this.handlers.onClearCookies();
+    });
     this.settingsEl.querySelector('.rp-exp-btn')!.addEventListener('click', () => {
       void this.handlers.onExportBackup();
     });
@@ -360,7 +388,7 @@ export class SearchPanel {
   async refreshYtdlpStatus(): Promise<void> {
     try {
       const st = await this.handlers.onCheckYtdlp();
-      this.ytdlpVerEl.textContent = st.installed ? `v${st.version || 'ok'}` : '未安装（使用 IFrame 兜底）';
+      this.ytdlpVerEl.textContent = st.installed ? `v${st.version || 'ok'}` : '未安装（使用网页引擎）';
       this.ytdlpVerEl.title = st.version || '未检测到 yt-dlp';
     } catch {
       this.ytdlpVerEl.textContent = '检测失败';

@@ -16,7 +16,7 @@ pub const GAP: f64 = 8.0;
 #[cfg(windows)]
 const WEBVIEW2_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
 
-fn apply_platform_webview_args<'a, R: tauri::Runtime, M: tauri::Manager<R>>(
+pub(crate) fn apply_platform_webview_args<'a, R: tauri::Runtime, M: tauri::Manager<R>>(
     builder: WebviewWindowBuilder<'a, R, M>,
 ) -> WebviewWindowBuilder<'a, R, M> {
     #[cfg(windows)]
