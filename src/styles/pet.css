@@ -528,23 +528,244 @@ body {
   inset: 8px;
 }
 
-.chiba-stage[data-display='playing']:hover .play-body {
-  transform-origin: 50% 90%;
-  animation: bodyMicroBreath 3.6s ease-in-out infinite;
-}
-
-.chiba-stage[data-display='playing']:hover .play-tail {
-  transform-origin: 73.5% 75%;
-  animation: tailWagCalm 2.8s ease-in-out infinite;
-}
-
-.chiba-stage[data-display='playing'] .play-head {
+.chiba-stage[data-pet-style='full'][data-display='playing'] .play-head {
   transform-origin: 46% 54%;
+  animation: headGroove 1.9s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+.chiba-stage[data-pet-style='full'][data-display='playing'] .play-body {
+  transform-origin: 50% 92%;
+  animation: bodyGroove 1.9s cubic-bezier(0.45, 0.05, 0.55, 0.95) 0.14s infinite;
+}
+
+.chiba-stage[data-pet-style='full'][data-display='playing'] .play-tail {
+  transform-origin: 73.5% 75%;
+  animation: tailWagHappy 2.2s ease-in-out infinite;
+}
+
+.chiba-stage[data-pet-style='full'][data-display='playing'] .play-notes {
+  animation: notesFloat 3s ease-in-out infinite;
+}
+
+/* 换肤预览态保持稳定柔和展示，避免小剧场遮挡耳机与围巾配色 */
+.chiba-stage[data-preview='1'] .play-head {
   animation: headNodBeat 3.2s ease-in-out infinite;
 }
 
-.chiba-stage[data-display='playing'] .play-notes {
-  animation: notesDrift 4.2s ease-in-out infinite;
+.chiba-stage[data-preview='1'] .play-body,
+.chiba-stage[data-preview='1'] .play-tail {
+  animation: none;
+}
+
+/* 大柴犬听歌互动道具层（默认透明零重绘，仅 data-action 触发单次 GPU 合成动画） */
+.play-props {
+  position: absolute;
+  inset: -6px;
+  z-index: 4;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.prop-yarn-ball,
+.prop-shiba-paw,
+.prop-butterfly,
+.prop-fx-sparkle,
+.prop-heart,
+.prop-note {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.prop-yarn-ball {
+  left: 4px;
+  bottom: 5px;
+  width: 20px;
+  height: 20px;
+  transform-origin: 10px 10px;
+}
+
+.prop-shiba-paw {
+  left: 19px;
+  bottom: 8px;
+  width: 17px;
+  height: 17px;
+  transform-origin: 50% 20%;
+}
+
+.prop-butterfly {
+  left: 4px;
+  top: 8px;
+  width: 20px;
+  height: 16px;
+  transform-origin: center;
+}
+
+.bf-wing-l {
+  transform-box: fill-box;
+  transform-origin: right center;
+}
+
+.bf-wing-r {
+  transform-box: fill-box;
+  transform-origin: left center;
+}
+
+.prop-fx-sparkle {
+  right: 4px;
+  top: 6px;
+  font-size: 13px;
+  line-height: 1;
+  color: #ffe082;
+  text-shadow: 0 0 4px rgba(77, 43, 25, 0.55);
+}
+
+.prop-heart {
+  font-size: 11px;
+  line-height: 1;
+  color: #ff7eb3;
+  text-shadow: 0 1px 2px rgba(77, 43, 25, 0.35);
+}
+
+.prop-heart-a {
+  left: 8px;
+  top: 20px;
+}
+
+.prop-heart-b {
+  right: 9px;
+  top: 14px;
+}
+
+.prop-note {
+  font-size: 12px;
+  line-height: 1;
+  font-weight: 700;
+  color: var(--pet-accent);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+.prop-note-a {
+  left: 16px;
+  top: 2px;
+}
+
+.prop-note-b {
+  right: 14px;
+  top: 0;
+}
+
+/* 1. 玩毛线球（3.6s）：滚入 -> 拍弹两次 -> 抛物线旋飞滚离 */
+.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-yarn'] .play-head {
+  animation: yarnHeadTrack 3.6s ease-in-out forwards;
+}
+
+.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-yarn'] .play-body {
+  animation: yarnBodyPounce 3.6s ease-in-out forwards;
+}
+
+.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-yarn'] .play-tail {
+  animation: tailWagExcited 0.42s ease-in-out infinite;
+}
+
+.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-yarn'] .prop-yarn-ball {
+  animation: yarnBallPlay 3.6s cubic-bezier(0.32, 0.08, 0.24, 1) forwards;
+}
+
+.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-yarn'] .prop-shiba-paw {
+  animation: shibaPawPat 3.6s ease-in-out forwards;
+}
+
+/* 2. 歪头卖萌（2.8s）：左右歪头停顿 + 星星闪烁 */
+.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-tilt'] .play-head {
+  animation: tiltHeadCute 2.8s cubic-bezier(0.34, 1.35, 0.64, 1) forwards;
+}
+
+.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-tilt'] .play-body {
+  animation: tiltBodyLean 2.8s ease-in-out forwards;
+}
+
+.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-tilt'] .play-tail {
+  animation: tailWagExcited 0.48s ease-in-out infinite;
+}
+
+.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-tilt'] .prop-fx-sparkle {
+  animation: sparklePop 2.6s ease-out forwards;
+}
+
+/* 3. 开心小跳（2.2s）：预备下蹲 -> 连跳两下 + 滞后惯性点头 + 双音符 */
+.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-bounce'] .play-body {
+  animation: bounceBodyJoy 2.2s cubic-bezier(0.28, 0.84, 0.42, 1) forwards;
+}
+
+.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-bounce'] .play-head {
+  animation: bounceHeadJoy 2.2s cubic-bezier(0.28, 0.84, 0.42, 1) 0.05s forwards;
+}
+
+.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-bounce'] .play-tail {
+  animation: tailWagExcited 0.36s ease-in-out infinite;
+}
+
+.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-bounce'] .prop-note-a {
+  animation: burstNoteA 2.1s ease-out forwards;
+}
+
+.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-bounce'] .prop-note-b {
+  animation: burstNoteB 2.1s ease-out 0.16s forwards;
+}
+
+/* 4. 追小蝴蝶（3.4s）：蝴蝶翩跹飞过鼻尖，柴犬抬头左->中->右追踪 */
+.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-butterfly'] .play-head {
+  animation: butterflyHeadTrack 3.4s ease-in-out forwards;
+}
+
+.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-butterfly'] .play-body {
+  animation: butterflyBodyEager 3.4s ease-in-out forwards;
+}
+
+.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-butterfly'] .play-tail {
+  animation: tailWagExcited 0.42s ease-in-out infinite;
+}
+
+.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-butterfly'] .prop-butterfly {
+  animation: butterflyArc 3.4s cubic-bezier(0.4, 0.1, 0.3, 0.95) forwards;
+}
+
+.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-butterfly'] .bf-wing-l,
+.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-butterfly'] .bf-wing-r {
+  animation: bfWingFlap 0.24s ease-in-out infinite alternate;
+}
+
+/* 5. 摇摆撒娇（2.8s）：柔润 8 字摇摆 + 双颊粉心浮升 */
+.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-snuggle'] .play-head {
+  animation: snuggleHeadSway 2.8s ease-in-out forwards;
+}
+
+.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-snuggle'] .play-body {
+  animation: snuggleBodySway 2.8s ease-in-out forwards;
+}
+
+.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-snuggle'] .play-tail {
+  animation: tailWagHappy 1.35s ease-in-out infinite;
+}
+
+.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-snuggle'] .prop-heart-a {
+  animation: heartDriftA 2.5s ease-out forwards;
+}
+
+.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-snuggle'] .prop-heart-b {
+  animation: heartDriftB 2.5s ease-out 0.26s forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chiba-stage[data-pet-style='full'][data-display='playing'] .play-head,
+  .chiba-stage[data-pet-style='full'][data-display='playing'] .play-body,
+  .chiba-stage[data-pet-style='full'][data-display='playing'] .play-tail,
+  .chiba-stage[data-pet-style='full'][data-display='playing'] .play-notes,
+  .chiba-stage[data-pet-style='full'][data-display='playing'] .play-props * {
+    animation: none !important;
+  }
 }
 
 /* ═════════════════ 3. 暂停休息（静帧自然眨眼，悬停摇尾/呼吸/浮气泡） ═════════════════ */
@@ -846,6 +1067,480 @@ body {
   }
   70% {
     transform: translateY(-1px) rotate(3deg);
+  }
+}
+
+/* ── 大柴犬常驻听歌律动关键帧 ── */
+@keyframes headGroove {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(-3.2deg);
+  }
+  25% {
+    transform: translateY(1.8px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(0px) rotate(3.2deg);
+  }
+  75% {
+    transform: translateY(1.8px) rotate(0deg);
+  }
+}
+
+@keyframes bodyGroove {
+  0%,
+  100% {
+    transform: scale(1, 1);
+  }
+  25%,
+  75% {
+    transform: scale(1.024, 0.976);
+  }
+  50% {
+    transform: scale(0.992, 1.012);
+  }
+}
+
+@keyframes tailWagHappy {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  18% {
+    transform: rotate(-9deg);
+  }
+  36% {
+    transform: rotate(12deg);
+  }
+  54% {
+    transform: rotate(-6deg);
+  }
+  72% {
+    transform: rotate(9deg);
+  }
+}
+
+@keyframes tailWagExcited {
+  0%,
+  100% {
+    transform: rotate(-11deg);
+  }
+  50% {
+    transform: rotate(15deg);
+  }
+}
+
+@keyframes notesFloat {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-1.5deg);
+    opacity: 0.85;
+  }
+  50% {
+    transform: translateY(-3px) rotate(2deg);
+    opacity: 1;
+  }
+}
+
+/* ── 1. 玩毛线球（3.6s） ── */
+@keyframes yarnBallPlay {
+  0% {
+    opacity: 0;
+    transform: translate(-10px, 2px) rotate(-120deg) scale(0.8);
+  }
+  14% {
+    opacity: 1;
+    transform: translate(8px, 1px) rotate(40deg) scale(1);
+  }
+  26% {
+    opacity: 1;
+    transform: translate(9px, 1px) rotate(60deg) scale(1.06, 0.9);
+  }
+  42% {
+    opacity: 1;
+    transform: translate(22px, -11px) rotate(250deg) scale(1);
+  }
+  54% {
+    opacity: 1;
+    transform: translate(31px, 1px) rotate(390deg) scale(1.08, 0.88);
+  }
+  68% {
+    opacity: 1;
+    transform: translate(18px, -15px) rotate(560deg) scale(1);
+  }
+  80% {
+    opacity: 1;
+    transform: translate(8px, 1px) rotate(680deg) scale(1.06, 0.92);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(48px, 4px) rotate(940deg) scale(0.72);
+  }
+}
+
+@keyframes shibaPawPat {
+  0%,
+  18% {
+    opacity: 0;
+    transform: translate(2px, 6px) rotate(12deg) scale(0.72);
+  }
+  24% {
+    opacity: 1;
+    transform: translate(-6px, 0px) rotate(-18deg) scale(1);
+  }
+  32% {
+    opacity: 1;
+    transform: translate(-9px, 5px) rotate(-26deg) scale(1.05, 0.94);
+  }
+  44% {
+    opacity: 0;
+    transform: translate(0px, 6px) rotate(6deg) scale(0.8);
+  }
+  72% {
+    opacity: 0;
+    transform: translate(2px, 6px) rotate(10deg) scale(0.72);
+  }
+  78% {
+    opacity: 1;
+    transform: translate(-8px, 0px) rotate(-22deg) scale(1);
+  }
+  84% {
+    opacity: 1;
+    transform: translate(-11px, 5px) rotate(-28deg) scale(1.04, 0.94);
+  }
+  94%,
+  100% {
+    opacity: 0;
+    transform: translate(2px, 6px) rotate(12deg) scale(0.72);
+  }
+}
+
+@keyframes yarnHeadTrack {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  16% {
+    transform: translate(-1.5px, 2.5px) rotate(-8deg);
+  }
+  28% {
+    transform: translate(-1px, 3px) rotate(-5deg);
+  }
+  46% {
+    transform: translate(1.8px, 1px) rotate(7deg);
+  }
+  62% {
+    transform: translate(2px, 2.2px) rotate(9deg);
+  }
+  78% {
+    transform: translate(-1.2px, 3px) rotate(-7deg);
+  }
+  92% {
+    transform: translate(2.2px, 1.4px) rotate(8deg);
+  }
+}
+
+@keyframes yarnBodyPounce {
+  0%,
+  100% {
+    transform: scale(1, 1) rotate(0deg);
+  }
+  22% {
+    transform: translateX(-1px) scale(1.03, 0.96) rotate(-2deg);
+  }
+  30% {
+    transform: translateX(-1.5px) scale(1.04, 0.95) rotate(-3deg);
+  }
+  52% {
+    transform: translateX(1.5px) scale(1.01, 1.01) rotate(2deg);
+  }
+  78% {
+    transform: translateX(-1.2px) scale(1.04, 0.95) rotate(-2.5deg);
+  }
+  92% {
+    transform: translateX(1px) scale(1.01, 0.99) rotate(1.5deg);
+  }
+}
+
+/* ── 2. 歪头卖萌（2.8s） ── */
+@keyframes tiltHeadCute {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  12% {
+    transform: translateY(1px) rotate(-3deg);
+  }
+  28%,
+  46% {
+    transform: translate(1.8px, 0.5px) rotate(14deg);
+  }
+  64%,
+  80% {
+    transform: translate(-1.8px, 0.6px) rotate(-11deg);
+  }
+  92% {
+    transform: translateY(0.8px) rotate(3deg);
+  }
+}
+
+@keyframes tiltBodyLean {
+  0%,
+  100% {
+    transform: rotate(0deg) scale(1, 1);
+  }
+  34%,
+  46% {
+    transform: rotate(3.2deg) scale(1.02, 0.98);
+  }
+  68%,
+  80% {
+    transform: rotate(-2.8deg) scale(1.02, 0.98);
+  }
+}
+
+@keyframes sparklePop {
+  0%,
+  18% {
+    opacity: 0;
+    transform: scale(0.3) rotate(-20deg);
+  }
+  30% {
+    opacity: 1;
+    transform: scale(1.18) rotate(12deg);
+  }
+  44% {
+    opacity: 0.7;
+    transform: scale(0.88) rotate(-8deg);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.12) rotate(18deg);
+  }
+  82%,
+  100% {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.4) rotate(35deg);
+  }
+}
+
+/* ── 3. 开心小跳（2.2s） ── */
+@keyframes bounceBodyJoy {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  12% {
+    transform: translateY(1.2px) scale(1.07, 0.92);
+  }
+  28% {
+    transform: translateY(-5.5px) scale(0.95, 1.06);
+  }
+  44% {
+    transform: translateY(1px) scale(1.06, 0.93);
+  }
+  58% {
+    transform: translateY(-3.5px) scale(0.97, 1.04);
+  }
+  74% {
+    transform: translateY(0.8px) scale(1.04, 0.96);
+  }
+  88% {
+    transform: translateY(-0.5px) scale(0.99, 1.01);
+  }
+}
+
+@keyframes bounceHeadJoy {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  12% {
+    transform: translateY(2px) rotate(-2deg);
+  }
+  28% {
+    transform: translateY(-6px) rotate(4deg);
+  }
+  44% {
+    transform: translateY(1.6px) rotate(-3deg);
+  }
+  58% {
+    transform: translateY(-4px) rotate(3.5deg);
+  }
+  74% {
+    transform: translateY(1.2px) rotate(-2deg);
+  }
+}
+
+@keyframes burstNoteA {
+  0%,
+  20% {
+    opacity: 0;
+    transform: translate(0, 6px) scale(0.5);
+  }
+  38% {
+    opacity: 1;
+    transform: translate(-4px, -2px) scale(1.08) rotate(-10deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-7px, -11px) scale(0.75) rotate(-18deg);
+  }
+}
+
+@keyframes burstNoteB {
+  0%,
+  22% {
+    opacity: 0;
+    transform: translate(0, 6px) scale(0.5);
+  }
+  42% {
+    opacity: 1;
+    transform: translate(4px, -2px) scale(1.06) rotate(12deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(7px, -12px) scale(0.75) rotate(22deg);
+  }
+}
+
+/* ── 4. 追小蝴蝶（3.4s） ── */
+@keyframes butterflyArc {
+  0% {
+    opacity: 0;
+    transform: translate(-8px, 10px) rotate(-12deg) scale(0.75);
+  }
+  14% {
+    opacity: 1;
+    transform: translate(8px, 4px) rotate(8deg) scale(1);
+  }
+  36% {
+    opacity: 1;
+    transform: translate(22px, 14px) rotate(-10deg) scale(1.02);
+  }
+  54% {
+    opacity: 1;
+    transform: translate(31px, 6px) rotate(12deg) scale(1);
+  }
+  76% {
+    opacity: 1;
+    transform: translate(42px, 0px) rotate(-8deg) scale(0.96);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(56px, -8px) rotate(14deg) scale(0.7);
+  }
+}
+
+@keyframes bfWingFlap {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0.32);
+  }
+}
+
+@keyframes butterflyHeadTrack {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  18% {
+    transform: translate(-1.8px, -0.5px) rotate(-8deg);
+  }
+  42% {
+    transform: translate(0px, 1.8px) rotate(-2deg);
+  }
+  62% {
+    transform: translate(1.8px, 0.2px) rotate(7deg);
+  }
+  84% {
+    transform: translate(2.2px, -1.2px) rotate(10deg);
+  }
+}
+
+@keyframes butterflyBodyEager {
+  0%,
+  100% {
+    transform: rotate(0deg) scale(1, 1);
+  }
+  36% {
+    transform: translateY(-0.5px) rotate(-2deg) scale(1.02, 0.99);
+  }
+  68% {
+    transform: translateY(-1px) rotate(2.5deg) scale(0.99, 1.02);
+  }
+}
+
+/* ── 5. 摇摆撒娇（2.8s） ── */
+@keyframes snuggleHeadSway {
+  0%,
+  100% {
+    transform: translate(0, 0) rotate(0deg);
+  }
+  20% {
+    transform: translate(-1.8px, 1.4px) rotate(-6.5deg);
+  }
+  40% {
+    transform: translate(1.8px, 1px) rotate(6.5deg);
+  }
+  60% {
+    transform: translate(-1.6px, 1.5px) rotate(-5.5deg);
+  }
+  80% {
+    transform: translate(1.6px, 1.1px) rotate(5.5deg);
+  }
+}
+
+@keyframes snuggleBodySway {
+  0%,
+  100% {
+    transform: rotate(0deg) scale(1, 1);
+  }
+  20% {
+    transform: rotate(-3.5deg) scale(1.025, 0.975);
+  }
+  40% {
+    transform: rotate(3.5deg) scale(1.015, 0.99);
+  }
+  60% {
+    transform: rotate(-3deg) scale(1.025, 0.975);
+  }
+  80% {
+    transform: rotate(3deg) scale(1.015, 0.99);
+  }
+}
+
+@keyframes heartDriftA {
+  0%,
+  10% {
+    opacity: 0;
+    transform: translate(0, 6px) scale(0.5);
+  }
+  30% {
+    opacity: 1;
+    transform: translate(-3px, -1px) scale(1.1) rotate(-10deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-6px, -14px) scale(0.8) rotate(-16deg);
+  }
+}
+
+@keyframes heartDriftB {
+  0%,
+  10% {
+    opacity: 0;
+    transform: translate(0, 6px) scale(0.5);
+  }
+  32% {
+    opacity: 1;
+    transform: translate(3px, -2px) scale(1.06) rotate(10deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(6px, -15px) scale(0.8) rotate(16deg);
   }
 }
 

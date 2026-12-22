@@ -103,6 +103,14 @@ const RING_CY = 60;
 const RING_RADIUS = 54;
 const RING_CIRCUMFERENCE = +(2 * Math.PI * RING_RADIUS).toFixed(2);
 
+const PLAY_ACTIONS = [
+  { name: 'act-yarn', durationMs: 3600 },
+  { name: 'act-tilt', durationMs: 2800 },
+  { name: 'act-bounce', durationMs: 2200 },
+  { name: 'act-butterfly', durationMs: 3400 },
+  { name: 'act-snuggle', durationMs: 2800 },
+] as const;
+
 function resolveSkinRig(themeId: string): SkinRig {
   return SKIN_RIG_MAP[themeId] || SKIN_RIG_MAP.dark;
 }
@@ -200,6 +208,45 @@ function buildFullRigMarkup(): string {
             <img class="rig-layer play-body" src="${skinDarkBody}" alt="" draggable="false" />
             <img class="rig-layer play-head" src="${skinDarkHead}" alt="柴音音听歌" draggable="false" />
             <img class="rig-layer play-notes" src="${skinDarkNotes}" alt="" draggable="false" />
+            <div class="play-props" aria-hidden="true">
+              <svg class="prop-yarn-ball" viewBox="0 0 24 24" width="20" height="20" xmlns="http://www.w3.org/2000/svg">
+                <path d="M18.5 18.2c2.2 1.1 3.2 0.2 3.8-1.4" fill="none" stroke="var(--pet-accent)" stroke-width="2" stroke-linecap="round"/>
+                <path d="M18.5 18.2c2.2 1.1 3.2 0.2 3.8-1.4" fill="none" stroke="#4D2B19" stroke-width="0.7" stroke-linecap="round" opacity="0.65"/>
+                <circle cx="11.5" cy="12.5" r="8.2" fill="var(--pet-accent)" stroke="#4D2B19" stroke-width="1.5"/>
+                <ellipse cx="9" cy="9.2" rx="2.6" ry="1.4" transform="rotate(-28 9 9.2)" fill="#FFFFFF" opacity="0.34"/>
+                <path d="M4.8 11.4c4.2-1.8 9.2-1.6 13.8 1.2" fill="none" stroke="#4D2B19" stroke-width="1.15" stroke-linecap="round" opacity="0.7"/>
+                <path d="M6.4 16.2c3.2-3.2 7.2-5.4 11.4-6.2" fill="none" stroke="#4D2B19" stroke-width="1.1" stroke-linecap="round" opacity="0.65"/>
+                <path d="M8.8 5.2c0.2 4.6 1.6 9.8 5.2 14.4" fill="none" stroke="#4D2B19" stroke-width="1.1" stroke-linecap="round" opacity="0.65"/>
+              </svg>
+              <svg class="prop-shiba-paw" viewBox="0 0 24 24" width="17" height="17" xmlns="http://www.w3.org/2000/svg">
+                <path d="M6 5c0-1.5 12-1.5 12 0l1.2 9.4c0.3 3.4-2.4 5.8-7.2 5.8s-7.5-2.4-7.2-5.8z" fill="#FCE5C8" stroke="#4D2B19" stroke-width="1.6" stroke-linejoin="round"/>
+                <path d="M6.4 6.2h11.2l0.6 4.4c-3.8-1.4-8.4-1.4-12.4 0z" fill="#E8A866"/>
+                <ellipse cx="12" cy="14.8" rx="3.2" ry="2.2" fill="#F59E9E"/>
+                <circle cx="8.6" cy="12" r="1.2" fill="#F59E9E"/>
+                <circle cx="12" cy="11.2" r="1.25" fill="#F59E9E"/>
+                <circle cx="15.4" cy="12" r="1.2" fill="#F59E9E"/>
+              </svg>
+              <svg class="prop-butterfly" viewBox="0 0 24 20" width="20" height="16" xmlns="http://www.w3.org/2000/svg">
+                <g class="bf-wing-l">
+                  <path d="M12 10C9.5 3.5 2.5 2.8 3.2 8.2c0.4 2.8 3.4 4.2 8.8 1.8z" fill="#FFE082" stroke="#4D2B19" stroke-width="1.3" stroke-linejoin="round"/>
+                  <path d="M12 10.6c-2.6 0.4-6.8 2.2-5.4 5.2 1 2.2 4.6 1 5.4-5.2z" fill="#FFB74D" stroke="#4D2B19" stroke-width="1.2" stroke-linejoin="round"/>
+                </g>
+                <g class="bf-wing-r">
+                  <path d="M12 10c2.5-6.5 9.5-7.2 8.8-1.8-0.4 2.8-3.4 4.2-8.8 1.8z" fill="#FFE082" stroke="#4D2B19" stroke-width="1.3" stroke-linejoin="round"/>
+                  <path d="M12 10.6c2.6 0.4 6.8 2.2 5.4 5.2-1 2.2-4.6 1-5.4-5.2z" fill="#FFB74D" stroke="#4D2B19" stroke-width="1.2" stroke-linejoin="round"/>
+                </g>
+                <ellipse cx="12" cy="10.4" rx="1.2" ry="3.8" fill="#4D2B19"/>
+              </svg>
+              <span class="prop-fx-sparkle">✦</span>
+              <span class="prop-fx-hearts">
+                <span class="prop-heart prop-heart-a">♥</span>
+                <span class="prop-heart prop-heart-b">♥</span>
+              </span>
+              <span class="prop-fx-notes">
+                <span class="prop-note prop-note-a">♪</span>
+                <span class="prop-note prop-note-b">♫</span>
+              </span>
+            </div>
           </div>
         </div>
 
@@ -307,6 +354,10 @@ export class ChibaPet {
   private pokeTimer: number | null = null;
   private pokeIdx = 0;
   private blinkTimer: number | null = null;
+  private actionTimer: number | null = null;
+  private actionClearTimer: number | null = null;
+  private activeAction: string | null = null;
+  private lastActionIdx = -1;
   private state: PetVisualState = 'idle';
   private playbackStatus: Exclude<PetVisualState, 'edge-peek'> = 'idle';
   private petStyle: PetStyleMode = 'mini';
@@ -383,6 +434,84 @@ export class ChibaPet {
     this.stage.dataset.display = isPreviewing ? 'playing' : this.state;
     this.stage.dataset.playState = isPreviewing ? 'playing' : this.playbackStatus;
     this.syncBlinkLoop();
+    this.syncActionLoop();
+  }
+
+  private canRunPlayAction(): boolean {
+    return (
+      this.petStyle === 'full' &&
+      this.stage.dataset.display === 'playing' &&
+      this.stage.dataset.preview !== '1'
+    );
+  }
+
+  private clearActiveAction(): void {
+    if (this.actionClearTimer !== null) {
+      window.clearTimeout(this.actionClearTimer);
+      this.actionClearTimer = null;
+    }
+    if (this.activeAction !== null) {
+      this.activeAction = null;
+      delete this.stage.dataset.action;
+    }
+  }
+
+  private stopActionLoop(): void {
+    if (this.actionTimer !== null) {
+      window.clearTimeout(this.actionTimer);
+      this.actionTimer = null;
+    }
+    this.clearActiveAction();
+  }
+
+  private playActionByIndex(idx: number): void {
+    const act = PLAY_ACTIONS[idx % PLAY_ACTIONS.length];
+    this.clearActiveAction();
+    void this.stage.offsetWidth;
+    this.lastActionIdx = idx % PLAY_ACTIONS.length;
+    this.activeAction = act.name;
+    this.stage.dataset.action = act.name;
+    this.actionClearTimer = window.setTimeout(() => {
+      this.actionClearTimer = null;
+      this.activeAction = null;
+      delete this.stage.dataset.action;
+      if (this.canRunPlayAction()) {
+        this.scheduleNextAction(false);
+      }
+    }, act.durationMs);
+  }
+
+  private scheduleNextAction(initial = false): void {
+    if (this.actionTimer !== null) {
+      window.clearTimeout(this.actionTimer);
+      this.actionTimer = null;
+    }
+    if (!this.canRunPlayAction()) return;
+    const delay = initial
+      ? 2600 + Math.floor(Math.random() * 1400)
+      : 5200 + Math.floor(Math.random() * 3400);
+    this.actionTimer = window.setTimeout(() => {
+      this.actionTimer = null;
+      if (!this.canRunPlayAction()) return;
+      let nextIdx: number;
+      if (initial && this.lastActionIdx === -1) {
+        nextIdx = Math.random() < 0.65 ? 0 : Math.floor(Math.random() * PLAY_ACTIONS.length);
+      } else {
+        const candidates = PLAY_ACTIONS.map((_, i) => i).filter((i) => i !== this.lastActionIdx);
+        nextIdx = candidates[Math.floor(Math.random() * candidates.length)];
+      }
+      this.playActionByIndex(nextIdx);
+    }, delay);
+  }
+
+  private syncActionLoop(): void {
+    if (!this.canRunPlayAction()) {
+      this.stopActionLoop();
+      return;
+    }
+    if (this.activeAction === null && this.actionTimer === null) {
+      this.scheduleNextAction(true);
+    }
   }
 
   private needsBlink(): boolean {
@@ -475,8 +604,18 @@ export class ChibaPet {
     this.stage.style.setProperty('--drag-tilt', `${tiltDeg.toFixed(1)}deg`);
   }
 
-  /** 右键“逗逗它”互动：轮换 3 种俏皮反应并飘起一颗轻盈小图标，零常驻开销 */
+  /** 右键“逗逗它”互动：大柴犬听歌态直接轮播下一套小剧场，其余态轮换 3 种俏皮反应 */
   triggerPoke(): void {
+    if (this.canRunPlayAction()) {
+      if (this.actionTimer !== null) {
+        window.clearTimeout(this.actionTimer);
+        this.actionTimer = null;
+      }
+      const nextIdx = (this.lastActionIdx + 1) % PLAY_ACTIONS.length;
+      this.playActionByIndex(nextIdx);
+      return;
+    }
+
     const reactions = ['rp-poke-happy', 'rp-poke-shy', 'rp-poke-hop'] as const;
     const symbols = ['♥', '✦', '♪', '♡', '🐾'] as const;
     const reaction = reactions[this.pokeIdx % reactions.length];
