@@ -30,6 +30,13 @@ window.addEventListener('error', (ev) => {
 window.addEventListener('unhandledrejection', (ev) => {
   void ipc.logFrontendDiag('panel', `unhandledrejection: ${String(ev.reason)}`);
 });
+document.addEventListener('contextmenu', (e) => {
+  const el = e.target as HTMLElement | null;
+  if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) {
+    return;
+  }
+  e.preventDefault();
+});
 
 async function fetchBootstrapWithRetry(maxAttempts = 5, delayMs = 200) {
   let lastErr: unknown;

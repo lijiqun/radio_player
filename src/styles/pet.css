@@ -106,6 +106,63 @@ body {
   animation: chibaSoftPress 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
+/* 右键“逗逗它”互动反应（仅触发瞬间播放 0.78s，零常驻开销） */
+.chiba-stage.rp-poke-happy .chiba-rig-wrap {
+  animation: chibaPokeHappy 0.68s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.chiba-stage.rp-poke-happy .play-tail,
+.chiba-stage.rp-poke-happy .idle-tail,
+.chiba-stage.rp-poke-happy .paused-tail,
+.chiba-stage.rp-poke-happy .loading-tail {
+  animation: tailWagBurst 0.16s ease-in-out 4 alternate !important;
+}
+
+.chiba-stage.rp-poke-happy .play-head {
+  animation: headNodJoy 0.32s ease-in-out 2 !important;
+}
+
+.chiba-stage.rp-poke-shy .chiba-rig-wrap {
+  animation: chibaPokeShy 0.66s ease-in-out;
+}
+
+.chiba-stage[data-display='edge-peek'].rp-poke-shy .edge-inner {
+  transform: translateX(-5px);
+}
+
+.chiba-stage.rp-poke-hop .chiba-rig-wrap {
+  animation: chibaPokeHop 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.chiba-stage.rp-poke-hop .play-tail,
+.chiba-stage.rp-poke-hop .idle-tail,
+.chiba-stage.rp-poke-hop .paused-tail,
+.chiba-stage.rp-poke-hop .loading-tail {
+  animation: tailWagBurst 0.18s ease-in-out 3 alternate !important;
+}
+
+.pet-poke-fx {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 30px;
+  height: 24px;
+  pointer-events: none;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pet-poke-pop {
+  font-size: 13px;
+  line-height: 1;
+  color: var(--pet-accent);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  animation: pokePopFloat 0.76s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 /* 状态层显隐（data-display 支持皮肤预览期间切到听歌态） */
 .rig-state {
   position: absolute;
@@ -442,6 +499,102 @@ body {
   }
   100% {
     transform: scale(1, 1);
+  }
+}
+
+@keyframes chibaPokeHappy {
+  0% {
+    transform: scale(1, 1) rotate(0deg);
+  }
+  20% {
+    transform: scale(1.06, 0.94) rotate(-5deg);
+  }
+  45% {
+    transform: translateY(-2px) scale(0.98, 1.04) rotate(5deg);
+  }
+  72% {
+    transform: scale(1.03, 0.98) rotate(-2.5deg);
+  }
+  100% {
+    transform: scale(1, 1) rotate(0deg);
+  }
+}
+
+@keyframes chibaPokeShy {
+  0%,
+  100% {
+    transform: translateX(0) rotate(0deg) scale(1, 1);
+  }
+  20% {
+    transform: translateX(-2px) rotate(-4deg) scale(1.03, 0.97);
+  }
+  40% {
+    transform: translateX(2px) rotate(4deg) scale(1.02, 0.98);
+  }
+  62% {
+    transform: translateX(-1.5px) rotate(-2.5deg) scale(1.01, 0.99);
+  }
+  82% {
+    transform: translateX(1px) rotate(1.5deg);
+  }
+}
+
+@keyframes chibaPokeHop {
+  0% {
+    transform: translateY(0) scale(1, 1);
+  }
+  18% {
+    transform: translateY(1px) scale(1.06, 0.93);
+  }
+  46% {
+    transform: translateY(-5px) scale(0.96, 1.05);
+  }
+  74% {
+    transform: translateY(0.5px) scale(1.03, 0.97);
+  }
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+}
+
+@keyframes tailWagBurst {
+  from {
+    transform: rotate(-8deg);
+  }
+  to {
+    transform: rotate(10deg);
+  }
+}
+
+@keyframes headNodJoy {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  30% {
+    transform: translateY(1px) rotate(-3deg);
+  }
+  70% {
+    transform: translateY(-1px) rotate(3deg);
+  }
+}
+
+@keyframes pokePopFloat {
+  0% {
+    opacity: 0;
+    transform: translate(0, 6px) scale(0.5);
+  }
+  25% {
+    opacity: 1;
+    transform: translate(2px, -2px) scale(1.15);
+  }
+  65% {
+    opacity: 0.95;
+    transform: translate(-2px, -9px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(1px, -15px) scale(0.85);
   }
 }
 

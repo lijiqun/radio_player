@@ -18,6 +18,9 @@ window.addEventListener('error', (ev) => {
 window.addEventListener('unhandledrejection', (ev) => {
   void ipc.logFrontendDiag('hud', `unhandledrejection: ${String(ev.reason)}`);
 });
+document.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+});
 
 function applyTheme(id: string): void {
   document.documentElement.dataset.ytjTheme = id || 'dark';

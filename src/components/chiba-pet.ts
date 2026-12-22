@@ -217,6 +217,7 @@ export function buildChibaPetMarkup(): string {
           </div>
         </div>
       </div>
+      <div id="pet-poke-fx" class="pet-poke-fx" aria-hidden="true"></div>
       <div id="pet-toast" class="pet-toast"></div>
     </div>
   `;
@@ -231,9 +232,12 @@ export class ChibaPet {
   private ringFg: SVGCircleElement | null;
   private ringDot: SVGCircleElement | null;
   private edgeBar: HTMLElement | null;
+  private pokeFxEl: HTMLElement | null;
   private toastEl: HTMLElement | null;
   private toastTimer: number | null = null;
   private bounceTimer: number | null = null;
+  private pokeTimer: number | null = null;
+  private pokeIdx = 0;
   private blinkTimer: number | null = null;
   private state: PetVisualState = 'idle';
   private themeId = 'dark';
@@ -249,6 +253,7 @@ export class ChibaPet {
     this.ringFg = container.querySelector('#pet-ring-fg');
     this.ringDot = container.querySelector('#pet-ring-dot');
     this.edgeBar = container.querySelector('#edge-prog-bar');
+    this.pokeFxEl = container.querySelector('#pet-poke-fx');
     this.toastEl = container.querySelector('#pet-toast');
     this.stage.style.setProperty('--drag-tilt', '0deg');
     this.syncVisual();
@@ -343,6 +348,47 @@ export class ChibaPet {
   setDragging(active: boolean, tiltDeg = 0): void {
     this.stage.dataset.dragging = active ? '1' : '0';
     this.stage.style.setProperty('--drag-tilt', `${tiltDeg.toFixed(1)}deg`);
+  }
+
+  /** 右键“逗逗它”互动：轮换 3 种俏皮反应并飘起一颗轻盈小图标，零常驻开销 */
+  triggerPoke(): void {
+    const reactions = ['rp-poke-happy', 'rp-poke-shy', 'rp-poke-hop'] as const;
+    const symbols = ['♥', '✦', '♪', '♡', '🐾'] as const;
+    const reaction = reactions[this.pokeIdx % reactions.length];
+    const symbol = symbols[this.pokeIdx % symbols.length];
+    this.pokeIdx += 1;
+
+    this.stage.classList.remove('rp-poke-happy', 'rp-poke-shy', 'rp-poke-hop');
+    void this.stage.offsetWidth;
+    this.stage.classList.add(reaction);
+
+    // 若当前处于支持眨眼的姿态，顺带俏皮双眨眼
+    if (this.needsBlink()) {
+      const doBlink = () => {
+        this.stage.classList.add('is-blinking');
+        window.setTimeout(() => this.stage.classList.remove('is-blinking'), 130);
+      };
+      doBlink();
+      window.setTimeout(doBlink, 210);
+    }
+
+    if (this.pokeFxEl) {
+      this.pokeFxEl.textContent = '';
+      const pop = document.createElement('span');
+      pop.className = 'pet-poke-pop';
+      pop.textContent = symbol;
+      if (symbol === '♥' || symbol === '♡') {
+        pop.style.color = '#ff7eb3';
+      }
+      this.pokeFxEl.appendChild(pop);
+    }
+
+    if (this.pokeTimer !== null) window.clearTimeout(this.pokeTimer);
+    this.pokeTimer = window.setTimeout(() => {
+      this.stage.classList.remove('rp-poke-happy', 'rp-poke-shy', 'rp-poke-hop');
+      if (this.pokeFxEl) this.pokeFxEl.textContent = '';
+      this.pokeTimer = null;
+    }, 780);
   }
 
   /** 克制细腻的果冻轻压回弹（保留参数签名兼容调用方） */

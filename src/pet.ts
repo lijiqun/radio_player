@@ -28,6 +28,9 @@ window.addEventListener('error', (ev) => {
 window.addEventListener('unhandledrejection', (ev) => {
   void ipc.logFrontendDiag('pet', `unhandledrejection: ${String(ev.reason)}`);
 });
+document.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+});
 
 async function fetchBootstrapWithRetry(maxAttempts = 5, delayMs = 200) {
   let lastErr: unknown;
@@ -452,6 +455,12 @@ function bindPetInteractions(container: HTMLElement): void {
   });
 
   container.addEventListener('pointerup', (e) => finishPointer(e));
+  container.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    if (!pointerDown) {
+      pet.triggerPoke();
+    }
+  });
   container.addEventListener('pointercancel', (e) => finishPointer(e));
   container.addEventListener('lostpointercapture', (e) => finishPointer(e));
   window.addEventListener('blur', () => {
