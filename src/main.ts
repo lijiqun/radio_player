@@ -62,6 +62,7 @@ let snapshot: PlaybackSnapshot = {
 };
 let activePopup: ActivePopup = 'none';
 let backfillRunning = false;
+let panelVisible = false;
 
 let dock: PlayerDock;
 let searchPanel: SearchPanel;
@@ -469,8 +470,19 @@ async function bootstrap(): Promise<void> {
 
   // 全局事件监听
   await listen<PlaybackSnapshot>('player:snapshot', (ev) => {
+    const prev = snapshot;
     snapshot = ev.payload;
-    refreshAllViews();
+    if (!panelVisible) return;
+    const onlyProgressChanged =
+      prev.item?.videoId === snapshot.item?.videoId &&
+      prev.status === snapshot.status &&
+      prev.engine === snapshot.engine &&
+      prev.chapters.length === snapshot.chapters.length;
+    if (onlyProgressChanged) {
+      dock.render(snapshot);
+    } else {
+      refreshAllViews();
+    }
   });
   await listen<{ queue: Track[]; qIndex: number; favorites: Track[] }>('lists:updated', (ev) => {
     state.queue = ev.payload.queue;
@@ -507,9 +519,11 @@ async function bootstrap(): Promise<void> {
     searchPanel.openForSettings();
   });
   await listen<boolean>('panel:visibility-changed', (ev) => {
-    if (!ev.payload) {
+    panelVisible = !!ev.payload;
+    if (!panelVisible) {
       skinPanel.clearPreview();
     } else {
+      refreshAllViews();
       scheduleResize();
     }
   });

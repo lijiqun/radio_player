@@ -184,11 +184,9 @@ body {
 .pet-ring-fg {
   stroke: var(--pet-accent);
   transition: stroke-dashoffset 0.35s linear;
-  filter: drop-shadow(0 0 4px var(--pet-glow));
 }
 
 .pet-ring-dot {
-  filter: drop-shadow(0 0 3px var(--pet-glow));
   transition: cx 0.35s linear, cy 0.35s linear;
 }
 
@@ -360,13 +358,13 @@ body {
     transform: translateY(0px) rotate(-1.1deg);
   }
   25% {
-    transform: translateY(calc(0.6px + var(--beat, 0) * 0.45px)) rotate(0deg);
+    transform: translateY(0.6px) rotate(0deg);
   }
   50% {
     transform: translateY(0px) rotate(1.1deg);
   }
   75% {
-    transform: translateY(calc(0.6px + var(--beat, 0) * 0.45px)) rotate(0deg);
+    transform: translateY(0.6px) rotate(0deg);
   }
 }
 

@@ -654,6 +654,7 @@ pub fn show_hud(app: AppHandle) {
     window::anchor_hud_near_pet(&app);
     if let Some(hud) = app.get_webview_window("hud") {
         let _ = hud.show();
+        let _ = app.emit("hud:visibility-changed", true);
     }
 }
 
@@ -661,6 +662,7 @@ pub fn show_hud(app: AppHandle) {
 pub fn hide_hud(app: AppHandle) {
     if let Some(hud) = app.get_webview_window("hud") {
         let _ = hud.hide();
+        let _ = app.emit("hud:visibility-changed", false);
     }
 }
 

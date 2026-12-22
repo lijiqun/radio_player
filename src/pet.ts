@@ -84,11 +84,19 @@ function buildSnapshot(): PlaybackSnapshot {
 }
 
 let lastSnapshotPush = 0;
+let lastSnapSig = '';
+let lastProgressRatio = -1;
 function pushSnapshot(force = false): void {
   const now = Date.now();
-  if (!force && now - lastSnapshotPush < 300) return;
+  const snap = buildSnapshot();
+  const sig = `${snap.item?.videoId || ''}|${snap.status}|${Math.floor(snap.currentTime)}|${Math.floor(snap.duration)}|${snap.volume}|${snap.muted ? 1 : 0}|${snap.engine}|${snap.chapters.length}`;
+  if (!force) {
+    if (now - lastSnapshotPush < 950) return;
+    if (sig === lastSnapSig) return;
+  }
   lastSnapshotPush = now;
-  void ipc.syncPlaybackSnapshot(buildSnapshot());
+  lastSnapSig = sig;
+  void ipc.syncPlaybackSnapshot(snap);
 }
 
 /** 换曲前严格按旧曲 ID 保存进度，彻底防止串键 */
@@ -125,6 +133,7 @@ async function startPlayTrack(item: Track, forceIframe = false): Promise<void> {
   currentDuration = 0;
   currentChapters = [];
   restoreChecked = false;
+  lastProgressRatio = -1;
   currentStatus = 'loading';
   syncVisualState();
   pet.triggerBounce('♪');
@@ -574,7 +583,11 @@ async function bootstrap(): Promise<void> {
           notifyToast(`已从 ${fmtTime(saved)} 续播`, 'info');
         }
       }
-      syncVisualState();
+      const ratio = currentDuration > 0 ? currentTime / currentDuration : 0;
+      if (Math.abs(ratio - lastProgressRatio) >= 0.002) {
+        lastProgressRatio = ratio;
+        pet.setProgress(ratio);
+      }
       pushSnapshot(false);
       const now = Date.now();
       if (currentItem && currentStatus === 'playing' && now - lastProgressSavedAt > 5000) {

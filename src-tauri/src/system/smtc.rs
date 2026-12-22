@@ -7,6 +7,7 @@ mod inner {
 
     pub struct SmtcController {
         controls: Mutex<Option<MediaControls>>,
+        last_key: Mutex<String>,
     }
 
     // MediaControls 仅在主线程或受互斥锁保护下更新
@@ -17,6 +18,7 @@ mod inner {
         pub fn empty() -> Self {
             Self {
                 controls: Mutex::new(None),
+                last_key: Mutex::new(String::new()),
             }
         }
 
@@ -67,6 +69,13 @@ mod inner {
         }
 
         pub fn update(&self, title: &str, artist: &str, status: &str) {
+            let key = format!("{}|{}|{}", title, artist, status);
+            if let Ok(mut k) = self.last_key.lock() {
+                if *k == key {
+                    return;
+                }
+                *k = key;
+            }
             let Ok(mut guard) = self.controls.lock() else {
                 return;
             };

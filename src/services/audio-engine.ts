@@ -8,7 +8,7 @@ export interface EngineCallbacks {
   onMeta: (videoId: string, title: string, channel: string, duration: number) => void;
   onEnded: () => void;
   onError: (msg: string) => void;
-  onBeat: (energy: number) => void;
+  onBeat?: (energy: number) => void;
   onNotice?: (msg: string) => void;
   onDiag?: (msg: string) => void;
 }
@@ -32,11 +32,6 @@ interface YtWebStatePayload {
  */
 export class DualAudioEngine {
   private audioEl: HTMLAudioElement;
-  private audioCtx: AudioContext | null = null;
-  private analyser: AnalyserNode | null = null;
-  private freqBuf: Uint8Array<ArrayBuffer> | null = null;
-  private rafId: number | null = null;
-  private fallbackPulseTimer: number | null = null;
 
   private activeEngine: ActiveEngine = 'stream';
   private volume = 100;
@@ -65,13 +60,11 @@ export class DualAudioEngine {
     this.audioEl.addEventListener('playing', () => {
       if (this.activeEngine !== 'stream') return;
       this.setStatus('playing');
-      this.startAnalyserLoop();
     });
     this.audioEl.addEventListener('pause', () => {
       if (this.activeEngine !== 'stream') return;
       if (!this.audioEl.ended) {
         this.setStatus('paused');
-        this.stopBeatLoops();
       }
     });
     this.audioEl.addEventListener('waiting', () => {
@@ -80,7 +73,6 @@ export class DualAudioEngine {
     });
     this.audioEl.addEventListener('ended', () => {
       if (this.activeEngine !== 'stream') return;
-      this.stopBeatLoops();
       this.setStatus('paused');
       this.cb.onEnded();
     });
@@ -100,7 +92,6 @@ export class DualAudioEngine {
       if (this.activeEngine !== 'stream') return;
       const err = this.audioEl.error;
       this.cb.onDiag?.(`audio error code=${err?.code ?? 'none'} msg=${err?.message || ''}`);
-      this.stopBeatLoops();
       this.cb.onError('stream_error');
     });
   }
@@ -116,7 +107,6 @@ export class DualAudioEngine {
         if (this.loginNotifiedFor !== this.currentVideoId) {
           this.loginNotifiedFor = this.currentVideoId;
           this.cb.onDiag?.(`yt_web needs login vid=${this.currentVideoId}`);
-          this.stopBeatLoops();
           this.setStatus('paused');
           this.cb.onError('当前代理需登录 YouTube，请点托盘或设置中的「登录 YouTube 账号」');
         }
@@ -148,13 +138,11 @@ export class DualAudioEngine {
         case 'playing':
           if (this.status !== 'playing') {
             this.setStatus('playing');
-            this.startFallbackBeat();
           }
           break;
         case 'paused':
           if (this.status !== 'paused') {
             this.setStatus('paused');
-            this.stopBeatLoops();
           }
           break;
         case 'loading':
@@ -165,91 +153,12 @@ export class DualAudioEngine {
         case 'ended':
           if (this.currentVideoId && this.lastEndedVid !== this.currentVideoId) {
             this.lastEndedVid = this.currentVideoId;
-            this.stopBeatLoops();
             this.setStatus('paused');
             this.cb.onEnded();
           }
           break;
       }
     });
-  }
-
-  private ensureAudioGraph(): void {
-    if (this.audioCtx) {
-      if (this.audioCtx.state === 'suspended') {
-        void this.audioCtx.resume().catch(() => {});
-      }
-      return;
-    }
-    try {
-      const Ctx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      this.audioCtx = new Ctx();
-      const source = this.audioCtx.createMediaElementSource(this.audioEl);
-      this.analyser = this.audioCtx.createAnalyser();
-      this.analyser.fftSize = 64;
-      this.analyser.smoothingTimeConstant = 0.72;
-      source.connect(this.analyser);
-      this.analyser.connect(this.audioCtx.destination);
-      this.freqBuf = new Uint8Array(new ArrayBuffer(this.analyser.frequencyBinCount));
-    } catch {
-      // 某些环境无法挂载 Web Audio 图时优雅回退为轻量脉冲律动
-      this.analyser = null;
-      this.freqBuf = null;
-    }
-  }
-
-  private startAnalyserLoop(): void {
-    this.stopBeatLoops();
-    if (!this.analyser || !this.freqBuf) {
-      this.startFallbackBeat();
-      return;
-    }
-    const tick = () => {
-      if (
-        this.status !== 'playing' ||
-        this.activeEngine !== 'stream' ||
-        !this.analyser ||
-        !this.freqBuf
-      ) {
-        return;
-      }
-      this.analyser.getByteFrequencyData(this.freqBuf);
-      // 取低中频能量驱动柴音音点头律动
-      let sum = 0;
-      const bins = Math.min(8, this.freqBuf.length);
-      for (let i = 0; i < bins; i++) sum += this.freqBuf[i];
-      const norm = bins > 0 ? sum / (bins * 255) : 0;
-      this.cb.onBeat(norm);
-      this.rafId = window.requestAnimationFrame(tick);
-    };
-    this.rafId = window.requestAnimationFrame(tick);
-  }
-
-  private startFallbackBeat(): void {
-    this.stopBeatLoops();
-    let phase = 0;
-    this.fallbackPulseTimer = window.setInterval(() => {
-      if (this.status !== 'playing') {
-        this.stopBeatLoops();
-        return;
-      }
-      phase += 0.14;
-      this.cb.onBeat(0.15 + 0.2 * Math.abs(Math.sin(phase)));
-    }, 180);
-  }
-
-  private stopBeatLoops(): void {
-    if (this.rafId !== null) {
-      window.cancelAnimationFrame(this.rafId);
-      this.rafId = null;
-    }
-    if (this.fallbackPulseTimer !== null) {
-      window.clearInterval(this.fallbackPulseTimer);
-      this.fallbackPulseTimer = null;
-    }
-    this.cb.onBeat(0);
   }
 
   private setStatus(next: PlaybackStatus): void {
@@ -276,7 +185,6 @@ export class DualAudioEngine {
     this.loginNotifiedFor = '';
     this.adNotifiedFor = '';
     this.setStatus('loading');
-    this.ensureAudioGraph();
     this.audioEl.volume = this.muted ? 0 : Math.min(1, Math.max(0, this.volume / 100));
     this.audioEl.src = streamUrl;
     if (startSeconds >= 3) {
@@ -328,7 +236,6 @@ export class DualAudioEngine {
   resume(): void {
     if (!this.currentVideoId) return;
     if (this.activeEngine === 'stream') {
-      this.ensureAudioGraph();
       void this.audioEl.play().catch((err) => {
         this.cb.onDiag?.(`audio resume rejected: ${String(err)}`);
       });
@@ -343,7 +250,6 @@ export class DualAudioEngine {
     } else {
       void ipc.webPlayerCmd('pause').catch(() => {});
     }
-    this.stopBeatLoops();
     this.setStatus('paused');
   }
 
@@ -379,7 +285,6 @@ export class DualAudioEngine {
   }
 
   stopAll(skipWebStop = false): void {
-    this.stopBeatLoops();
     this.webCurrentTime = 0;
     try {
       this.audioEl.pause();

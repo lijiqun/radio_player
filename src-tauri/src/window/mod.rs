@@ -428,6 +428,7 @@ pub fn anchor_hud_near_pet(app: &AppHandle) {
 pub fn present_panel(app: &AppHandle) {
     if let Some(hud) = app.get_webview_window("hud") {
         let _ = hud.hide();
+        let _ = app.emit("hud:visibility-changed", false);
     }
     let Some(panel) = app.get_webview_window("panel") else {
         crate::diag::log("panel", "present_panel: panel window missing");
@@ -500,6 +501,7 @@ pub fn toggle_pet_visibility(app: &AppHandle) {
         let _ = pet.hide();
         if let Some(hud) = app.get_webview_window("hud") {
             let _ = hud.hide();
+            let _ = app.emit("hud:visibility-changed", false);
         }
         hide_panel(app);
     } else {

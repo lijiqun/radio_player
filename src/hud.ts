@@ -6,6 +6,10 @@ import type { PlaybackSnapshot } from './types/models';
 import { ICON_MUSIC, ICON_NEXT, ICON_PAUSE, ICON_PLAY } from './utils/icons';
 
 let hoveringHud = false;
+let hudVisible = false;
+let latestSnap: PlaybackSnapshot | null = null;
+let lastTitle = '';
+let lastPlayingIcon = false;
 let activeTheme = 'dark';
 
 window.addEventListener('error', (ev) => {
@@ -63,10 +67,17 @@ async function bootstrap(): Promise<void> {
 
   const renderSnap = (snap: PlaybackSnapshot) => {
     const title = snap.item?.title || '未选择曲目';
-    titleEl.textContent = title;
-    titleEl.title = title;
-    titleEl.classList.toggle('hud-marquee', title.length > 18 && snap.status === 'playing');
-    toggleBtn.innerHTML = snap.status === 'playing' || snap.status === 'loading' ? ICON_PAUSE : ICON_PLAY;
+    if (title !== lastTitle) {
+      lastTitle = title;
+      titleEl.textContent = title;
+      titleEl.title = title;
+    }
+    titleEl.classList.toggle('hud-marquee', hudVisible && title.length > 18 && snap.status === 'playing');
+    const isPlayingIcon = snap.status === 'playing' || snap.status === 'loading';
+    if (isPlayingIcon !== lastPlayingIcon) {
+      lastPlayingIcon = isPlayingIcon;
+      toggleBtn.innerHTML = isPlayingIcon ? ICON_PAUSE : ICON_PLAY;
+    }
   };
 
   pill.addEventListener('mouseenter', () => {
@@ -90,13 +101,23 @@ async function bootstrap(): Promise<void> {
     const { payload, snap } = await fetchBootstrapWithRetry();
     activeTheme = payload.state.settings.theme || 'dark';
     applyTheme(activeTheme);
+    latestSnap = snap;
     renderSnap(snap);
   } catch (e) {
     void ipc.logFrontendDiag('hud', `bootstrap failed permanently: ${String(e)}`);
   }
 
+  await listen<boolean>('hud:visibility-changed', (ev) => {
+    hudVisible = !!ev.payload;
+    if (!hudVisible) {
+      titleEl.classList.remove('hud-marquee');
+    } else if (latestSnap) {
+      renderSnap(latestSnap);
+    }
+  });
   await listen<PlaybackSnapshot>('player:snapshot', (ev) => {
-    renderSnap(ev.payload);
+    latestSnap = ev.payload;
+    if (hudVisible) renderSnap(ev.payload);
   });
   await listen('hud:request-hide', () => {
     if (!hoveringHud) void ipc.hideHud();
