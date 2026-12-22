@@ -53,6 +53,10 @@ pub fn cookies_file_path(app_data_dir: &Path) -> PathBuf {
     app_data_dir.join("cookies.txt")
 }
 
+pub fn auto_cookies_file_path(app_data_dir: &Path) -> PathBuf {
+    app_data_dir.join("yt_web_cookies.txt")
+}
+
 pub fn find_ytdlp(app_data_dir: &Path) -> Option<PathBuf> {
     let bin_name = if cfg!(windows) { "yt-dlp.exe" } else { "yt-dlp" };
 
@@ -316,7 +320,35 @@ pub async fn resolve_audio_stream(
         };
     }
 
-    let cache_key = format!("{}|{}", proxy_url.unwrap_or(""), cookie_source.trim());
+    let mut cookie_args: Vec<String> = Vec::new();
+    match cookie_source.trim() {
+        "file" => {
+            let cf = cookies_file_path(app_data_dir);
+            if cf.is_file() {
+                cookie_args.push("--cookies".to_string());
+                cookie_args.push(cf.to_string_lossy().to_string());
+            }
+        }
+        "firefox" | "edge" | "chrome" | "brave" => {
+            cookie_args.push("--cookies-from-browser".to_string());
+            cookie_args.push(cookie_source.trim().to_string());
+        }
+        _ => {
+            let auto_cf = auto_cookies_file_path(app_data_dir);
+            if auto_cf.is_file() {
+                cookie_args.push("--cookies".to_string());
+                cookie_args.push(auto_cf.to_string_lossy().to_string());
+                crate::diag::log("ytdlp", "using auto-synced yt_web cookies");
+            }
+        }
+    }
+
+    let cookie_tag = if cookie_args.is_empty() {
+        "none"
+    } else {
+        "with_cookies"
+    };
+    let cache_key = format!("{}|{}|{}", proxy_url.unwrap_or(""), cookie_source.trim(), cookie_tag);
     if engine_mode == "auto" {
         let cached = BOT_BLOCKED_KEY
             .lock()
@@ -371,22 +403,6 @@ pub async fn resolve_audio_stream(
         },
     };
 
-    let mut cookie_args: Vec<String> = Vec::new();
-    match cookie_source.trim() {
-        "file" => {
-            let cf = cookies_file_path(app_data_dir);
-            if cf.is_file() {
-                cookie_args.push("--cookies".to_string());
-                cookie_args.push(cf.to_string_lossy().to_string());
-            }
-        }
-        "firefox" | "edge" | "chrome" | "brave" => {
-            cookie_args.push("--cookies-from-browser".to_string());
-            cookie_args.push(cookie_source.trim().to_string());
-        }
-        _ => {}
-    }
-
     let watch_url = format!("https://www.youtube.com/watch?v={}", video_id);
     let js_runtime = detect_js_runtime();
 
@@ -406,6 +422,17 @@ pub async fn resolve_audio_stream(
     let (info, raw_url, headers) = match attempt1 {
         Ok(res) => res,
         Err(first_err) => {
+            if first_err.contains("已排除 m3u8") {
+                crate::diag::log("ytdlp", "attempt1 returned livestream m3u8; switching directly to yt_web");
+                return StreamResolveResult {
+                    engine: "iframe".to_string(),
+                    stream_url: None,
+                    title: None,
+                    channel: None,
+                    duration: None,
+                    fallback_reason: Some("直播流自动切至网页引擎播放".to_string()),
+                };
+            }
             if is_bot_check_error(&first_err) {
                 if let Ok(mut guard) = BOT_BLOCKED_KEY.lock() {
                     *guard = Some(cache_key.clone());

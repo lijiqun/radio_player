@@ -417,6 +417,20 @@ pub async fn resolve_audio_stream(
         )
     };
 
+    if engine_mode != "iframe" && cookie_source.trim() != "file" {
+        let auto_path = ytdlp::auto_cookies_file_path(&state.app_data_dir);
+        let need_sync = match std::fs::metadata(&auto_path).and_then(|m| m.modified()) {
+            Ok(mod_time) => mod_time
+                .elapsed()
+                .map(|d| d.as_secs() > 600)
+                .unwrap_or(true),
+            Err(_) => true,
+        };
+        if need_sync {
+            let _ = crate::engine::web_player::sync_youtube_cookies_to_file(&app, &auto_path);
+        }
+    }
+
     let res = ytdlp::resolve_audio_stream(
         &app,
         video_id.trim(),

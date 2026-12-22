@@ -40,6 +40,7 @@ const YT_WEB_BRIDGE_JS: &str = r#"
   let lastPlayErr = '';
   let wasAdShowing = false;
   let lastAdPlayTryAt = 0;
+  let lastSkipClickAt = 0;
   let lastVid = '';
   let lastEndedFor = '';
   let qualityAppliedFor = '';
@@ -281,6 +282,7 @@ const YT_WEB_BRIDGE_JS: &str = r#"
         lastPlayErr = '';
         wasAdShowing = false;
         lastAdPlayTryAt = 0;
+        lastSkipClickAt = 0;
         lastEndedFor = '';
         qualityAppliedFor = '';
         qualityPlayingFor = '';
@@ -330,7 +332,16 @@ const YT_WEB_BRIDGE_JS: &str = r#"
         return;
       }
 
-      applyVolume(video, mp);
+      if (wasAdShowing && !adShowing) {
+        autoPlayTries = 0;
+        lastPlayTryAt = 0;
+        lastAppliedMuted = null;
+        lastAppliedVol = -1;
+        applyVolume(video, mp);
+      } else if (!adShowing) {
+        applyVolume(video, mp);
+      }
+      wasAdShowing = adShowing;
 
       if (!adShowing && pendingStart >= 3 && appliedStartFor !== vid && video.readyState >= 1) {
         appliedStartFor = vid;
@@ -341,19 +352,25 @@ const YT_WEB_BRIDGE_JS: &str = r#"
         pendingStart = 0;
       }
 
-      if (wasAdShowing && !adShowing) {
-        autoPlayTries = 0;
-        lastPlayTryAt = 0;
-      }
-      wasAdShowing = adShowing;
-
       if (!video.paused && (video.readyState >= 2 || video.currentTime > 0)) {
         playedOnceFor = vid;
       }
 
-      // 贴片广告期间单独保活播放（不消耗正片重试预算）；正片期间节流重试自动起播
+      // 贴片广告期间临时静音保活并在官方“跳过广告”按钮出现时自动点击；正片期间节流重试自动起播
       const now = Date.now();
       if (adShowing) {
+        try {
+          if (!video.muted) video.muted = true;
+          if (now - lastSkipClickAt >= 1000) {
+            const skipBtn = document.querySelector(
+              '.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern'
+            );
+            if (skipBtn && skipBtn.offsetParent !== null) {
+              lastSkipClickAt = now;
+              skipBtn.click();
+            }
+          }
+        } catch (e) {}
         if (!userPaused && video.paused && !video.ended && now - lastAdPlayTryAt >= 1200) {
           lastAdPlayTryAt = now;
           try {
@@ -477,6 +494,7 @@ fn build_hidden_window(app: &AppHandle, initial_url: &str) -> Result<WebviewWind
         .parse()
         .map_err(|e| format!("解析 YouTube URL 失败: {}", e))?;
 
+    let start_visible = initial_url != "about:blank";
     let last_state = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
     let builder = crate::window::apply_platform_webview_args(
         WebviewWindowBuilder::new(app, WINDOW_LABEL, WebviewUrl::External(parsed))
@@ -486,7 +504,7 @@ fn build_hidden_window(app: &AppHandle, initial_url: &str) -> Result<WebviewWind
             .decorations(false)
             .skip_taskbar(true)
             .focusable(false)
-            .visible(true),
+            .visible(start_visible),
     )
     .initialization_script(YT_WEB_BRIDGE_JS)
     .on_document_title_changed(move |win, title| {
@@ -525,8 +543,102 @@ fn build_hidden_window(app: &AppHandle, initial_url: &str) -> Result<WebviewWind
         .build()
         .map_err(|e| format!("创建 YouTube 网页播放引擎窗口失败: {}", e))?;
     let _ = win.set_ignore_cursor_events(true);
-    crate::diag::log("yt_web", "created offscreen yt_web window");
+    crate::diag::log(
+        "yt_web",
+        if start_visible {
+            "created offscreen yt_web window"
+        } else {
+            "created suspended yt_web window"
+        },
+    );
     Ok(win)
+}
+
+/// 从 WebView2 Cookie 存储自动导出已登录的 YouTube Cookie 为 Netscape 格式供 yt-dlp 免广告纯音频使用
+pub fn sync_youtube_cookies_to_file(
+    app: &AppHandle,
+    target_path: &std::path::Path,
+) -> Result<bool, String> {
+    let Some(win) = app
+        .get_webview_window("pet")
+        .or_else(|| app.get_webview_window(WINDOW_LABEL))
+    else {
+        return Ok(false);
+    };
+    let yt_url: Url = "https://www.youtube.com"
+        .parse()
+        .map_err(|e| format!("解析 YouTube URL 失败: {}", e))?;
+    let cookies = win
+        .cookies_for_url(yt_url)
+        .map_err(|e| format!("读取 WebView2 Cookie 失败: {}", e))?;
+
+    let has_auth = cookies.iter().any(|c| {
+        matches!(
+            c.name(),
+            "LOGIN_INFO" | "SAPISID" | "SID" | "__Secure-1PSID" | "__Secure-3PSID"
+        )
+    });
+    if !has_auth {
+        crate::diag::log(
+            "yt_web",
+            &format!("sync_youtube_cookies: no auth cookies found (total={})", cookies.len()),
+        );
+        return Ok(false);
+    }
+
+    let has_ctrl = |s: &str| s.contains('\r') || s.contains('\n') || s.contains('\t');
+    let mut lines = String::from("# Netscape HTTP Cookie File\n");
+    let mut written = 0usize;
+    for c in cookies {
+        let name = c.name();
+        let value = c.value();
+        let domain = c.domain().unwrap_or(".youtube.com");
+        let path = c.path().unwrap_or("/");
+        if name.is_empty() || has_ctrl(name) || has_ctrl(value) || has_ctrl(domain) || has_ctrl(path)
+        {
+            continue;
+        }
+        let include_subdomains = if domain.starts_with('.') { "TRUE" } else { "FALSE" };
+        let secure = if c.secure().unwrap_or(false) { "TRUE" } else { "FALSE" };
+        let expires = c
+            .expires_datetime()
+            .map(|dt| dt.unix_timestamp().max(0))
+            .unwrap_or(0);
+        lines.push_str(&format!(
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+            domain, include_subdomains, path, secure, expires, name, value
+        ));
+        written += 1;
+    }
+
+    if written == 0 {
+        return Ok(false);
+    }
+    if let Some(parent) = target_path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let tmp_path = target_path.with_extension("tmp");
+    std::fs::write(&tmp_path, lines.as_bytes())
+        .map_err(|e| format!("写入临时 Cookie 文件失败: {}", e))?;
+    if target_path.exists() {
+        let _ = std::fs::remove_file(target_path);
+    }
+    std::fs::rename(&tmp_path, target_path)
+        .map_err(|e| format!("替换 Cookie 文件失败: {}", e))?;
+    crate::diag::log(
+        "yt_web",
+        &format!("sync_youtube_cookies: wrote {} cookies", written),
+    );
+    Ok(true)
+}
+
+/// 停止播放或切回纯音频流后立即卸载 YouTube SPA 并隐藏 `yt_web`，释放 CPU 与内存
+pub fn suspend_idle(win: &WebviewWindow) {
+    if let Ok(blank) = "about:blank".parse::<Url>() {
+        let _ = win.navigate(blank);
+    }
+    let _ = win.hide();
+    crate::diag::log("yt_web", "suspended idle yt_web");
 }
 
 /// 将 `yt_web` 停靠在屏幕外并保持 `visible(true)`，避免 WebView2 `SW_HIDE` 挂起媒体解码
@@ -588,9 +700,7 @@ pub fn send_cmd(app: &AppHandle, cmd: &str, arg: Option<f64>) -> Result<(), Stri
     };
     if cmd == "stop" {
         let _ = win.eval("window.__rpYtCmd && window.__rpYtCmd('stop');");
-        if let Ok(blank) = "about:blank".parse::<Url>() {
-            let _ = win.navigate(blank);
-        }
+        suspend_idle(&win);
         return Ok(());
     }
     let script = match arg {

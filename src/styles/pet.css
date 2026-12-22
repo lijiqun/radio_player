@@ -144,26 +144,26 @@ body {
   opacity: 1;
 }
 
-/* ═════════════════ 1. 待机打盹（胸腹轻呼吸 + 尾尖慵懒轻晃 + 原画云朵浮动） ═════════════════ */
+/* ═════════════════ 1. 待机打盹（静帧零重绘，悬停轻呼吸/摇尾/浮云） ═════════════════ */
 .rig-idle {
   inset: 8px;
 }
 
-.chiba-stage[data-display='idle'] .idle-main {
+.chiba-stage[data-display='idle']:hover .idle-main {
   transform-origin: 50% 72%;
   animation: idleBreath 3.8s ease-in-out infinite;
 }
 
-.chiba-stage[data-display='idle'] .idle-tail {
+.chiba-stage[data-display='idle']:hover .idle-tail {
   transform-origin: 24% 48%;
   animation: idleTailFlick 5.8s ease-in-out infinite;
 }
 
-.chiba-stage[data-display='idle'] .idle-zzz {
+.chiba-stage[data-display='idle']:hover .idle-zzz {
   animation: floatSoft 3.4s ease-in-out infinite;
 }
 
-/* ═════════════════ 2. 沉浸听歌（安静舒缓 lo-fi 律动：稳坐 + 轻柔微点头 + 偶发摇尾） ═════════════════ */
+/* ═════════════════ 2. 沉浸听歌（低功耗合成层：仅微点头与音符缓浮，悬停呼吸摇尾） ═════════════════ */
 .chiba-ring-svg {
   position: absolute;
   inset: 1px;
@@ -200,50 +200,50 @@ body {
   inset: 8px;
 }
 
-.chiba-stage[data-display='playing'] .play-body {
+.chiba-stage[data-display='playing']:hover .play-body {
   transform-origin: 50% 90%;
   animation: bodyMicroBreath 3.6s ease-in-out infinite;
 }
 
-.chiba-stage[data-display='playing'] .play-tail {
+.chiba-stage[data-display='playing']:hover .play-tail {
   transform-origin: 73.5% 75%;
   animation: tailWagCalm 2.8s ease-in-out infinite;
 }
 
 .chiba-stage[data-display='playing'] .play-head {
   transform-origin: 46% 54%;
-  animation: headNodBeat 2.4s ease-in-out infinite;
+  animation: headNodBeat 3.2s ease-in-out infinite;
 }
 
 .chiba-stage[data-display='playing'] .play-notes {
-  animation: notesDrift 3.8s ease-in-out infinite;
+  animation: notesDrift 4.2s ease-in-out infinite;
 }
 
-/* ═════════════════ 3. 暂停休息（稳坐 + 悠闲摇尾 + 自然眨眼 + 原画白气泡轻浮） ═════════════════ */
+/* ═════════════════ 3. 暂停休息（静帧自然眨眼，悬停摇尾/呼吸/浮气泡） ═════════════════ */
 .rig-paused {
   inset: 8px;
 }
 
-.chiba-stage[data-display='paused'] .paused-tail {
+.chiba-stage[data-display='paused']:hover .paused-tail {
   transform-origin: 69% 78%;
   animation: tailWagLazy 4.2s ease-in-out infinite;
 }
 
-.chiba-stage[data-display='paused'] .paused-main {
+.chiba-stage[data-display='paused']:hover .paused-main {
   transform-origin: 50% 92%;
   animation: bodyMicroBreath 4s ease-in-out infinite;
 }
 
-.chiba-stage[data-display='paused'] .paused-bubble {
+.chiba-stage[data-display='paused']:hover .paused-bubble {
   animation: floatSoft 3.2s ease-in-out infinite;
 }
 
-/* ═════════════════ 4. 加载缓冲（稳坐双爪扶耳 + 轻晃摇尾 + 自然眨眼 + 原画加载圈 360° 旋转） ═════════════════ */
+/* ═════════════════ 4. 加载缓冲（加载圈旋转 + 自然眨眼，悬停轻摇尾） ═════════════════ */
 .rig-loading {
   inset: 8px;
 }
 
-.chiba-stage[data-display='loading'] .loading-tail {
+.chiba-stage[data-display='loading']:hover .loading-tail {
   transform-origin: 70% 80%;
   animation: tailWagCalm 2.4s ease-in-out infinite;
 }

@@ -252,7 +252,6 @@ export class ChibaPet {
     this.toastEl = container.querySelector('#pet-toast');
     this.stage.style.setProperty('--drag-tilt', '0deg');
     this.syncVisual();
-    this.scheduleNextBlink();
   }
 
   private syncVisual(): void {
@@ -272,15 +271,39 @@ export class ChibaPet {
     }
     this.stage.dataset.preview = isPreviewing ? '1' : '0';
     this.stage.dataset.display = isPreviewing ? 'playing' : this.state;
+    this.syncBlinkLoop();
   }
 
-  /** 随机周期自然眨眼（带 20% 概率双眨），覆盖 paused / loading / edge-peek */
+  private needsBlink(): boolean {
+    const display = this.stage.dataset.display;
+    return display === 'paused' || display === 'loading' || display === 'edge-peek';
+  }
+
+  private syncBlinkLoop(): void {
+    if (!this.needsBlink()) {
+      if (this.blinkTimer !== null) {
+        window.clearTimeout(this.blinkTimer);
+        this.blinkTimer = null;
+      }
+      this.stage.classList.remove('is-blinking');
+      return;
+    }
+    if (this.blinkTimer === null) {
+      this.scheduleNextBlink();
+    }
+  }
+
+  /** 仅在 paused / loading / edge-peek 态按需启动自然眨眼定时器，idle/playing 零 JS 定时器开销 */
   private scheduleNextBlink(): void {
-    if (this.blinkTimer !== null) window.clearTimeout(this.blinkTimer);
+    if (this.blinkTimer !== null) {
+      window.clearTimeout(this.blinkTimer);
+      this.blinkTimer = null;
+    }
+    if (!this.needsBlink()) return;
     const delay = 3200 + Math.floor(Math.random() * 2600);
     this.blinkTimer = window.setTimeout(() => {
-      const display = this.stage.dataset.display;
-      if (display === 'paused' || display === 'loading' || display === 'edge-peek') {
+      this.blinkTimer = null;
+      if (this.needsBlink()) {
         const doBlink = () => {
           this.stage.classList.add('is-blinking');
           window.setTimeout(() => this.stage.classList.remove('is-blinking'), 145);
@@ -289,8 +312,8 @@ export class ChibaPet {
         if (Math.random() < 0.22) {
           window.setTimeout(doBlink, 240);
         }
+        this.scheduleNextBlink();
       }
-      this.scheduleNextBlink();
     }, delay);
   }
 

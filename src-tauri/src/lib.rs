@@ -157,6 +157,11 @@ pub fn run() {
                     )
                     .await;
                 }
+                let auto_cookie_path = engine::ytdlp::auto_cookies_file_path(&st.app_data_dir);
+                let _ = engine::web_player::sync_youtube_cookies_to_file(
+                    &prewarm_app,
+                    &auto_cookie_path,
+                );
             });
 
             Ok(())
@@ -172,8 +177,23 @@ pub fn run() {
                         .unwrap_or(false);
                     if !exiting {
                         api.prevent_close();
+                        if let Some(st) = win.app_handle().try_state::<AppState>() {
+                            let _ = engine::web_player::sync_youtube_cookies_to_file(
+                                win.app_handle(),
+                                &engine::ytdlp::auto_cookies_file_path(&st.app_data_dir),
+                            );
+                            engine::ytdlp::clear_bot_block_cache();
+                        }
                         if let Some(wv) = win.app_handle().get_webview_window("yt_web") {
-                            engine::web_player::park_background(&wv);
+                            let is_watch = wv
+                                .url()
+                                .map(|u| u.as_str().contains("/watch"))
+                                .unwrap_or(false);
+                            if is_watch {
+                                engine::web_player::park_background(&wv);
+                            } else {
+                                engine::web_player::suspend_idle(&wv);
+                            }
                         }
                     }
                 }
