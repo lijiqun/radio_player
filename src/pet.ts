@@ -322,12 +322,9 @@ function bindPetInteractions(container: HTMLElement): void {
   let moved = false;
   let startScreenX = 0;
   let startScreenY = 0;
-  let latestScreenX = 0;
-  let latestScreenY = 0;
   let prevScreenX = 0;
-  let originX = 0;
-  let originY = 0;
-  let originSf = 1;
+  let dragOffsetX = 0;
+  let dragOffsetY = 0;
   let originReady = false;
   let originPromise: Promise<void> | null = null;
   let expandPromise: Promise<void> | null = null;
@@ -344,11 +341,7 @@ function bindPetInteractions(container: HTMLElement): void {
 
   const flushMoveNow = () => {
     if (!originReady) return;
-    const dx = latestScreenX - startScreenX;
-    const dy = latestScreenY - startScreenY;
-    const targetX = Math.round(originX + dx * originSf);
-    const targetY = Math.round(originY + dy * originSf);
-    void ipc.movePetWindow(targetX, targetY);
+    void ipc.movePetWindow(dragOffsetX, dragOffsetY);
   };
 
   const scheduleMove = () => {
@@ -366,7 +359,7 @@ function bindPetInteractions(container: HTMLElement): void {
       .getPetDragOrigin()
       .then((res) => {
         if (res) {
-          [originX, originY, originSf] = res;
+          [dragOffsetX, dragOffsetY] = res;
           originReady = true;
         }
       })
@@ -441,8 +434,6 @@ function bindPetInteractions(container: HTMLElement): void {
     moved = false;
     startScreenX = e.screenX;
     startScreenY = e.screenY;
-    latestScreenX = e.screenX;
-    latestScreenY = e.screenY;
     prevScreenX = e.screenX;
     originReady = false;
     expandPromise = null;
@@ -458,8 +449,6 @@ function bindPetInteractions(container: HTMLElement): void {
   container.addEventListener('pointermove', (e) => {
     if (!pointerDown) return;
     if (activePointerId !== null && e.pointerId !== activePointerId) return;
-    latestScreenX = e.screenX;
-    latestScreenY = e.screenY;
 
     if (!moved) {
       const dx = Math.abs(e.screenX - startScreenX);
@@ -469,7 +458,7 @@ function bindPetInteractions(container: HTMLElement): void {
       void ipc.hideHud();
 
       if (isEdgeDocked) {
-        // 从贴边最小化态起拖：先原地展开并更新起始坐标基准，再无缝跟随拖动
+        // 从贴边最小化态起拖：原地展开并重新采样物理鼠标抓点偏移，无缝跨屏拖动
         originReady = false;
         isEdgeDocked = false;
         syncVisualState();
@@ -477,9 +466,7 @@ function bindPetInteractions(container: HTMLElement): void {
           .expandPetForDrag()
           .then((res) => {
             if (res) {
-              [originX, originY, originSf] = res;
-              startScreenX = latestScreenX;
-              startScreenY = latestScreenY;
+              [dragOffsetX, dragOffsetY] = res;
               originReady = true;
               if (pointerDown && moved) flushMoveNow();
             }
@@ -624,6 +611,9 @@ async function bootstrap(): Promise<void> {
       if (!isEdgeDocked && currentStatus === 'playing') {
         pet.setBeatEnergy(energy);
       }
+    },
+    onNotice: (msg) => {
+      notifyToast(msg, 'info');
     },
     onDiag: (msg) => {
       void ipc.logFrontendDiag('pet', msg);

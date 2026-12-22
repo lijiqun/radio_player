@@ -52,10 +52,10 @@ export const ipc = {
   resizeAndAnchorPanel: (height: number) => invoke<void>('resize_and_anchor_panel', { height }),
   showHud: () => invoke<void>('show_hud'),
   hideHud: () => invoke<void>('hide_hud'),
-  getPetDragOrigin: () => invoke<[number, number, number] | null>('get_pet_drag_origin'),
-  expandPetForDrag: () => invoke<[number, number, number] | null>('expand_pet_for_drag'),
-  movePetWindow: (physX: number, physY: number) =>
-    invoke<void>('move_pet_window', { physX, physY }),
+  getPetDragOrigin: () => invoke<[number, number] | null>('get_pet_drag_origin'),
+  expandPetForDrag: () => invoke<[number, number] | null>('expand_pet_for_drag'),
+  movePetWindow: (offsetX: number, offsetY: number) =>
+    invoke<void>('move_pet_window', { offsetX, offsetY }),
   finishPetDrag: () => invoke<boolean>('finish_pet_drag'),
   setPetEdgeDock: (dock: boolean) => invoke<void>('set_pet_edge_dock', { dock }),
   webPlayerLoad: (videoId: string, startSeconds: number, volume: number, muted: boolean) =>

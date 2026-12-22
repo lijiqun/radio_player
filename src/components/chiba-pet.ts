@@ -86,7 +86,7 @@ const SKIN_RIG_MAP: Record<string, SkinRig> = {
 
 const RING_CX = 60;
 const RING_CY = 60;
-const RING_RADIUS = 53;
+const RING_RADIUS = 54;
 const RING_CIRCUMFERENCE = +(2 * Math.PI * RING_RADIUS).toFixed(2);
 
 function resolveSkinRig(themeId: string): SkinRig {
@@ -105,6 +105,7 @@ export function buildChibaPetMarkup(): string {
   return `
     <div class="chiba-stage" data-state="idle" data-dragging="0">
       <div class="chiba-rig-wrap">
+        <div class="chiba-backdrop" aria-hidden="true"></div>
         <!-- 1. 待机打盹态（3 层） -->
         <div class="rig-state rig-idle">
           <img class="rig-layer idle-main" src="${idleMainImg}" alt="柴音音打盹" draggable="false" />
@@ -115,17 +116,17 @@ export function buildChibaPetMarkup(): string {
         <!-- 2. 沉浸听歌态（外圈进度弧 + 4 层独立骨骼） -->
         <div class="rig-state rig-playing">
           <svg class="chiba-ring-svg" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-            <circle class="pet-ring-bg" cx="${RING_CX}" cy="${RING_CY}" r="${RING_RADIUS}" fill="none" stroke-width="2.6" />
+            <circle class="pet-ring-bg" cx="${RING_CX}" cy="${RING_CY}" r="${RING_RADIUS}" fill="none" stroke-width="3.0" />
             <circle
               id="pet-ring-fg"
               class="pet-ring-fg"
               cx="${RING_CX}" cy="${RING_CY}" r="${RING_RADIUS}"
-              fill="none" stroke-width="3.4" stroke-linecap="round"
+              fill="none" stroke-width="3.8" stroke-linecap="round"
               stroke-dasharray="${RING_CIRCUMFERENCE}"
               stroke-dashoffset="${RING_CIRCUMFERENCE}"
               transform="rotate(-90 ${RING_CX} ${RING_CY})"
             />
-            <circle id="pet-ring-dot" class="pet-ring-dot" cx="${RING_CX}" cy="${RING_CY - RING_RADIUS}" r="3.8" fill="var(--pet-accent)" stroke="#FFFFFF" stroke-width="1.6" />
+            <circle id="pet-ring-dot" class="pet-ring-dot" cx="${RING_CX}" cy="${RING_CY - RING_RADIUS}" r="4.2" fill="var(--pet-accent)" stroke="#FFFFFF" stroke-width="1.6" />
           </svg>
           <div class="play-rig">
             <img class="rig-layer play-tail" src="${skinDarkTail}" alt="" draggable="false" />
@@ -187,6 +188,7 @@ export function buildChibaPetMarkup(): string {
 
         <!-- 5. 右缘贴边探头态（稳稳扒边 + 自然眨眼 + 竖向进度条） -->
         <div class="rig-state rig-edge">
+          <div class="edge-backdrop" aria-hidden="true"></div>
           <div class="edge-inner">
             <img class="rig-layer edge-img" src="${stateEdgeImg}" alt="柴音音贴边" draggable="false" />
             <svg class="rig-layer chiba-blink blink-edge" viewBox="0 0 160 256" aria-hidden="true">

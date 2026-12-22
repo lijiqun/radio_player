@@ -29,10 +29,10 @@ body {
   cursor: grabbing;
 }
 
-/* 柴音音容器（104×104 正常态 / 64×104 贴边探头态） */
+/* 柴音音容器（82×82 精致正常态 / 50×82 贴边探头态） */
 .chiba-stage {
-  width: 104px;
-  height: 104px;
+  width: 82px;
+  height: 82px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -41,8 +41,8 @@ body {
 }
 
 .chiba-stage[data-state='edge-peek'] {
-  width: 64px;
-  height: 104px;
+  width: 50px;
+  height: 82px;
   justify-content: flex-end;
 }
 
@@ -50,31 +50,67 @@ body {
   position: relative;
   width: 100%;
   height: 100%;
-  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.28));
-  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), filter 0.18s ease;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
   transform-origin: center bottom;
 }
 
+/* 统一深曜绒面圆徽章底衬：在纯白窗口与深色壁纸上都通透清晰 */
+.chiba-backdrop {
+  position: absolute;
+  inset: 6px;
+  border-radius: 50%;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 50% 16%, color-mix(in srgb, var(--pet-accent) 26%, transparent), transparent 64%),
+    radial-gradient(circle at 32% 24%, rgba(46, 50, 64, 0.95), rgba(22, 24, 34, 0.96) 72%, rgba(14, 16, 24, 0.98));
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
+  box-shadow:
+    0 0 0 1px rgba(12, 14, 22, 0.45),
+    0 4px 12px rgba(0, 0, 0, 0.24),
+    inset 0 1px 1px rgba(255, 255, 255, 0.18),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.28);
+  transition: box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.chiba-stage[data-display='edge-peek'] .chiba-backdrop {
+  display: none;
+}
+
 /* 悬停轻柔提亮，不夸张缩放 */
-.chiba-stage:hover .chiba-rig-wrap {
-  filter: drop-shadow(0 5px 12px rgba(0, 0, 0, 0.34));
+.chiba-stage:hover .chiba-backdrop {
+  border-color: rgba(255, 255, 255, 0.34);
+  box-shadow:
+    0 0 0 1px rgba(12, 14, 22, 0.5),
+    0 6px 15px rgba(0, 0, 0, 0.28),
+    0 0 10px color-mix(in srgb, var(--pet-accent) 22%, transparent),
+    inset 0 1px 1px rgba(255, 255, 255, 0.24),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.26);
 }
 
 /* 拖拽中：轻拎微倾 */
 .chiba-stage[data-dragging='1'] .chiba-rig-wrap {
-  transform: translateY(-2px) scale(1.04) rotate(var(--drag-tilt, 0deg)) !important;
-  filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.36)) !important;
+  transform: translateY(-2px) scale(1.03) rotate(var(--drag-tilt, 0deg)) !important;
+}
+
+.chiba-stage[data-dragging='1'] .chiba-backdrop {
+  box-shadow:
+    0 0 0 1px rgba(12, 14, 22, 0.5),
+    0 10px 20px rgba(0, 0, 0, 0.32),
+    inset 0 1px 1px rgba(255, 255, 255, 0.22),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.26);
 }
 
 /* 克制果冻轻压回弹 */
 .chiba-stage.rp-boing .chiba-rig-wrap {
-  animation: chibaSoftPress 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
+  animation: chibaSoftPress 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 /* 状态层显隐（data-display 支持皮肤预览期间切到听歌态） */
 .rig-state {
   position: absolute;
   inset: 0;
+  z-index: 1;
   display: none;
 }
 
@@ -110,29 +146,29 @@ body {
 
 /* ═════════════════ 1. 待机打盹（胸腹轻呼吸 + 尾尖慵懒轻晃 + 原画云朵浮动） ═════════════════ */
 .rig-idle {
-  inset: 4px;
+  inset: 8px;
 }
 
 .chiba-stage[data-display='idle'] .idle-main {
   transform-origin: 50% 72%;
-  animation: idleBreath 3.6s ease-in-out infinite;
+  animation: idleBreath 3.8s ease-in-out infinite;
 }
 
 .chiba-stage[data-display='idle'] .idle-tail {
   transform-origin: 24% 48%;
-  animation: idleTailFlick 5.4s ease-in-out infinite;
+  animation: idleTailFlick 5.8s ease-in-out infinite;
 }
 
 .chiba-stage[data-display='idle'] .idle-zzz {
-  animation: floatSoft 3.2s ease-in-out infinite;
+  animation: floatSoft 3.4s ease-in-out infinite;
 }
 
-/* ═════════════════ 2. 沉浸听歌（躯干稳坐 + 尾巴轻快摇摆 + 随鼓点点头 + 原画音符浮升） ═════════════════ */
+/* ═════════════════ 2. 沉浸听歌（安静舒缓 lo-fi 律动：稳坐 + 轻柔微点头 + 偶发摇尾） ═════════════════ */
 .chiba-ring-svg {
   position: absolute;
-  inset: 0;
-  width: 104px;
-  height: 104px;
+  inset: 1px;
+  width: 80px;
+  height: 80px;
   z-index: 1;
   pointer-events: none;
 }
@@ -148,70 +184,70 @@ body {
 .pet-ring-fg {
   stroke: var(--pet-accent);
   transition: stroke-dashoffset 0.35s linear;
-  filter: drop-shadow(0 0 5px var(--pet-glow));
+  filter: drop-shadow(0 0 4px var(--pet-glow));
 }
 
 .pet-ring-dot {
-  filter: drop-shadow(0 0 4px var(--pet-glow));
+  filter: drop-shadow(0 0 3px var(--pet-glow));
   transition: cx 0.35s linear, cy 0.35s linear;
 }
 
 .play-rig {
   position: absolute;
-  inset: 9px;
+  inset: 10px;
   z-index: 2;
 }
 
 .chiba-stage[data-preview='1'] .play-rig {
-  inset: 5px;
+  inset: 8px;
 }
 
 .chiba-stage[data-display='playing'] .play-body {
   transform-origin: 50% 90%;
-  animation: bodyMicroBreath 2.2s ease-in-out infinite;
+  animation: bodyMicroBreath 3.6s ease-in-out infinite;
 }
 
 .chiba-stage[data-display='playing'] .play-tail {
   transform-origin: 73.5% 75%;
-  animation: tailWagHappy 0.56s ease-in-out infinite alternate;
+  animation: tailWagCalm 2.8s ease-in-out infinite;
 }
 
 .chiba-stage[data-display='playing'] .play-head {
   transform-origin: 46% 54%;
-  animation: headNodBeat 0.92s ease-in-out infinite;
+  animation: headNodBeat 2.4s ease-in-out infinite;
 }
 
 .chiba-stage[data-display='playing'] .play-notes {
-  animation: notesDrift 2.8s ease-in-out infinite;
+  animation: notesDrift 3.8s ease-in-out infinite;
 }
 
 /* ═════════════════ 3. 暂停休息（稳坐 + 悠闲摇尾 + 自然眨眼 + 原画白气泡轻浮） ═════════════════ */
 .rig-paused {
-  inset: 4px;
+  inset: 8px;
 }
 
 .chiba-stage[data-display='paused'] .paused-tail {
   transform-origin: 69% 78%;
-  animation: tailWagLazy 3.6s ease-in-out infinite;
+  animation: tailWagLazy 4.2s ease-in-out infinite;
 }
 
 .chiba-stage[data-display='paused'] .paused-main {
   transform-origin: 50% 92%;
-  animation: bodyMicroBreath 3.6s ease-in-out infinite;
+  animation: bodyMicroBreath 4s ease-in-out infinite;
 }
 
 .chiba-stage[data-display='paused'] .paused-bubble {
-  animation: floatSoft 2.8s ease-in-out infinite;
+  animation: floatSoft 3.2s ease-in-out infinite;
 }
 
-/* ═════════════════ 4. 加载缓冲（稳坐双爪扶耳 + 摇尾 + 自然眨眼 + 原画加载圈 360° 旋转） ═════════════════ */
+/* ═════════════════ 4. 加载缓冲（稳坐双爪扶耳 + 轻晃摇尾 + 自然眨眼 + 原画加载圈 360° 旋转） ═════════════════ */
 .rig-loading {
-  inset: 4px;
+  inset: 8px;
 }
 
 .chiba-stage[data-display='loading'] .loading-tail {
   transform-origin: 70% 80%;
-  animation: tailWagHappy 0.68s ease-in-out infinite alternate;
+  animation: tailWagCalm 2.4s ease-in-out infinite;
 }
 
 .chiba-stage[data-display='loading'] .loading-spinner {
@@ -219,16 +255,37 @@ body {
   animation: spinnerRotate 1.05s linear infinite;
 }
 
-/* ═════════════════ 5. 右缘贴边探头（稳扒边缘 + 自然眨眼 + 悬停轻探） ═════════════════ */
+/* ═════════════════ 5. 右缘贴边探头（统一绒面半胶囊底衬 + 自然眨眼 + 悬停轻探） ═════════════════ */
+.edge-backdrop {
+  position: absolute;
+  inset: 5px 0 5px 4px;
+  border-radius: 36px 0 0 36px;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 76% 18%, color-mix(in srgb, var(--pet-accent) 24%, transparent), transparent 68%),
+    radial-gradient(circle at 52% 24%, rgba(46, 50, 64, 0.95), rgba(22, 24, 34, 0.96) 72%, rgba(14, 16, 24, 0.98));
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
+  border-right: 0;
+  box-shadow:
+    -1px 0 0 rgba(12, 14, 22, 0.45),
+    0 -1px 0 rgba(12, 14, 22, 0.45),
+    0 1px 0 rgba(12, 14, 22, 0.45),
+    -3px 4px 12px rgba(0, 0, 0, 0.24),
+    inset 1px 1px 1px rgba(255, 255, 255, 0.16),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.28);
+}
+
 .edge-inner {
   position: absolute;
-  inset: 0;
+  inset: 6px 0 6px 2px;
+  z-index: 1;
   transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
   transform-origin: right center;
 }
 
 .chiba-stage[data-display='edge-peek']:hover .edge-inner {
-  transform: translateX(-4px);
+  transform: translateX(-3px);
 }
 
 .edge-img {
@@ -237,10 +294,10 @@ body {
 
 .edge-prog-track {
   position: absolute;
-  right: 3px;
-  top: 15px;
-  bottom: 14px;
-  width: 4px;
+  right: 2px;
+  top: 12px;
+  bottom: 11px;
+  width: 3px;
   border-radius: 999px;
   overflow: hidden;
   z-index: 3;
@@ -293,32 +350,40 @@ body {
     transform: scaleY(1);
   }
   50% {
-    transform: scaleY(1.018);
+    transform: scaleY(1.009);
   }
 }
 
 @keyframes headNodBeat {
   0%,
   100% {
-    transform: translateY(calc(var(--beat, 0) * -1.4px)) rotate(-2.2deg);
+    transform: translateY(0px) rotate(-1.1deg);
   }
   25% {
-    transform: translateY(calc(1.6px + var(--beat, 0) * 1.4px)) rotate(0deg);
+    transform: translateY(calc(0.6px + var(--beat, 0) * 0.45px)) rotate(0deg);
   }
   50% {
-    transform: translateY(calc(var(--beat, 0) * -1.4px)) rotate(2.4deg);
+    transform: translateY(0px) rotate(1.1deg);
   }
   75% {
-    transform: translateY(calc(1.4px + var(--beat, 0) * 1.2px)) rotate(0.2deg);
+    transform: translateY(calc(0.6px + var(--beat, 0) * 0.45px)) rotate(0deg);
   }
 }
 
-@keyframes tailWagHappy {
-  from {
-    transform: rotate(-8deg);
+@keyframes tailWagCalm {
+  0%,
+  45%,
+  100% {
+    transform: rotate(0deg);
   }
-  to {
-    transform: rotate(12deg);
+  58% {
+    transform: rotate(-4deg);
+  }
+  72% {
+    transform: rotate(5deg);
+  }
+  85% {
+    transform: rotate(-2.5deg);
   }
 }
 
@@ -329,13 +394,13 @@ body {
     transform: rotate(0deg);
   }
   65% {
-    transform: rotate(8deg);
+    transform: rotate(6deg);
   }
   78% {
-    transform: rotate(-5deg);
+    transform: rotate(-4deg);
   }
   88% {
-    transform: rotate(4deg);
+    transform: rotate(3deg);
   }
 }
 
@@ -343,10 +408,10 @@ body {
   0%,
   100% {
     transform: translateY(0);
-    opacity: 0.94;
+    opacity: 0.86;
   }
   50% {
-    transform: translateY(-4px);
+    transform: translateY(-2.2px);
     opacity: 1;
   }
 }
@@ -357,7 +422,7 @@ body {
     transform: translateY(0);
   }
   50% {
-    transform: translateY(-3px);
+    transform: translateY(-2.2px);
   }
 }
 
@@ -400,13 +465,13 @@ body {
   top: 2px;
   left: 50%;
   transform: translateX(-50%);
-  max-width: 100px;
-  padding: 2px 6px;
+  max-width: 78px;
+  padding: 2px 5px;
   border-radius: 6px;
   background: var(--ytj-toast-bg);
   color: var(--ytj-toast-fg);
   border: var(--ytj-toast-border);
-  font: 10px/1.2 var(--ytj-font);
+  font: 9.5px/1.2 var(--ytj-font);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

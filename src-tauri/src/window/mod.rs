@@ -5,9 +5,9 @@ use tauri::{
     WebviewWindowBuilder,
 };
 
-pub const PET_WIDTH: f64 = 104.0;
-pub const PET_HEIGHT: f64 = 104.0;
-pub const PET_EDGE_WIDTH: f64 = 64.0;
+pub const PET_WIDTH: f64 = 82.0;
+pub const PET_HEIGHT: f64 = 82.0;
+pub const PET_EDGE_WIDTH: f64 = 50.0;
 pub const PANEL_WIDTH: f64 = 324.0; // 300px 卡片 + 左右各 12px 阴影留白
 pub const HUD_WIDTH: f64 = 236.0;
 pub const HUD_HEIGHT: f64 = 54.0;
@@ -53,6 +53,114 @@ fn monitor_work_area_physical(win: &WebviewWindow) -> Option<(i32, i32, i32, i32
         wa.size.height as i32,
         sf,
     ))
+}
+
+/// 返回所有显示器可用工作区的物理像素矩形与缩放因子：
+/// `(wa_x, wa_y, wa_w, wa_h, scale_factor)`
+fn available_work_areas(win: &WebviewWindow) -> Vec<(i32, i32, i32, i32, f64)> {
+    let mut areas = Vec::new();
+    if let Ok(monitors) = win.available_monitors() {
+        for mon in monitors {
+            let sf = mon.scale_factor();
+            let wa = mon.work_area();
+            areas.push((
+                wa.position.x,
+                wa.position.y,
+                wa.size.width as i32,
+                wa.size.height as i32,
+                sf,
+            ));
+        }
+    }
+    if areas.is_empty() {
+        if let Some(one) = monitor_work_area_physical(win) {
+            areas.push(one);
+        }
+    }
+    areas
+}
+
+fn find_monitor_for_point(
+    areas: &[(i32, i32, i32, i32, f64)],
+    px: i32,
+    py: i32,
+) -> Option<(i32, i32, i32, i32, f64)> {
+    if areas.is_empty() {
+        return None;
+    }
+    for &a in areas {
+        let (x, y, w, h, _) = a;
+        if px >= x && px < x + w && py >= y && py < y + h {
+            return Some(a);
+        }
+    }
+    let mut best = areas[0];
+    let mut best_dist = i64::MAX;
+    for &a in areas {
+        let (x, y, w, h, _) = a;
+        let cx = clamp_i32(px, x, x + w);
+        let cy = clamp_i32(py, y, y + h);
+        let dx = (px - cx) as i64;
+        let dy = (py - cy) as i64;
+        let d2 = dx * dx + dy * dy;
+        if d2 < best_dist {
+            best_dist = d2;
+            best = a;
+        }
+    }
+    Some(best)
+}
+
+fn monitor_for_pet(pet: &WebviewWindow) -> Option<(i32, i32, i32, i32, f64)> {
+    let areas = available_work_areas(pet);
+    if let (Ok(pos), Ok(size)) = (pet.outer_position(), pet.outer_size()) {
+        let cx = pos.x + size.width as i32 / 2;
+        let cy = pos.y + size.height as i32 / 2;
+        if let Some(m) = find_monitor_for_point(&areas, cx, cy) {
+            return Some(m);
+        }
+    }
+    monitor_work_area_physical(pet)
+}
+
+fn has_left_neighbor(areas: &[(i32, i32, i32, i32, f64)], cur: (i32, i32, i32, i32, f64)) -> bool {
+    let (x, y, w, h, _) = cur;
+    areas.iter().any(|&(ox, oy, ow, oh, _)| {
+        if (ox, oy, ow, oh) == (x, y, w, h) {
+            return false;
+        }
+        ox + ow <= x + 40 && oy < y + h && oy + oh > y
+    })
+}
+
+fn has_right_neighbor(areas: &[(i32, i32, i32, i32, f64)], cur: (i32, i32, i32, i32, f64)) -> bool {
+    let (x, y, w, h, _) = cur;
+    areas.iter().any(|&(ox, oy, ow, oh, _)| {
+        if (ox, oy, ow, oh) == (x, y, w, h) {
+            return false;
+        }
+        ox >= x + w - 40 && oy < y + h && oy + oh > y
+    })
+}
+
+fn has_top_neighbor(areas: &[(i32, i32, i32, i32, f64)], cur: (i32, i32, i32, i32, f64)) -> bool {
+    let (x, y, w, h, _) = cur;
+    areas.iter().any(|&(ox, oy, ow, oh, _)| {
+        if (ox, oy, ow, oh) == (x, y, w, h) {
+            return false;
+        }
+        oy + oh <= y + 40 && ox < x + w && ox + ow > x
+    })
+}
+
+fn has_bottom_neighbor(areas: &[(i32, i32, i32, i32, f64)], cur: (i32, i32, i32, i32, f64)) -> bool {
+    let (x, y, w, h, _) = cur;
+    areas.iter().any(|&(ox, oy, ow, oh, _)| {
+        if (ox, oy, ow, oh) == (x, y, w, h) {
+            return false;
+        }
+        oy >= y + h - 40 && ox < x + w && ox + ow > x
+    })
 }
 
 fn to_phys(logical: f64, sf: f64) -> i32 {
@@ -146,7 +254,16 @@ pub fn position_pet_initial(
         return;
     };
 
-    if let Some((wa_x, wa_y, wa_w, wa_h, sf)) = monitor_work_area_physical(&pet) {
+    let target_area = match (saved_x, saved_y) {
+        (Some(sx), Some(sy)) => {
+            let areas = available_work_areas(&pet);
+            find_monitor_for_point(&areas, sx.round() as i32, sy.round() as i32)
+                .or_else(|| monitor_work_area_physical(&pet))
+        }
+        _ => monitor_work_area_physical(&pet),
+    };
+
+    if let Some((wa_x, wa_y, wa_w, wa_h, sf)) = target_area {
         let pw = to_phys(if edge_docked { PET_EDGE_WIDTH } else { PET_WIDTH }, sf);
         let ph = to_phys(PET_HEIGHT, sf);
         let _ = pet.set_size(PhysicalSize::new(pw as u32, ph as u32));
@@ -220,7 +337,7 @@ pub fn anchor_panel_above_pet(app: &AppHandle, requested_height: Option<f64>) {
     };
 
     if let (Some((wa_x, wa_y, wa_w, wa_h, sf)), Ok(pet_pos), Ok(pet_size)) = (
-        monitor_work_area_physical(&pet),
+        monitor_for_pet(&pet),
         pet.outer_position(),
         pet.outer_size(),
     ) {
@@ -278,7 +395,7 @@ pub fn anchor_hud_near_pet(app: &AppHandle) {
         return;
     };
     if let (Some((wa_x, wa_y, wa_w, wa_h, sf)), Ok(pet_pos), Ok(pet_size)) = (
-        monitor_work_area_physical(&pet),
+        monitor_for_pet(&pet),
         pet.outer_position(),
         pet.outer_size(),
     ) {
@@ -396,7 +513,7 @@ pub fn set_pet_edge_dock(app: &AppHandle, dock: bool) -> (f64, f64, bool) {
     let Some(pet) = app.get_webview_window("pet") else {
         return (0.0, 0.0, false);
     };
-    let Some((wa_x, wa_y, wa_w, wa_h, sf)) = monitor_work_area_physical(&pet) else {
+    let Some((wa_x, wa_y, wa_w, wa_h, sf)) = monitor_for_pet(&pet) else {
         return (0.0, 0.0, dock);
     };
     let ph = to_phys(PET_HEIGHT, sf);
@@ -418,23 +535,18 @@ pub fn set_pet_edge_dock(app: &AppHandle, dock: bool) -> (f64, f64, bool) {
     }
 }
 
-pub fn get_pet_drag_origin(app: &AppHandle) -> Option<(i32, i32, f64)> {
+/// 返回鼠标物理坐标相对于桌宠窗口左上角的偏移 `(offset_x, offset_y)`，彻底避免跨屏不同 DPI 漂移
+pub fn get_pet_drag_origin(app: &AppHandle) -> Option<(i32, i32)> {
     let pet = app.get_webview_window("pet")?;
     let pos = pet.outer_position().ok()?;
-    let sf = pet
-        .current_monitor()
-        .ok()
-        .flatten()
-        .or_else(|| pet.primary_monitor().ok().flatten())
-        .map(|m| m.scale_factor())
-        .unwrap_or_else(|| pet.scale_factor().unwrap_or(1.0));
-    Some((pos.x, pos.y, sf))
+    let cur = pet.cursor_position().ok()?;
+    Some((cur.x.round() as i32 - pos.x, cur.y.round() as i32 - pos.y))
 }
 
-/// 贴边最小化态起拖时：保持当前右缘与 Y 坐标原地展开为完整 104×104 桌宠
-pub fn expand_pet_for_drag(app: &AppHandle) -> Option<(i32, i32, f64)> {
+/// 贴边最小化态起拖时：保持当前右缘与 Y 坐标原地展开为完整桌宠，并返回新的鼠标抓点偏移
+pub fn expand_pet_for_drag(app: &AppHandle) -> Option<(i32, i32)> {
     let pet = app.get_webview_window("pet")?;
-    let (wa_x, wa_y, wa_w, wa_h, sf) = monitor_work_area_physical(&pet)?;
+    let (wa_x, wa_y, wa_w, wa_h, sf) = monitor_for_pet(&pet)?;
     let pos = pet.outer_position().ok()?;
     let cur_size = pet.outer_size().ok()?;
     let full_pw = to_phys(PET_WIDTH, sf);
@@ -445,53 +557,80 @@ pub fn expand_pet_for_drag(app: &AppHandle) -> Option<(i32, i32, f64)> {
     let _ = pet.set_size(PhysicalSize::new(full_pw as u32, full_ph as u32));
     let _ = pet.set_position(PhysicalPosition::new(x, y));
     let _ = app.emit("pet:dock-changed", false);
+    let cur = pet.cursor_position().ok()?;
+    let off_x = cur.x.round() as i32 - x;
+    let off_y = cur.y.round() as i32 - y;
     crate::diag::log(
         "window",
-        &format!("expand_pet_for_drag: x={} y={} sf={}", x, y, sf),
+        &format!("expand_pet_for_drag: x={} y={} sf={} off=({},{})", x, y, sf, off_x, off_y),
     );
-    Some((x, y, sf))
+    Some((off_x, off_y))
 }
 
-/// 直接按物理坐标移动桌宠窗口；垂直方向限制在当前屏工作区内，水平允许贴到最右缘
-pub fn move_pet_window(app: &AppHandle, phys_x: i32, phys_y: i32) {
+/// 基于真实物理鼠标坐标跨屏自由拖动；仅在外侧屏幕边缘夹紧，相邻显示器接缝自由穿过
+pub fn move_pet_window(app: &AppHandle, offset_x: i32, offset_y: i32) {
     let Some(pet) = app.get_webview_window("pet") else {
         return;
     };
-    if let (Some((wa_x, wa_y, wa_w, wa_h, _sf)), Ok(size)) =
-        (monitor_work_area_physical(&pet), pet.outer_size())
-    {
-        let pw = size.width as i32;
-        let ph = size.height as i32;
-        let x = clamp_i32(phys_x, wa_x, wa_x + wa_w - pw);
-        let y = clamp_i32(phys_y, wa_y, wa_y + wa_h - ph);
+    let (Ok(cur), Ok(size)) = (pet.cursor_position(), pet.outer_size()) else {
+        return;
+    };
+    let cur_x = cur.x.round() as i32;
+    let cur_y = cur.y.round() as i32;
+    let raw_x = cur_x - offset_x;
+    let raw_y = cur_y - offset_y;
+    let pw = size.width as i32;
+    let ph = size.height as i32;
+
+    let areas = available_work_areas(&pet);
+    if let Some(target) = find_monitor_for_point(&areas, cur_x, cur_y) {
+        let (wa_x, wa_y, wa_w, wa_h, _) = target;
+        let v_min_x = areas.iter().map(|a| a.0).min().unwrap_or(wa_x);
+        let v_max_x = areas.iter().map(|a| a.0 + a.2).max().unwrap_or(wa_x + wa_w);
+        let v_min_y = areas.iter().map(|a| a.1).min().unwrap_or(wa_y);
+        let v_max_y = areas.iter().map(|a| a.1 + a.3).max().unwrap_or(wa_y + wa_h);
+
+        let min_x = if has_left_neighbor(&areas, target) { v_min_x } else { wa_x };
+        let max_x = if has_right_neighbor(&areas, target) { v_max_x - pw } else { wa_x + wa_w - pw };
+        let min_y = if has_top_neighbor(&areas, target) { v_min_y } else { wa_y };
+        let max_y = if has_bottom_neighbor(&areas, target) { v_max_y - ph } else { wa_y + wa_h - ph };
+
+        let x = clamp_i32(raw_x, min_x, max_x);
+        let y = clamp_i32(raw_y, min_y, max_y);
         let _ = pet.set_position(PhysicalPosition::new(x, y));
     } else {
-        let _ = pet.set_position(PhysicalPosition::new(phys_x, phys_y));
+        let _ = pet.set_position(PhysicalPosition::new(raw_x, raw_y));
     }
 }
 
 pub fn should_edge_dock_after_drag(app: &AppHandle) -> Option<(f64, f64, bool)> {
     let pet = app.get_webview_window("pet")?;
-    let (wa_x, wa_y, wa_w, wa_h, sf) = monitor_work_area_physical(&pet)?;
+    let areas = available_work_areas(&pet);
     let pos = pet.outer_position().ok()?;
     let size = pet.outer_size().ok()?;
-    let ph = to_phys(PET_HEIGHT, sf);
+    let cx = pos.x + size.width as i32 / 2;
+    let cy = pos.y + size.height as i32 / 2;
+    let target = find_monitor_for_point(&areas, cx, cy).or_else(|| monitor_work_area_physical(&pet))?;
+    let (wa_x, wa_y, wa_w, wa_h, sf) = target;
+    let full_pw = to_phys(PET_WIDTH, sf);
+    let full_ph = to_phys(PET_HEIGHT, sf);
     let pw = size.width as i32;
-    let py = clamp_i32(pos.y, wa_y, wa_y + wa_h - ph);
+    let py = clamp_i32(pos.y, wa_y, wa_y + wa_h - full_ph);
     let dist_right = (wa_x + wa_w) - (pos.x + pw);
-    let threshold = to_phys(36.0, sf);
-    let should_dock = dist_right <= threshold;
+    let threshold = to_phys(32.0, sf);
+    let right_neighbor = has_right_neighbor(&areas, target);
+    let should_dock = !right_neighbor && dist_right <= threshold;
     crate::diag::log(
         "window",
         &format!(
-            "finish_pet_drag: pos=({},{}) size=({},{}) wa=({},{},{},{}) dist_right={} thresh={} dock={}",
-            pos.x, pos.y, pw, size.height, wa_x, wa_y, wa_w, wa_h, dist_right, threshold, should_dock
+            "finish_pet_drag: pos=({},{}) size=({},{}) wa=({},{},{},{}) right_neighbor={} dist_right={} thresh={} dock={}",
+            pos.x, pos.y, pw, size.height, wa_x, wa_y, wa_w, wa_h, right_neighbor, dist_right, threshold, should_dock
         ),
     );
     if should_dock {
         Some(set_pet_edge_dock(app, true))
     } else {
-        let full_pw = to_phys(PET_WIDTH, sf);
+        let _ = pet.set_size(PhysicalSize::new(full_pw as u32, full_ph as u32));
         let clamped_x = clamp_i32(pos.x, wa_x, wa_x + wa_w - full_pw);
         let _ = pet.set_position(PhysicalPosition::new(clamped_x, py));
         Some((clamped_x as f64, py as f64, false))

@@ -9,6 +9,7 @@ export interface EngineCallbacks {
   onEnded: () => void;
   onError: (msg: string) => void;
   onBeat: (energy: number) => void;
+  onNotice?: (msg: string) => void;
   onDiag?: (msg: string) => void;
 }
 
@@ -20,6 +21,7 @@ interface YtWebStatePayload {
   title?: string;
   author?: string;
   login?: boolean;
+  ad?: number;
   n?: number;
 }
 
@@ -44,6 +46,7 @@ export class DualAudioEngine {
   private webCurrentTime = 0;
   private lastEndedVid = '';
   private loginNotifiedFor = '';
+  private adNotifiedFor = '';
   private cb: EngineCallbacks;
 
   constructor(host: HTMLElement, _localPort: number, cb: EngineCallbacks) {
@@ -118,6 +121,11 @@ export class DualAudioEngine {
           this.cb.onError('当前代理需登录 YouTube，请点托盘或设置中的「登录 YouTube 账号」');
         }
         return;
+      }
+
+      if (msg.ad === 1 && this.currentVideoId && this.adNotifiedFor !== this.currentVideoId) {
+        this.adNotifiedFor = this.currentVideoId;
+        this.cb.onNotice?.('YouTube 贴片广告播放中，结束后自动切入正片');
       }
 
       if (msg.title || (msg.d && msg.d > 0)) {
@@ -227,9 +235,9 @@ export class DualAudioEngine {
         this.stopBeatLoops();
         return;
       }
-      phase += 0.38;
-      this.cb.onBeat(0.28 + 0.28 * Math.abs(Math.sin(phase)));
-    }, 120);
+      phase += 0.14;
+      this.cb.onBeat(0.15 + 0.2 * Math.abs(Math.sin(phase)));
+    }, 180);
   }
 
   private stopBeatLoops(): void {
@@ -266,6 +274,7 @@ export class DualAudioEngine {
     this.currentVideoId = videoId;
     this.lastEndedVid = '';
     this.loginNotifiedFor = '';
+    this.adNotifiedFor = '';
     this.setStatus('loading');
     this.ensureAudioGraph();
     this.audioEl.volume = this.muted ? 0 : Math.min(1, Math.max(0, this.volume / 100));
@@ -299,6 +308,7 @@ export class DualAudioEngine {
     this.webCurrentTime = 0;
     this.lastEndedVid = '';
     this.loginNotifiedFor = '';
+    this.adNotifiedFor = '';
     this.setStatus('loading');
     void ipc.webPlayerLoad(videoId, startSeconds, this.volume, this.muted).catch((err) => {
       this.cb.onDiag?.(`yt_web load failed: ${String(err)}`);

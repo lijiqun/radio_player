@@ -38,6 +38,8 @@ const YT_WEB_BRIDGE_JS: &str = r#"
   let autoPlayTries = 0;
   let lastPlayTryAt = 0;
   let lastPlayErr = '';
+  let wasAdShowing = false;
+  let lastAdPlayTryAt = 0;
   let lastVid = '';
   let lastEndedFor = '';
 
@@ -193,6 +195,8 @@ const YT_WEB_BRIDGE_JS: &str = r#"
       autoPlayTries = 0;
       lastPlayTryAt = 0;
       lastPlayErr = '';
+      wasAdShowing = false;
+      lastAdPlayTryAt = 0;
       lastEndedFor = '';
       parseHash();
     }
@@ -235,13 +239,28 @@ const YT_WEB_BRIDGE_JS: &str = r#"
       pendingStart = 0;
     }
 
+    if (wasAdShowing && !adShowing) {
+      autoPlayTries = 0;
+      lastPlayTryAt = 0;
+    }
+    wasAdShowing = adShowing;
+
     if (!video.paused && (video.readyState >= 2 || video.currentTime > 0)) {
       playedOnceFor = vid;
     }
 
-    // 持续节流重试自动起播，避免 <video> 挂载早期一次 play() 失败后永久卡在转圈
+    // 贴片广告期间单独保活播放（不消耗正片重试预算）；正片期间节流重试自动起播
     const now = Date.now();
-    if (!userPaused && playedOnceFor !== vid && !video.ended && video.paused && autoPlayTries < 25 && now - lastPlayTryAt >= 800) {
+    if (adShowing) {
+      if (!userPaused && video.paused && !video.ended && now - lastAdPlayTryAt >= 1200) {
+        lastAdPlayTryAt = now;
+        try {
+          if (mp && typeof mp.playVideo === 'function') mp.playVideo();
+          const ap = video.play();
+          if (ap && typeof ap.catch === 'function') ap.catch(function () {});
+        } catch (e) {}
+      }
+    } else if (!userPaused && playedOnceFor !== vid && !video.ended && video.paused && autoPlayTries < 25 && now - lastPlayTryAt >= 800) {
       autoPlayTries += 1;
       lastPlayTryAt = now;
       try {
