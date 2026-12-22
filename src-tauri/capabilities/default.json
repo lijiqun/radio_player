@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Default capability for pet, panel, and hud windows",
-  "windows": ["pet", "panel", "hud"],
+  "windows": ["pet", "panel", "hud", "tray_menu"],
   "permissions": [
     "core:default",
     "core:window:allow-show",

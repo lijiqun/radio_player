@@ -11,6 +11,8 @@ pub const PET_EDGE_WIDTH: f64 = 50.0;
 pub const PANEL_WIDTH: f64 = 324.0; // 300px 卡片 + 左右各 12px 阴影留白
 pub const HUD_WIDTH: f64 = 236.0;
 pub const HUD_HEIGHT: f64 = 54.0;
+pub const TRAY_MENU_WIDTH: f64 = 276.0;
+pub const TRAY_MENU_HEIGHT: f64 = 376.0;
 pub const GAP: f64 = 8.0;
 
 #[cfg(windows)]
@@ -238,6 +240,25 @@ pub fn create_app_windows(
     match hud_builder.build() {
         Ok(_) => crate::diag::log("window", "created hud"),
         Err(e) => crate::diag::log("window", &format!("failed to create hud: {}", e)),
+    }
+
+    let tray_menu_builder = apply_platform_webview_args(
+        WebviewWindowBuilder::new(app, "tray_menu", WebviewUrl::App("tray-menu.html".into()))
+            .title("托盘菜单")
+            .inner_size(TRAY_MENU_WIDTH, TRAY_MENU_HEIGHT)
+            .transparent(true)
+            .decorations(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .resizable(false)
+            .maximizable(false)
+            .minimizable(false)
+            .shadow(false)
+            .visible(false),
+    );
+    match tray_menu_builder.build() {
+        Ok(_) => crate::diag::log("window", "created tray_menu"),
+        Err(e) => crate::diag::log("window", &format!("failed to create tray_menu: {}", e)),
     }
 
     position_pet_initial(app, saved_x, saved_y, edge_docked);
@@ -481,6 +502,139 @@ pub fn hide_panel(app: &AppHandle) {
     }
     let _ = app.emit("theme:restore-preview", ());
     let _ = app.emit("panel:visibility-changed", false);
+}
+
+pub fn hide_tray_menu(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("tray_menu") {
+        let _ = win.hide();
+    }
+}
+
+pub fn toggle_tray_menu_at(app: &AppHandle, click_x: f64, click_y: f64) {
+    let Some(win) = app.get_webview_window("tray_menu") else {
+        crate::diag::log("tray", "toggle_tray_menu_at: tray_menu window missing");
+        return;
+    };
+    if win.is_visible().unwrap_or(false) {
+        hide_tray_menu(app);
+        return;
+    }
+
+    // 200ms 防抖：避免右键点托盘关闭菜单时触发 blur 后立刻再次弹出
+    if let Some(st) = app.try_state::<AppState>() {
+        let last_blur = *st.last_tray_blur_ms.lock().unwrap();
+        if now_ms().saturating_sub(last_blur) < 200 {
+            return;
+        }
+    }
+
+    let cx = click_x.round() as i32;
+    let cy = click_y.round() as i32;
+    let areas = available_work_areas(&win);
+    let area = find_monitor_for_point(&areas, cx, cy)
+        .or_else(|| monitor_work_area_physical(&win));
+
+    let mut caret_x_in_card = 126.0_f64;
+    let mut caret_pos = "bottom";
+
+    if let Some((wa_x, wa_y, wa_w, wa_h, sf)) = area {
+        let menu_w = to_phys(TRAY_MENU_WIDTH, sf);
+        let menu_h = to_phys(TRAY_MENU_HEIGHT, sf);
+        let _ = win.set_size(PhysicalSize::new(menu_w as u32, menu_h as u32));
+
+        let y = if cy < wa_y + to_phys(8.0, sf) {
+            caret_pos = "top";
+            wa_y + to_phys(2.0, sf)
+        } else {
+            caret_pos = "bottom";
+            let anchor_bottom = if cy >= wa_y + wa_h - to_phys(8.0, sf) {
+                wa_y + wa_h - to_phys(2.0, sf)
+            } else {
+                cy - to_phys(10.0, sf)
+            };
+            clamp_i32(
+                anchor_bottom - menu_h,
+                wa_y + to_phys(4.0, sf),
+                wa_y + wa_h - menu_h - to_phys(2.0, sf),
+            )
+        };
+
+        let margin_x = to_phys(4.0, sf);
+        let x = clamp_i32(cx - menu_w / 2, wa_x + margin_x, wa_x + wa_w - menu_w - margin_x);
+        caret_x_in_card = (((cx - x) as f64 / sf) - 12.0).clamp(20.0, 232.0);
+        let _ = win.set_position(PhysicalPosition::new(x, y));
+
+        crate::diag::log(
+            "tray",
+            &format!(
+                "show tray_menu click=({},{}) wa=({},{},{},{}) sf={} pos=({},{}) caret=({:.1},{})",
+                cx, cy, wa_x, wa_y, wa_w, wa_h, sf, x, y, caret_x_in_card, caret_pos
+            ),
+        );
+    }
+
+    if let Some(st) = app.try_state::<AppState>() {
+        *st.last_tray_show_ms.lock().unwrap() = now_ms();
+    }
+
+    if let Some(hud) = app.get_webview_window("hud") {
+        let _ = hud.hide();
+        let _ = app.emit("hud:visibility-changed", false);
+    }
+
+    let pet_visible = app
+        .get_webview_window("pet")
+        .and_then(|p| p.is_visible().ok())
+        .unwrap_or(true);
+
+    let mut need_async_sync = false;
+    let mut payload = serde_json::json!({
+        "caretX": caret_x_in_card,
+        "caretPos": caret_pos,
+        "petVisible": pet_visible,
+    });
+    if let Some(st) = app.try_state::<AppState>() {
+        if let Ok(guard) = st.persisted.try_lock() {
+            payload["autostart"] = serde_json::json!(guard.settings.autostart);
+            payload["theme"] = serde_json::json!(guard.settings.theme);
+        } else {
+            need_async_sync = true;
+        }
+        if let Ok(snap) = st.playback.try_lock() {
+            payload["playing"] = serde_json::json!(snap.status == "playing");
+        } else {
+            need_async_sync = true;
+        }
+    }
+    let _ = app.emit("tray-menu:open", payload);
+
+    if need_async_sync {
+        let app_clone = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let st = app_clone.state::<AppState>();
+            let (autostart, theme) = {
+                let guard = st.persisted.lock().await;
+                (guard.settings.autostart, guard.settings.theme.clone())
+            };
+            let playing = st.playback.lock().await.status == "playing";
+            let _ = app_clone.emit(
+                "tray-menu:open",
+                serde_json::json!({
+                    "caretX": caret_x_in_card,
+                    "caretPos": caret_pos,
+                    "petVisible": pet_visible,
+                    "autostart": autostart,
+                    "playing": playing,
+                    "theme": theme,
+                }),
+            );
+        });
+    }
+
+    let _ = win.unminimize();
+    let _ = win.show();
+    let _ = win.set_always_on_top(true);
+    let _ = win.set_focus();
 }
 
 pub fn show_panel_for_search(app: &AppHandle) {

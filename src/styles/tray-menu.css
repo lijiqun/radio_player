@@ -1,0 +1,224 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+:root,
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent !important;
+  background-color: transparent !important;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#tray-menu-app {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  padding: 10px 12px 10px;
+  background: transparent !important;
+}
+
+#tray-menu-app[data-caret-pos='top'] {
+  justify-content: flex-start;
+}
+
+.tm-card {
+  position: relative;
+  width: 252px;
+  border-radius: 12px;
+  background: var(--ytj-surface);
+  -webkit-backdrop-filter: var(--ytj-blur);
+  backdrop-filter: var(--ytj-blur);
+  border: 1px solid var(--ytj-border-strong);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.30);
+  color: var(--ytj-fg);
+  font: 12.5px/1.2 var(--ytj-font);
+  padding: 6px 0 0;
+  overflow: visible;
+}
+
+.tm-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--ytj-top-strip-h, 0px);
+  background: var(--ytj-top-strip, none);
+  border-radius: 12px 12px 0 0;
+  pointer-events: none;
+}
+
+.tm-caret {
+  position: absolute;
+  left: var(--caret-x, 126px);
+  bottom: -6px;
+  width: 10px;
+  height: 10px;
+  background: var(--ytj-surface-sub);
+  border-right: 1px solid var(--ytj-border-strong);
+  border-bottom: 1px solid var(--ytj-border-strong);
+  transform: translateX(-50%) rotate(45deg);
+  pointer-events: none;
+}
+
+#tray-menu-app[data-caret-pos='top'] .tm-caret {
+  bottom: auto;
+  top: -6px;
+  border-right: 0;
+  border-bottom: 0;
+  border-left: 1px solid var(--ytj-border-strong);
+  border-top: 1px solid var(--ytj-border-strong);
+}
+
+.tm-group {
+  padding: 0 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.tm-item {
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ytj-fg);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.tm-item:hover {
+  background: var(--ytj-bg-hover);
+}
+
+.tm-item:active {
+  opacity: 0.88;
+}
+
+.tm-ico {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ytj-fg-btn);
+  transition: color 0.12s ease;
+}
+
+.tm-item:hover .tm-ico {
+  color: var(--ytj-accent-tx);
+}
+
+.tm-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tm-kbd {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--ytj-muted);
+  letter-spacing: 0.01em;
+}
+
+.tm-sep {
+  height: 1px;
+  margin: 4px 10px;
+  background: var(--ytj-border);
+}
+
+.tm-footer {
+  display: grid;
+  grid-template-columns: 1fr 1px 1fr;
+  align-items: center;
+  padding: 5px 6px 6px;
+  gap: 4px;
+}
+
+.tm-vsep {
+  width: 1px;
+  height: 16px;
+  background: var(--ytj-border);
+  justify-self: center;
+}
+
+.tm-foot-btn {
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ytj-fg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  cursor: pointer;
+  font: 12px/1 var(--ytj-font);
+  white-space: nowrap;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.tm-foot-btn:hover {
+  background: var(--ytj-bg-hover);
+}
+
+.tm-foot-btn.tm-quit:hover {
+  background: rgba(231, 76, 60, 0.16);
+  color: #ff6b6b;
+}
+
+.tm-foot-btn.tm-quit:hover .tm-ico {
+  color: #ff6b6b;
+}
+
+.tm-switch {
+  width: 28px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--ytj-track);
+  position: relative;
+  flex: 0 0 auto;
+  transition: background 0.16s ease;
+}
+
+.tm-switch.is-on {
+  background: var(--ytj-accent);
+}
+
+.tm-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: transform 0.16s ease;
+}
+
+.tm-switch.is-on .tm-knob {
+  transform: translateX(12px);
+}

@@ -22,6 +22,7 @@ export default defineConfig({
         pet: resolve(__dirname, 'pet.html'),
         panel: resolve(__dirname, 'panel.html'),
         hud: resolve(__dirname, 'hud.html'),
+        tray_menu: resolve(__dirname, 'tray-menu.html'),
       },
     },
   },

@@ -4,12 +4,14 @@
   padding: 0;
 }
 
+:root,
 html,
 body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: transparent;
+  background: transparent !important;
+  background-color: transparent !important;
   user-select: none;
   -webkit-user-select: none;
 }
@@ -21,6 +23,7 @@ body {
   align-items: center;
   justify-content: center;
   position: relative;
+  background: transparent !important;
   cursor: grab;
   touch-action: none;
 }
@@ -54,7 +57,7 @@ body {
   transform-origin: center bottom;
 }
 
-/* 统一深曜绒面圆徽章底衬：在纯白窗口与深色壁纸上都通透清晰 */
+/* 统一深曜绒面圆徽章底衬：在纯白窗口与深色壁纸上都通透清晰（无外扩模糊阴影，杜绝 82×82 窗口边缘裁出方底） */
 .chiba-backdrop {
   position: absolute;
   inset: 6px;
@@ -66,8 +69,7 @@ body {
     radial-gradient(circle at 32% 24%, rgba(46, 50, 64, 0.95), rgba(22, 24, 34, 0.96) 72%, rgba(14, 16, 24, 0.98));
   border: 1.5px solid rgba(255, 255, 255, 0.22);
   box-shadow:
-    0 0 0 1px rgba(12, 14, 22, 0.45),
-    0 4px 12px rgba(0, 0, 0, 0.24),
+    0 0 0 1px rgba(12, 14, 22, 0.48),
     inset 0 1px 1px rgba(255, 255, 255, 0.18),
     inset 0 -3px 6px rgba(0, 0, 0, 0.28);
   transition: box-shadow 0.18s ease, border-color 0.18s ease;
@@ -79,12 +81,11 @@ body {
 
 /* 悬停轻柔提亮，不夸张缩放 */
 .chiba-stage:hover .chiba-backdrop {
-  border-color: rgba(255, 255, 255, 0.34);
+  border-color: rgba(255, 255, 255, 0.38);
   box-shadow:
-    0 0 0 1px rgba(12, 14, 22, 0.5),
-    0 6px 15px rgba(0, 0, 0, 0.28),
-    0 0 10px color-mix(in srgb, var(--pet-accent) 22%, transparent),
-    inset 0 1px 1px rgba(255, 255, 255, 0.24),
+    0 0 0 1px color-mix(in srgb, var(--pet-accent) 45%, rgba(12, 14, 22, 0.55)),
+    inset 0 0 10px color-mix(in srgb, var(--pet-accent) 26%, transparent),
+    inset 0 1px 1px rgba(255, 255, 255, 0.26),
     inset 0 -3px 6px rgba(0, 0, 0, 0.26);
 }
 
@@ -94,10 +95,10 @@ body {
 }
 
 .chiba-stage[data-dragging='1'] .chiba-backdrop {
+  border-color: rgba(255, 255, 255, 0.36);
   box-shadow:
-    0 0 0 1px rgba(12, 14, 22, 0.5),
-    0 10px 20px rgba(0, 0, 0, 0.32),
-    inset 0 1px 1px rgba(255, 255, 255, 0.22),
+    0 0 0 1px rgba(12, 14, 22, 0.55),
+    inset 0 1px 1px rgba(255, 255, 255, 0.24),
     inset 0 -3px 6px rgba(0, 0, 0, 0.26);
 }
 
@@ -323,10 +324,9 @@ body {
   border: 1.5px solid rgba(255, 255, 255, 0.22);
   border-right: 0;
   box-shadow:
-    -1px 0 0 rgba(12, 14, 22, 0.45),
-    0 -1px 0 rgba(12, 14, 22, 0.45),
-    0 1px 0 rgba(12, 14, 22, 0.45),
-    -3px 4px 12px rgba(0, 0, 0, 0.24),
+    -1px 0 0 rgba(12, 14, 22, 0.48),
+    0 -1px 0 rgba(12, 14, 22, 0.48),
+    0 1px 0 rgba(12, 14, 22, 0.48),
     inset 1px 1px 1px rgba(255, 255, 255, 0.16),
     inset 0 -3px 6px rgba(0, 0, 0, 0.28);
 }

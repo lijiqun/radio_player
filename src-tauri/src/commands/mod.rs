@@ -600,6 +600,86 @@ pub fn hide_hud(app: AppHandle) {
 }
 
 #[tauri::command]
+pub fn hide_tray_menu(app: AppHandle) {
+    window::hide_tray_menu(&app);
+}
+
+#[tauri::command]
+pub async fn tray_menu_action(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    action: String,
+) -> Result<(), String> {
+    if action != "toggle_autostart" {
+        window::hide_tray_menu(&app);
+    }
+    match action.as_str() {
+        "toggle_panel" => {
+            crate::diag::log("tray", "menu toggle_panel");
+            window::toggle_panel_visibility(&app);
+        }
+        "toggle_pet" => {
+            window::toggle_pet_visibility(&app);
+        }
+        "reset_pet" => {
+            crate::diag::log("tray", "menu reset_pet");
+            let _ = window::reset_pet_position(&app);
+            let mut guard = state.persisted.lock().await;
+            guard.settings.pet_x = None;
+            guard.settings.pet_y = None;
+            guard.settings.pet_edge_docked = false;
+            let _ = storage::save_state_atomic(&state.state_path, &guard);
+        }
+        "open_search" => {
+            window::show_panel_for_search(&app);
+        }
+        "play_pause" => {
+            let _ = app.emit("player:media-command", "toggle");
+        }
+        "next_track" => {
+            let _ = app.emit("player:media-command", "next");
+        }
+        "proxy_settings" => {
+            window::show_panel_for_settings(&app);
+        }
+        "youtube_login" => {
+            let _ = crate::engine::web_player::open_login_window(&app);
+        }
+        "open_data_dir" => {
+            let dir = state.app_data_dir.clone();
+            let _ = std::fs::create_dir_all(&dir);
+            #[cfg(windows)]
+            let _ = std::process::Command::new("explorer").arg(&dir).spawn();
+            #[cfg(not(windows))]
+            let _ = std::process::Command::new("xdg-open").arg(&dir).spawn();
+        }
+        "toggle_autostart" => {
+            let next_val = {
+                let mut guard = state.persisted.lock().await;
+                guard.settings.autostart = !guard.settings.autostart;
+                let val = guard.settings.autostart;
+                let _ = storage::save_state_atomic(&state.state_path, &guard);
+                val
+            };
+            let _ = crate::system::hotkey::apply_autostart(&app, next_val);
+            crate::system::tray::sync_tray_checks(&app, next_val);
+            let _ = app.emit(
+                "toast:notify",
+                json!({
+                    "msg": if next_val { "已开启开机自启" } else { "已关闭开机自启" },
+                    "level": "info"
+                }),
+            );
+        }
+        "quit" => {
+            crate::exit_app_cleanly(&app);
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+#[tauri::command]
 pub fn get_pet_drag_origin(app: AppHandle) -> Option<(i32, i32)> {
     window::get_pet_drag_origin(&app)
 }

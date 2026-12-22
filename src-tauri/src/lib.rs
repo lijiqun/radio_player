@@ -13,7 +13,6 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use system::smtc::SmtcController;
-use system::tray::TrayHandles;
 use tauri::{Manager, WindowEvent};
 use tokio::sync::Mutex as AsyncMutex;
 
@@ -24,9 +23,10 @@ pub struct AppState {
     pub search_ctx: AsyncMutex<SearchCtx>,
     pub channel_id_cache: AsyncMutex<HashMap<String, String>>,
     pub playback: AsyncMutex<PlaybackSnapshot>,
-    pub tray: Mutex<Option<TrayHandles>>,
     pub last_panel_blur_ms: Mutex<u64>,
     pub last_panel_show_ms: Mutex<u64>,
+    pub last_tray_blur_ms: Mutex<u64>,
+    pub last_tray_show_ms: Mutex<u64>,
     pub is_exiting: AtomicBool,
     pub smtc: SmtcController,
 }
@@ -38,7 +38,7 @@ pub fn exit_app_cleanly(app: &tauri::AppHandle) {
         st.is_exiting.store(true, Ordering::SeqCst);
     }
     let _ = engine::web_player::send_cmd(app, "stop", None);
-    for label in ["hud", "panel", "yt_web", "pet"] {
+    for label in ["tray_menu", "hud", "panel", "yt_web", "pet"] {
         if let Some(win) = app.get_webview_window(label) {
             let _ = win.close();
         }
@@ -69,7 +69,6 @@ pub fn run() {
             let pet_x = persisted.settings.pet_x;
             let pet_y = persisted.settings.pet_y;
             let pet_docked = persisted.settings.pet_edge_docked;
-            let autostart = persisted.settings.autostart;
             let settings_snapshot = persisted.settings.clone();
 
             // 2. 在创建任何 Webview 窗口前立即注册 AppState，彻底杜绝 IPC 竞态
@@ -80,15 +79,16 @@ pub fn run() {
                 search_ctx: AsyncMutex::new(SearchCtx::default()),
                 channel_id_cache: AsyncMutex::new(HashMap::new()),
                 playback: AsyncMutex::new(PlaybackSnapshot::default()),
-                tray: Mutex::new(None),
                 last_panel_blur_ms: Mutex::new(0),
                 last_panel_show_ms: Mutex::new(0),
+                last_tray_blur_ms: Mutex::new(0),
+                last_tray_show_ms: Mutex::new(0),
                 is_exiting: AtomicBool::new(false),
                 smtc: SmtcController::empty(),
             });
             diag::log("setup", "AppState managed");
 
-            // 3. 按顺序程序化创建 pet / panel / hud 与预创建的隐藏 yt_web 窗口（消除运行期死锁）
+            // 3. 按顺序程序化创建 pet / panel / hud / tray_menu 与预创建的隐藏 yt_web 窗口（消除运行期死锁）
             window::create_app_windows(app.handle(), pet_x, pet_y, pet_docked);
             engine::web_player::init_hidden_window(app.handle());
 
@@ -96,10 +96,8 @@ pub fn run() {
             system::hotkey::sync_settings_autostart(app.handle(), &settings_snapshot);
 
             // 5. 创建系统托盘
-            match system::tray::setup_tray(app.handle(), autostart) {
-                Ok(handles) => {
-                    let st = app.state::<AppState>();
-                    *st.tray.lock().unwrap() = Some(handles);
+            match system::tray::setup_tray(app.handle()) {
+                Ok(()) => {
                     diag::log("setup", "tray initialized");
                 }
                 Err(e) => {
@@ -165,6 +163,22 @@ pub fn run() {
                     window::hide_panel(app);
                 }
             }
+            // 自定义托盘菜单失焦自动收起
+            if win.label() == "tray_menu" {
+                if let WindowEvent::Focused(false) = event {
+                    let app = win.app_handle();
+                    let Some(st) = app.try_state::<AppState>() else {
+                        return;
+                    };
+                    let now = window::now_ms();
+                    let last_show = *st.last_tray_show_ms.lock().unwrap();
+                    if now.saturating_sub(last_show) < 260 {
+                        return;
+                    }
+                    *st.last_tray_blur_ms.lock().unwrap() = now;
+                    window::hide_tray_menu(app);
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_bootstrap_state,
@@ -191,6 +205,8 @@ pub fn run() {
             commands::resize_and_anchor_panel,
             commands::show_hud,
             commands::hide_hud,
+            commands::hide_tray_menu,
+            commands::tray_menu_action,
             commands::get_pet_drag_origin,
             commands::expand_pet_for_drag,
             commands::move_pet_window,
