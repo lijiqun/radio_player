@@ -2,6 +2,12 @@
 
 All notable changes to **柴音音 (`radio_player`)** are documented in this file.
 
+## [0.7.11] - 2026-12-22
+
+### Added
+- 主副屏自动矢量缩放适配：主屏（笔记本）保持 `100%`（`360px` 面板、`264×42` HUD、`284px` 菜单），桌宠拖到外接副屏时自动对主面板、HUD 胶囊与托盘/右键菜单启用 WebView2 原生矢量缩放 `83%`（等效 `~299px` 面板），桌宠图标本身尺寸保持不变。
+- 新增 `MonitorArea` 主副屏识别与 `PANEL_LAST_CSS_HEIGHT` 未缩放 CSS 高度记录，跨屏切换不漂移高度；窗口物理尺寸按 `ceil(logical * sf * ui_zoom)` 取整并同步修正托盘菜单小三角 `caretX` 换算，杜绝 1px 描边裁切。
+
 ## [0.7.10] - 2026-12-22
 
 ### Changed
