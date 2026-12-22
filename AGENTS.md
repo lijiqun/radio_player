@@ -41,7 +41,7 @@
 
 ## 六、版本号递增规范（强制执行）
 
-遵循 `<WS_ROOT>/03config/local_knowledge/common/软件版本号递增与发版规范.md`：每次修改代码并重新构建安装包时，**必须同步递增**以下三处版本号（严禁复用旧版本号）：
+遵循 `<WS_ROOT>/03config/local_knowledge/personal/软件版本号递增与发版规范.md`：每次修改代码并重新构建安装包时，**必须同步递增**以下三处版本号（严禁复用旧版本号）：
 - `package.json`（`version`）
 - `src-tauri/tauri.conf.json`（`version`）
 - `src-tauri/Cargo.toml`（`version`）
