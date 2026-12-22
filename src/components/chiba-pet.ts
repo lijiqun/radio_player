@@ -75,9 +75,9 @@ const TRAY_ICON_MAP: Record<PetTrayIconId, string> = {
   '04': trayIcon04Img,
 };
 
-const MINI_CX = 28;
-const MINI_CY = 28;
-const MINI_RADIUS = 23.5;
+const MINI_CX = 20;
+const MINI_CY = 20;
+const MINI_RADIUS = 17.5;
 const MINI_CIRCUMFERENCE = +(2 * Math.PI * MINI_RADIUS).toFixed(2);
 
 interface SkinRig {
@@ -124,21 +124,20 @@ export function buildChibaPetMarkup(): string {
         <!-- 默认精简形态：通知栏图标 + SVG 进度圆环（低 CPU/零帧动画） -->
         <div class="rig-mini" aria-hidden="true">
           <div class="mini-backdrop"></div>
-          <svg class="mini-ring-svg" viewBox="0 0 56 56" xmlns="http://www.w3.org/2000/svg">
-            <circle class="pet-ring-bg" cx="${MINI_CX}" cy="${MINI_CY}" r="${MINI_RADIUS}" fill="none" stroke-width="2.8" />
+          <svg class="mini-ring-svg" viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg">
+            <circle class="pet-ring-bg" cx="${MINI_CX}" cy="${MINI_CY}" r="${MINI_RADIUS}" fill="none" stroke-width="2.2" />
             <circle
               id="mini-ring-fg"
               class="pet-ring-fg"
               cx="${MINI_CX}" cy="${MINI_CY}" r="${MINI_RADIUS}"
-              fill="none" stroke-width="3.2" stroke-linecap="round"
+              fill="none" stroke-width="2.5" stroke-linecap="round"
               stroke-dasharray="${MINI_CIRCUMFERENCE}"
               stroke-dashoffset="${MINI_CIRCUMFERENCE}"
               transform="rotate(-90 ${MINI_CX} ${MINI_CY})"
             />
-            <circle id="mini-ring-dot" class="pet-ring-dot" cx="${MINI_CX}" cy="${MINI_CY - MINI_RADIUS}" r="3.0" fill="var(--pet-accent)" stroke="#FFFFFF" stroke-width="1.2" />
+            <circle id="mini-ring-dot" class="pet-ring-dot" cx="${MINI_CX}" cy="${MINI_CY - MINI_RADIUS}" r="2.2" fill="var(--pet-accent)" stroke="#FFFFFF" stroke-width="1.0" />
           </svg>
           <img class="mini-icon-img" src="${trayIcon10Img}" alt="柴音音" draggable="false" />
-          <span class="mini-state-badge" id="mini-state-badge"></span>
         </div>
 
         <!-- 精简形态贴边态 -->
