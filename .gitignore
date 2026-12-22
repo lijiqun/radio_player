@@ -1,3 +1,10 @@
+# AI 协作指令文件（本地保留，统一备份至 03config/agent_workspace，不入项目远端）
+AGENTS.md
+CLAUDE.md
+agents.md
+claude.md
+Claude.md
+
 # 本地文档与设计稿（不入库）
 docs/
 

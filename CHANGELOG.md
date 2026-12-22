@@ -2,6 +2,12 @@
 
 All notable changes to **柴音音 (`radio_player`)** are documented in this file.
 
+## [0.7.8] - 2026-12-22
+
+### Fixed
+- 修复 v0.7.6 / v0.7.7 在 Windows 实机启动后点击桌宠/托盘/悬停时触发的单线程死锁卡死问题：将 `toggle_panel`、`show_hud` 改为 `async fn`，托盘左/右键回调改为 `tauri::async_runtime::spawn` 异步派发，避免在 Win32/WebView2 主线程同步调用 `WebviewWindowBuilder::build()` 导致 STA 消息循环死锁。
+- 为 `panel` / `hud` / `tray_menu` 首次懒创建增加 `AtomicBool` RAII 并发守卫，防止快速连击产生同名窗口竞态；并将主面板失焦宽限期放宽至 `500ms`，防止首次懒创建加载瞬间被误隐藏。
+
 ## [0.7.7] - 2026-12-22
 
 ### Added

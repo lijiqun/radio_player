@@ -43,10 +43,13 @@ pub fn setup_tray(app: &AppHandle, icon_id: &str) -> Result<(), String> {
                 button_state: MouseButtonState::Up,
                 ..
             } => {
-                let app = tray.app_handle();
-                crate::diag::log("tray", "left-click toggle_panel");
-                crate::window::hide_tray_menu(app);
-                crate::window::toggle_panel_visibility(app);
+                // 切勿在 Win32 托盘主线程回调中同步创建 WebView2 窗口，否则会触发 STA 消息循环死锁
+                let app = tray.app_handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    crate::diag::log("tray", "left-click toggle_panel");
+                    crate::window::hide_tray_menu(&app);
+                    crate::window::toggle_panel_visibility(&app);
+                });
             }
             TrayIconEvent::Click {
                 button: MouseButton::Right,
@@ -54,8 +57,12 @@ pub fn setup_tray(app: &AppHandle, icon_id: &str) -> Result<(), String> {
                 position,
                 ..
             } => {
-                let app = tray.app_handle();
-                crate::window::toggle_tray_menu_at(app, position.x, position.y);
+                let app = tray.app_handle().clone();
+                let px = position.x;
+                let py = position.y;
+                tauri::async_runtime::spawn(async move {
+                    crate::window::toggle_tray_menu_at(&app, px, py);
+                });
             }
             _ => {}
         })

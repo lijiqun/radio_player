@@ -217,9 +217,9 @@ pub fn run() {
                     };
                     let now = window::now_ms();
                     let last_show = *st.last_panel_show_ms.lock().unwrap();
-                    // 400ms 宽限期：防止点击托盘/右键菜单/热键切焦点瞬间把刚弹出的面板秒杀隐藏
-                    if now.saturating_sub(last_show) < 400 {
-                        diag::log("panel", "ignore blur within 400ms show grace window");
+                    // 500ms 宽限期：防止首次懒创建加载或点击托盘/右键菜单/热键切焦点瞬间把刚弹出的面板秒杀隐藏
+                    if now.saturating_sub(last_show) < 500 {
+                        diag::log("panel", "ignore blur within 500ms show grace window");
                         return;
                     }
                     *st.last_panel_blur_ms.lock().unwrap() = now;

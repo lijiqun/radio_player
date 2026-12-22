@@ -1,5 +1,26 @@
 use crate::AppState;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+static CREATING_PANEL: AtomicBool = AtomicBool::new(false);
+static CREATING_HUD: AtomicBool = AtomicBool::new(false);
+static CREATING_TRAY_MENU: AtomicBool = AtomicBool::new(false);
+
+struct CreateGuard(&'static AtomicBool);
+
+impl CreateGuard {
+    fn try_acquire(flag: &'static AtomicBool) -> Option<Self> {
+        flag.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .ok()
+            .map(|_| Self(flag))
+    }
+}
+
+impl Drop for CreateGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
@@ -230,6 +251,12 @@ fn ensure_panel_window(app: &AppHandle, initial_open: Option<&str>) -> Option<(W
     if let Some(win) = app.get_webview_window("panel") {
         return Some((win, false));
     }
+    let Some(_guard) = CreateGuard::try_acquire(&CREATING_PANEL) else {
+        return app.get_webview_window("panel").map(|w| (w, false));
+    };
+    if let Some(win) = app.get_webview_window("panel") {
+        return Some((win, false));
+    }
     let path = match initial_open {
         Some("search") => "panel.html?open=search",
         Some("settings") => "panel.html?open=settings",
@@ -262,6 +289,12 @@ fn ensure_panel_window(app: &AppHandle, initial_open: Option<&str>) -> Option<(W
 }
 
 fn ensure_hud_window(app: &AppHandle) -> Option<(WebviewWindow, bool)> {
+    if let Some(win) = app.get_webview_window("hud") {
+        return Some((win, false));
+    }
+    let Some(_guard) = CreateGuard::try_acquire(&CREATING_HUD) else {
+        return app.get_webview_window("hud").map(|w| (w, false));
+    };
     if let Some(win) = app.get_webview_window("hud") {
         return Some((win, false));
     }
@@ -298,6 +331,12 @@ fn ensure_tray_menu_window(
     caret_pos: &str,
     pet_visible: bool,
 ) -> Option<(WebviewWindow, bool)> {
+    if let Some(win) = app.get_webview_window("tray_menu") {
+        return Some((win, false));
+    }
+    let Some(_guard) = CreateGuard::try_acquire(&CREATING_TRAY_MENU) else {
+        return app.get_webview_window("tray_menu").map(|w| (w, false));
+    };
     if let Some(win) = app.get_webview_window("tray_menu") {
         return Some((win, false));
     }

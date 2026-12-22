@@ -714,7 +714,7 @@ pub async fn import_backup(
 }
 
 #[tauri::command]
-pub fn toggle_panel(app: AppHandle) {
+pub async fn toggle_panel(app: AppHandle) {
     window::toggle_panel_visibility(&app);
 }
 
@@ -729,7 +729,7 @@ pub fn resize_and_anchor_panel(app: AppHandle, height: f64) {
 }
 
 #[tauri::command]
-pub fn show_hud(app: AppHandle) {
+pub async fn show_hud(app: AppHandle) {
     window::show_hud(&app);
 }
 
