@@ -1,7 +1,7 @@
 use crate::models::{Episode, Track, VideoDetail};
 use crate::youtube::client::build_http_client;
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::Mutex as AsyncMutex;
 
@@ -36,6 +36,7 @@ pub struct BiliSession {
     pub img_key: String,
     pub sub_key: String,
     pub wbi_fetched_at: u64,
+    pub cid_cache: HashMap<(String, u32), u64>,
 }
 
 fn unix_now_secs() -> u64 {
@@ -677,15 +678,169 @@ pub fn parse_video_detail_json(cid: &str, data: &Value) -> VideoDetail {
     }
 }
 
-pub async fn get_video_detail_with_cookie(
-    bvid: &str,
+pub fn collect_cids_from_view(cid_bvid: &str, data: &Value) -> Vec<((String, u32), u64)> {
+    let mut out = Vec::new();
+    let canon = canonical_bvid(cid_bvid);
+    if let Some(pages) = data.get("pages").and_then(|x| x.as_array()) {
+        for (i, p) in pages.iter().enumerate() {
+            let cid = parse_u64_field(p.get("cid"));
+            if cid > 0 {
+                let page_num = parse_u64_field(p.get("page")).max((i + 1) as u64) as u32;
+                out.push(((canon.clone(), page_num), cid));
+            }
+        }
+    }
+    let root_cid = parse_u64_field(data.get("cid"));
+    if root_cid > 0 && !out.iter().any(|((bv, pg), _)| bv == &canon && *pg == 1) {
+        out.push(((canon.clone(), 1), root_cid));
+    }
+    if let Some(sections) = data
+        .get("ugc_season")
+        .and_then(|s| s.get("sections"))
+        .and_then(|x| x.as_array())
+    {
+        for sec in sections {
+            if let Some(eps) = sec.get("episodes").and_then(|x| x.as_array()) {
+                for ep in eps {
+                    let raw_bv = ep.get("bvid").and_then(|x| x.as_str()).unwrap_or("").trim();
+                    let ep_cid = parse_u64_field(ep.get("cid"));
+                    if !raw_bv.is_empty() && ep_cid > 0 {
+                        let ep_bv = canonical_bvid(raw_bv);
+                        let ep_page = ep
+                            .get("page")
+                            .and_then(|p| Some(parse_u64_field(p.get("page"))))
+                            .unwrap_or(1)
+                            .max(1) as u32;
+                        out.push(((ep_bv, ep_page), ep_cid));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+async fn cache_cids(session: &AsyncMutex<BiliSession>, entries: Vec<((String, u32), u64)>) {
+    if entries.is_empty() {
+        return;
+    }
+    let mut guard = session.lock().await;
+    if guard.cid_cache.len() + entries.len() > 500 {
+        guard.cid_cache.clear();
+    }
+    for (k, v) in entries {
+        guard.cid_cache.insert(k, v);
+    }
+}
+
+pub fn select_best_audio_stream(data: &Value) -> Option<(Vec<String>, String, u64)> {
+    let dash = data.get("dash")?;
+    let audios = dash.get("audio")?.as_array()?;
+    let mut candidates: Vec<&Value> = audios
+        .iter()
+        .filter(|a| {
+            let u = a
+                .get("baseUrl")
+                .or_else(|| a.get("base_url"))
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .trim();
+            !u.is_empty()
+        })
+        .collect();
+    if candidates.is_empty() {
+        return None;
+    }
+
+    let is_standard_aac = |a: &&Value| -> bool {
+        let id = parse_u64_field(a.get("id"));
+        if id == 30250 || id == 30251 {
+            return false;
+        }
+        let codecs = a
+            .get("codecs")
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .to_lowercase();
+        let mime = a
+            .get("mimeType")
+            .or_else(|| a.get("mime_type"))
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .to_lowercase();
+        codecs.starts_with("mp4a") || mime.contains("mp4")
+    };
+
+    let mut aac_list: Vec<&Value> = candidates.iter().copied().filter(is_standard_aac).collect();
+    let pool = if !aac_list.is_empty() {
+        aac_list.sort_by_key(|a| std::cmp::Reverse(parse_u64_field(a.get("bandwidth"))));
+        aac_list
+    } else {
+        candidates.sort_by_key(|a| std::cmp::Reverse(parse_u64_field(a.get("bandwidth"))));
+        candidates
+    };
+
+    let best = pool[0];
+    let mut urls = Vec::new();
+    let mut seen = HashSet::new();
+    if let Some(u) = best
+        .get("baseUrl")
+        .or_else(|| best.get("base_url"))
+        .and_then(|x| x.as_str())
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+    {
+        if seen.insert(u.to_string()) {
+            urls.push(u.to_string());
+        }
+    }
+    if let Some(backups) = best
+        .get("backupUrl")
+        .or_else(|| best.get("backup_url"))
+        .and_then(|x| x.as_array())
+    {
+        for b in backups {
+            if let Some(u) = b.as_str().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                if seen.insert(u.to_string()) {
+                    urls.push(u.to_string());
+                }
+            }
+        }
+    }
+    if urls.is_empty() {
+        return None;
+    }
+
+    let raw_mime = best
+        .get("mimeType")
+        .or_else(|| best.get("mime_type"))
+        .and_then(|x| x.as_str())
+        .unwrap_or("audio/mp4")
+        .trim();
+    let mime_type = if raw_mime.is_empty() || raw_mime == "application/octet-stream" {
+        "audio/mp4".to_string()
+    } else {
+        raw_mime.to_string()
+    };
+
+    let dur_from_dash = parse_u64_field(dash.get("duration"));
+    let duration = if dur_from_dash > 0 {
+        dur_from_dash
+    } else {
+        parse_u64_field(data.get("timelength")) / 1000
+    };
+
+    Some((urls, mime_type, duration))
+}
+
+async fn fetch_view_json_with_cookie(
+    cid: &str,
     cookie_header: &str,
     fallback_proxy: Option<&str>,
-) -> Result<VideoDetail, String> {
-    let cid = canonical_bvid(bvid);
+) -> Result<Value, String> {
     let url = format!(
         "https://api.bilibili.com/x/web-interface/view?bvid={}",
-        urlencoding::encode(&cid)
+        urlencoding::encode(cid)
     );
     let resp = bili_get(&url, cookie_header, fallback_proxy).await?;
     let status = resp.status();
@@ -709,8 +864,17 @@ pub async fn get_video_detail_with_cookie(
         let msg = json.get("message").and_then(|x| x.as_str()).unwrap_or("未知错误");
         return Err(format!("获取 B站视频详情失败（code {}）：{}", code, msg));
     }
-    let data = json.get("data").unwrap_or(&Value::Null);
-    Ok(parse_video_detail_json(&cid, data))
+    Ok(json.get("data").cloned().unwrap_or(Value::Null))
+}
+
+pub async fn get_video_detail_with_cookie(
+    bvid: &str,
+    cookie_header: &str,
+    fallback_proxy: Option<&str>,
+) -> Result<VideoDetail, String> {
+    let cid = canonical_bvid(bvid);
+    let data = fetch_view_json_with_cookie(&cid, cookie_header, fallback_proxy).await?;
+    Ok(parse_video_detail_json(&cid, &data))
 }
 
 pub async fn get_video_detail(
@@ -718,14 +882,16 @@ pub async fn get_video_detail(
     bvid: &str,
     fallback_proxy: Option<&str>,
 ) -> Result<VideoDetail, String> {
+    let canon = canonical_bvid(bvid);
     let mut cookie = get_cookie_header(session, fallback_proxy).await;
     for attempt in 0..2 {
-        match get_video_detail_with_cookie(bvid, &cookie, fallback_proxy).await {
-            Ok(detail) => return Ok(detail),
-            Err(err)
-                if attempt == 0
-                    && (err.contains("412") || err.contains("-352")) =>
-            {
+        match fetch_view_json_with_cookie(&canon, &cookie, fallback_proxy).await {
+            Ok(data) => {
+                let cids = collect_cids_from_view(&canon, &data);
+                cache_cids(session, cids).await;
+                return Ok(parse_video_detail_json(&canon, &data));
+            }
+            Err(err) if attempt == 0 && (err.contains("412") || err.contains("-352")) => {
                 if let Ok((new_cookie, _, _)) = refresh_session(session, fallback_proxy, true).await {
                     cookie = new_cookie;
                     continue;
@@ -736,6 +902,100 @@ pub async fn get_video_detail(
         }
     }
     Err("获取 B站视频详情失败，请稍后重试".to_string())
+}
+
+pub async fn resolve_audio_stream(
+    session: &AsyncMutex<BiliSession>,
+    bvid: &str,
+    page: u32,
+    fallback_proxy: Option<&str>,
+) -> Result<(Vec<String>, String, u64, u64), String> {
+    let canon = canonical_bvid(bvid);
+    let target_page = page.max(1);
+    let (mut cookie, mut img_key, mut sub_key) = ensure_session(session, fallback_proxy).await?;
+
+    let mut cid_opt = {
+        let guard = session.lock().await;
+        guard.cid_cache.get(&(canon.clone(), target_page)).copied()
+    };
+
+    if cid_opt.is_none() {
+        for attempt in 0..2 {
+            match fetch_view_json_with_cookie(&canon, &cookie, fallback_proxy).await {
+                Ok(data) => {
+                    let cids = collect_cids_from_view(&canon, &data);
+                    cid_opt = cids
+                        .iter()
+                        .find(|((bv, pg), _)| bv == &canon && *pg == target_page)
+                        .map(|(_, c)| *c)
+                        .or_else(|| {
+                            cids.iter()
+                                .find(|((bv, pg), _)| bv == &canon && *pg == 1)
+                                .map(|(_, c)| *c)
+                        });
+                    cache_cids(session, cids).await;
+                    break;
+                }
+                Err(err) if attempt == 0 && (err.contains("412") || err.contains("-352")) => {
+                    let refreshed = refresh_session(session, fallback_proxy, true).await?;
+                    cookie = refreshed.0;
+                    img_key = refreshed.1;
+                    sub_key = refreshed.2;
+                }
+                Err(err) => return Err(err),
+            }
+        }
+    }
+
+    let cid = cid_opt.ok_or_else(|| "未能获取 B站视频分P cid".to_string())?;
+
+    for attempt in 0..2 {
+        let params = vec![
+            ("bvid", canon.clone()),
+            ("cid", cid.to_string()),
+            ("fnval", "16".to_string()),
+            ("fourk", "0".to_string()),
+            ("fnver", "0".to_string()),
+        ];
+        let signed = sign_wbi_query(&params, &img_key, &sub_key);
+        let url = format!("https://api.bilibili.com/x/player/wbi/playurl?{}", signed);
+        let resp = bili_get(&url, &cookie, fallback_proxy).await?;
+        let status = resp.status();
+        if status.as_u16() == 412 && attempt == 0 {
+            let refreshed = refresh_session(session, fallback_proxy, true).await?;
+            cookie = refreshed.0;
+            img_key = refreshed.1;
+            sub_key = refreshed.2;
+            continue;
+        }
+        if !status.is_success() {
+            return Err(format!("获取 B站音频流失败：HTTP {}", status.as_u16()));
+        }
+        let text = resp
+            .text()
+            .await
+            .map_err(|e| format!("读取 B站音频流响应失败: {}", e))?;
+        let json: Value =
+            serde_json::from_str(&text).map_err(|e| format!("解析 B站音频流响应失败: {}", e))?;
+        let code = json.get("code").and_then(|x| x.as_i64()).unwrap_or(-1);
+        if (code == -352 || code == -412) && attempt == 0 {
+            let refreshed = refresh_session(session, fallback_proxy, true).await?;
+            cookie = refreshed.0;
+            img_key = refreshed.1;
+            sub_key = refreshed.2;
+            continue;
+        }
+        if code != 0 {
+            let msg = json.get("message").and_then(|x| x.as_str()).unwrap_or("未知错误");
+            return Err(format!("获取 B站音频流失败（code {}）：{}", code, msg));
+        }
+        let data = json.get("data").unwrap_or(&Value::Null);
+        let (urls, mime_type, duration) = select_best_audio_stream(data)
+            .ok_or_else(|| "该 B站视频暂无可用的纯音频流".to_string())?;
+        return Ok((urls, mime_type, duration, cid));
+    }
+
+    Err("获取 B站音频流风控校验失败，请稍后重试".to_string())
 }
 
 pub async fn get_author_videos(
@@ -868,5 +1128,69 @@ mod tests {
         assert_eq!(detail.episodes[1].video_id, "BV1VMwbztE2e");
         assert_eq!(detail.episodes[1].title, "心如止水");
         assert_eq!(detail.episodes[1].duration, 12730);
+    }
+
+    #[test]
+    fn select_best_audio_stream_prefers_highest_aac() {
+        let data = serde_json::json!({
+            "timelength": 323964,
+            "dash": {
+                "duration": 324,
+                "audio": [
+                    {
+                        "id": 30216,
+                        "bandwidth": 48275,
+                        "mimeType": "audio/mp4",
+                        "codecs": "mp4a.40.5",
+                        "baseUrl": "https://cdn.example/low.m4s",
+                        "backupUrl": []
+                    },
+                    {
+                        "id": 30251,
+                        "bandwidth": 999999,
+                        "mimeType": "audio/flac",
+                        "codecs": "fLaC",
+                        "baseUrl": "https://cdn.example/flac.m4s",
+                        "backupUrl": []
+                    },
+                    {
+                        "id": 30280,
+                        "bandwidth": 130663,
+                        "mimeType": "audio/mp4",
+                        "codecs": "mp4a.40.2",
+                        "baseUrl": "https://cdn.example/best.m4s",
+                        "backupUrl": ["https://cdn2.example/best.m4s", "https://cdn.example/best.m4s"]
+                    }
+                ]
+            }
+        });
+        let (urls, mime, dur) = select_best_audio_stream(&data).expect("should select aac");
+        assert_eq!(urls, vec!["https://cdn.example/best.m4s", "https://cdn2.example/best.m4s"]);
+        assert_eq!(mime, "audio/mp4");
+        assert_eq!(dur, 324);
+    }
+
+    #[test]
+    fn collect_cids_from_view_extracts_pages_and_season() {
+        let data = serde_json::json!({
+            "cid": 111,
+            "pages": [
+                { "page": 1, "cid": 111 },
+                { "page": 2, "cid": 222 }
+            ],
+            "ugc_season": {
+                "sections": [
+                    {
+                        "episodes": [
+                            { "bvid": "bv1VMwbztE2e", "cid": 333, "page": { "page": 1 } }
+                        ]
+                    }
+                ]
+            }
+        });
+        let cids = collect_cids_from_view("BV1fDqiYNEuf", &data);
+        assert!(cids.contains(&(("BV1fDqiYNEuf".to_string(), 1), 111)));
+        assert!(cids.contains(&(("BV1fDqiYNEuf".to_string(), 2), 222)));
+        assert!(cids.contains(&(("BV1VMwbztE2e".to_string(), 1), 333)));
     }
 }

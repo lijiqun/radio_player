@@ -167,6 +167,66 @@ body {
   letter-spacing: 0.01em;
 }
 
+.tm-badge {
+  flex: 0 0 auto;
+  font-size: 10px;
+  line-height: 1.3;
+  color: var(--ytj-accent-tx);
+  background: var(--ytj-bg-chip);
+  border: 1px solid var(--ytj-border);
+  border-radius: 99px;
+  padding: 1px 7px;
+}
+
+.tm-icon-row {
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--ytj-fg);
+}
+
+.tm-icon-picker {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.tm-icon-opt {
+  width: 24px;
+  height: 24px;
+  padding: 2px;
+  border-radius: 6px;
+  border: 1px solid var(--ytj-border);
+  background: var(--ytj-bg-chip);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: border-color 0.12s ease, transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.tm-icon-opt:hover {
+  border-color: var(--ytj-border-strong);
+  transform: scale(1.06);
+}
+
+.tm-icon-opt.is-active {
+  border-color: var(--ytj-accent);
+  box-shadow: 0 0 0 1px var(--ytj-accent);
+  background: var(--ytj-bg-hover);
+}
+
+.tm-icon-opt img {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  pointer-events: none;
+}
+
 .tm-sep {
   height: 1px;
   margin: 4px 10px;

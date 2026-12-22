@@ -1,4 +1,6 @@
 export type MediaSource = 'youtube' | 'bilibili';
+export type TrayIconId = '10' | '01' | '04';
+export type PetStyle = 'mini' | 'full';
 
 export interface Track {
   videoId: string;
@@ -37,6 +39,13 @@ export interface SearchResponse {
   items: Track[];
   hasMore: boolean;
   mode: string;
+}
+
+export interface BiliAudioStream {
+  streamUrl: string;
+  duration: number;
+  cid: number;
+  mimeType: string;
 }
 
 export interface VideoDetail {
@@ -82,6 +91,8 @@ export interface AppSettings {
   petEdgeDocked: boolean;
   ytdlpCookieSource?: string;
   source: MediaSource;
+  trayIcon?: TrayIconId;
+  petStyle?: PetStyle;
 }
 
 export interface PersistedState {
@@ -151,6 +162,8 @@ export function createDefaultPersistedState(): PersistedState {
       petEdgeDocked: false,
       ytdlpCookieSource: 'none',
       source: 'bilibili',
+      trayIcon: '10',
+      petStyle: 'mini',
     },
     queue: [],
     qIndex: -1,

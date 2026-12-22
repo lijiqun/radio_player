@@ -27,28 +27,120 @@ interface YtWebStatePayload {
 }
 
 /**
- * 双源网页播放引擎宿主：
- * 直接驱动离屏官方 YouTube / 哔哩哔哩 网页窗口 (`yt_web`)，按音源自动切换。
+ * 双源混合音频播放引擎：
+ * - 哔哩哔哩优先走纯音频 DASH 流（Rust 本地 HTTP Range 代理 + 原生 <audio>，免加载视频与网页渲染，大幅省 CPU/内存）；
+ * - 仅 YouTube 或极少数受限 B站 视频按需拉起离屏 `yt_web` 网页引擎，停播或切回 B站 纯音频立即销毁回收进程。
  */
 export class DualAudioEngine {
+  private audio: HTMLAudioElement;
+  private mode: 'none' | 'bili-audio' | 'web' = 'none';
   private volume = 100;
   private muted = false;
   private status: PlaybackStatus = 'idle';
   private currentVideoId = '';
   private currentPage = 1;
+  private currentSource: MediaSource = 'bilibili';
   private webCurrentTime = 0;
-  private lastEndedVid = '';
+  private pendingStartSeconds = 0;
+  private biliPlayedOnce = false;
+  private biliAudioRetried = false;
+  private lastEndedKey = '';
+  private lastTimeEmitAt = 0;
   private loginNotifiedFor = '';
   private adNotifiedFor = '';
+  private playSeq = 0;
   private cb: EngineCallbacks;
 
   constructor(cb: EngineCallbacks) {
     this.cb = cb;
+    this.audio = new Audio();
+    this.audio.preload = 'auto';
+    this.bindNativeAudioEvents();
     this.bindWebPlayerEvents();
+  }
+
+  private bindNativeAudioEvents(): void {
+    this.audio.addEventListener('loadedmetadata', () => {
+      if (this.mode !== 'bili-audio') return;
+      const dur = Number.isFinite(this.audio.duration) && this.audio.duration > 0 ? this.audio.duration : 0;
+      if (dur > 0) {
+        this.cb.onMeta(this.currentVideoId, '', '', dur);
+      }
+      if (this.pendingStartSeconds >= 3) {
+        const target = dur > 0 ? Math.min(this.pendingStartSeconds, Math.max(0, dur - 1)) : this.pendingStartSeconds;
+        try {
+          this.audio.currentTime = target;
+        } catch {
+          // ignore
+        }
+        this.pendingStartSeconds = 0;
+      }
+      this.applyAudioVolume();
+    });
+
+    this.audio.addEventListener('playing', () => {
+      if (this.mode !== 'bili-audio') return;
+      this.biliPlayedOnce = true;
+      if (this.status !== 'playing') {
+        this.setStatus('playing');
+      }
+    });
+
+    this.audio.addEventListener('waiting', () => {
+      if (this.mode !== 'bili-audio') return;
+      if (!this.audio.paused && this.status !== 'loading') {
+        this.setStatus('loading');
+      }
+    });
+
+    this.audio.addEventListener('pause', () => {
+      if (this.mode !== 'bili-audio' || this.audio.ended) return;
+      if (this.status !== 'paused' && this.status !== 'idle') {
+        this.setStatus('paused');
+      }
+    });
+
+    this.audio.addEventListener('timeupdate', () => {
+      if (this.mode !== 'bili-audio') return;
+      const now = Date.now();
+      if (now - this.lastTimeEmitAt < 500) return;
+      this.lastTimeEmitAt = now;
+      const cur = Number.isFinite(this.audio.currentTime) ? this.audio.currentTime : 0;
+      const dur = Number.isFinite(this.audio.duration) && this.audio.duration > 0 ? this.audio.duration : 0;
+      this.cb.onProgress(cur, dur);
+    });
+
+    this.audio.addEventListener('ended', () => {
+      if (this.mode !== 'bili-audio') return;
+      const key = `${this.currentVideoId}#p${this.currentPage}`;
+      if (this.currentVideoId && this.lastEndedKey !== key) {
+        this.lastEndedKey = key;
+        this.setStatus('paused');
+        this.cb.onEnded();
+      }
+    });
+
+    this.audio.addEventListener('error', () => {
+      if (this.mode !== 'bili-audio' || !this.currentVideoId) return;
+      const errCode = this.audio.error?.code || 0;
+      const curPos = Number.isFinite(this.audio.currentTime) ? this.audio.currentTime : 0;
+      const seq = this.playSeq;
+      const vid = this.currentVideoId;
+      const page = this.currentPage;
+      this.cb.onDiag?.(`bili-audio error code=${errCode} playedOnce=${this.biliPlayedOnce} retried=${this.biliAudioRetried}`);
+
+      if (this.biliPlayedOnce && !this.biliAudioRetried) {
+        this.biliAudioRetried = true;
+        void this.startBiliAudioStream(seq, vid, Math.floor(curPos), page);
+        return;
+      }
+      this.fallbackToWeb(seq, vid, Math.floor(curPos > 0 ? curPos : this.pendingStartSeconds), 'bilibili', page);
+    });
   }
 
   private bindWebPlayerEvents(): void {
     void listen<YtWebStatePayload>('yt-web:state', (ev) => {
+      if (this.mode !== 'web') return;
       const msg = ev.payload;
       if (!msg) return;
       if (msg.v && this.currentVideoId && msg.v !== this.currentVideoId) return;
@@ -60,7 +152,7 @@ export class DualAudioEngine {
         msg.v === this.currentVideoId
       ) {
         this.currentPage = Math.floor(msg.pg);
-        this.lastEndedVid = '';
+        this.lastEndedKey = '';
         this.cb.onEpisodePageChanged?.(msg.v, this.currentPage);
       }
 
@@ -95,6 +187,7 @@ export class DualAudioEngine {
         this.cb.onProgress(Number(msg.t) || 0, Number(msg.d) || 0);
       }
 
+      const key = `${this.currentVideoId}#p${this.currentPage}`;
       switch (msg.st) {
         case 'playing':
           if (this.status !== 'playing') {
@@ -112,8 +205,8 @@ export class DualAudioEngine {
           }
           break;
         case 'ended':
-          if (this.currentVideoId && this.lastEndedVid !== this.currentVideoId) {
-            this.lastEndedVid = this.currentVideoId;
+          if (this.currentVideoId && this.lastEndedKey !== key) {
+            this.lastEndedKey = key;
             this.setStatus('paused');
             this.cb.onEnded();
           }
@@ -122,32 +215,117 @@ export class DualAudioEngine {
     });
   }
 
+  private applyAudioVolume(): void {
+    this.audio.volume = Math.min(1, Math.max(0, this.volume / 100));
+    this.audio.muted = this.muted;
+  }
+
+  private resetNativeAudio(): void {
+    try {
+      this.audio.pause();
+      this.audio.removeAttribute('src');
+      this.audio.load();
+    } catch {
+      // ignore
+    }
+  }
+
+  private async startBiliAudioStream(
+    seq: number,
+    videoId: string,
+    startSeconds: number,
+    page: number
+  ): Promise<void> {
+    try {
+      const res = await ipc.resolveBiliAudio(videoId, page);
+      if (seq !== this.playSeq || this.mode !== 'bili-audio') return;
+      this.pendingStartSeconds = Math.max(0, Math.floor(startSeconds || 0));
+      if (res.duration > 0) {
+        this.cb.onMeta(videoId, '', '', res.duration);
+      }
+      this.applyAudioVolume();
+      this.audio.src = res.streamUrl;
+      await this.audio.play();
+    } catch (err) {
+      if (seq !== this.playSeq || this.mode !== 'bili-audio') return;
+      this.cb.onDiag?.(`bili-audio resolve/play failed, fallback to web: ${String(err)}`);
+      this.fallbackToWeb(seq, videoId, startSeconds, 'bilibili', page);
+    }
+  }
+
+  private fallbackToWeb(
+    seq: number,
+    videoId: string,
+    startSeconds: number,
+    source: MediaSource,
+    page: number
+  ): void {
+    if (seq !== this.playSeq) return;
+    this.resetNativeAudio();
+    this.mode = 'web';
+    this.webCurrentTime = Math.max(0, startSeconds);
+    void ipc
+      .webPlayerLoad(videoId, startSeconds, this.volume, this.muted, source, page)
+      .catch((err) => {
+        if (seq !== this.playSeq) return;
+        this.cb.onDiag?.(`yt_web load failed: ${String(err)}`);
+        this.setStatus('paused');
+        this.cb.onError(`播放启动失败：${String(err)}`);
+      });
+  }
+
   private setStatus(next: PlaybackStatus): void {
     this.status = next;
     this.cb.onStatus(next);
   }
 
   getActiveEngine(): ActiveEngine {
-    return 'iframe';
+    return this.mode === 'bili-audio' ? 'stream' : 'iframe';
   }
 
   getCurrentTime(): number {
+    if (this.mode === 'bili-audio') {
+      return Number.isFinite(this.audio.currentTime) ? this.audio.currentTime : 0;
+    }
     return this.webCurrentTime;
   }
 
-  play(videoId: string, startSeconds = 0, source: MediaSource = 'youtube', page = 1): void {
+  play(videoId: string, startSeconds = 0, source: MediaSource = 'bilibili', page = 1): void {
+    const seq = ++this.playSeq;
+    const prevMode = this.mode;
     this.currentVideoId = videoId;
     this.currentPage = Math.max(1, Math.floor(page || 1));
+    this.currentSource = source;
     this.webCurrentTime = 0;
-    this.lastEndedVid = '';
+    this.pendingStartSeconds = Math.max(0, Math.floor(startSeconds || 0));
+    this.biliPlayedOnce = false;
+    this.biliAudioRetried = false;
+    this.lastEndedKey = '';
     this.loginNotifiedFor = '';
     this.adNotifiedFor = '';
+    this.lastTimeEmitAt = 0;
+    this.resetNativeAudio();
     this.setStatus('loading');
-    void ipc.webPlayerLoad(videoId, startSeconds, this.volume, this.muted, source, this.currentPage).catch((err) => {
-      this.cb.onDiag?.(`yt_web load failed: ${String(err)}`);
-      this.setStatus('paused');
-      this.cb.onError(`播放启动失败：${String(err)}`);
-    });
+
+    if (source === 'bilibili') {
+      // 切回 B站 纯音频流时立即销毁离屏 yt_web 进程释放内存
+      if (prevMode === 'web') {
+        void ipc.webPlayerCmd('stop').catch(() => {});
+      }
+      this.mode = 'bili-audio';
+      void this.startBiliAudioStream(seq, videoId, startSeconds, this.currentPage);
+      return;
+    }
+
+    this.mode = 'web';
+    void ipc
+      .webPlayerLoad(videoId, startSeconds, this.volume, this.muted, source, this.currentPage)
+      .catch((err) => {
+        if (seq !== this.playSeq) return;
+        this.cb.onDiag?.(`yt_web load failed: ${String(err)}`);
+        this.setStatus('paused');
+        this.cb.onError(`播放启动失败：${String(err)}`);
+      });
   }
 
   togglePlay(): void {
@@ -160,33 +338,74 @@ export class DualAudioEngine {
 
   resume(): void {
     if (!this.currentVideoId) return;
+    if (this.mode === 'bili-audio') {
+      void this.audio.play().catch((err) => {
+        this.cb.onDiag?.(`bili-audio resume failed: ${String(err)}`);
+        this.fallbackToWeb(
+          this.playSeq,
+          this.currentVideoId,
+          Math.floor(this.getCurrentTime()),
+          this.currentSource,
+          this.currentPage
+        );
+      });
+      return;
+    }
     void ipc.webPlayerCmd('play').catch(() => {});
   }
 
   pause(): void {
+    if (this.mode === 'bili-audio') {
+      this.audio.pause();
+      this.setStatus('paused');
+      return;
+    }
     void ipc.webPlayerCmd('pause').catch(() => {});
     this.setStatus('paused');
   }
 
   seekTo(seconds: number): void {
     const s = Math.max(0, seconds);
+    if (this.mode === 'bili-audio') {
+      const dur = Number.isFinite(this.audio.duration) && this.audio.duration > 0 ? this.audio.duration : 0;
+      const target = dur > 0 ? Math.min(s, Math.max(0, dur - 0.5)) : s;
+      try {
+        this.audio.currentTime = target;
+      } catch {
+        this.pendingStartSeconds = Math.floor(target);
+      }
+      return;
+    }
     void ipc.webPlayerCmd('seekTo', s).catch(() => {});
   }
 
   setVolume(vol: number): void {
     this.volume = Math.min(100, Math.max(0, Math.round(vol)));
-    void ipc.webPlayerCmd('setVolume', this.volume).catch(() => {});
+    this.applyAudioVolume();
+    if (this.mode === 'web') {
+      void ipc.webPlayerCmd('setVolume', this.volume).catch(() => {});
+    }
   }
 
   setMuted(muted: boolean): void {
     this.muted = muted;
-    void ipc.webPlayerCmd(this.muted ? 'mute' : 'unMute').catch(() => {});
+    this.applyAudioVolume();
+    if (this.mode === 'web') {
+      void ipc.webPlayerCmd(this.muted ? 'mute' : 'unMute').catch(() => {});
+    }
   }
 
   stopAll(): void {
+    const wasWeb = this.mode === 'web';
+    this.playSeq++;
+    this.mode = 'none';
     this.currentVideoId = '';
     this.currentPage = 1;
     this.webCurrentTime = 0;
-    void ipc.webPlayerCmd('stop').catch(() => {});
+    this.pendingStartSeconds = 0;
+    this.resetNativeAudio();
+    if (wasWeb) {
+      void ipc.webPlayerCmd('stop').catch(() => {});
+    }
   }
 }

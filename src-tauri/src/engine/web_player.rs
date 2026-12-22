@@ -1109,13 +1109,10 @@ fn build_hidden_window(app: &AppHandle, initial_url: &str) -> Result<WebviewWind
     Ok(win)
 }
 
-/// 停止播放后立即卸载 YouTube SPA 并隐藏 `yt_web`，释放 CPU 与内存
-pub fn suspend_idle(win: &WebviewWindow) {
-    if let Ok(blank) = "about:blank".parse::<Url>() {
-        let _ = win.navigate(blank);
-    }
-    let _ = win.hide();
-    crate::diag::log("yt_web", "suspended idle yt_web");
+/// 停止播放后立即销毁 `yt_web` 窗口，彻底回收 WebView2 渲染进程内存与 CPU
+pub fn destroy_player_window(win: &WebviewWindow) {
+    let _ = win.destroy();
+    crate::diag::log("yt_web", "destroyed yt_web window to reclaim memory");
 }
 
 /// 将 `yt_web` 停靠在屏幕外并保持 `visible(true)`，避免 WebView2 `SW_HIDE` 挂起媒体解码
@@ -1128,13 +1125,6 @@ pub fn park_background(win: &WebviewWindow) {
     let _ = win.set_position(PhysicalPosition::new(PARK_X, PARK_Y));
     let _ = win.show();
     crate::diag::log("yt_web", "parked yt_web offscreen");
-}
-
-/// 在 `.setup()` 中预先创建离屏常驻的 `yt_web` 窗口，彻底消灭运行期主线程 `build()` 引起的 WebView2 死锁
-pub fn init_hidden_window(app: &AppHandle) {
-    if let Err(e) = build_hidden_window(app, "about:blank") {
-        crate::diag::log("yt_web", &format!("init_hidden_window failed: {}", e));
-    }
 }
 
 pub fn load_video(
@@ -1279,7 +1269,7 @@ pub fn send_cmd(app: &AppHandle, cmd: &str, arg: Option<f64>) -> Result<(), Stri
     };
     if cmd == "stop" {
         let _ = win.eval("window.__rpYtCmd && window.__rpYtCmd('stop');");
-        suspend_idle(&win);
+        destroy_player_window(&win);
         return Ok(());
     }
     let script = match arg {

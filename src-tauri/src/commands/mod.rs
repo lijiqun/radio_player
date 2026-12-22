@@ -754,7 +754,10 @@ pub async fn tray_menu_action(
     state: State<'_, AppState>,
     action: String,
 ) -> Result<(), String> {
-    if action != "toggle_autostart" {
+    if action != "toggle_autostart"
+        && action != "toggle_pet_style"
+        && !action.starts_with("set_tray_icon:")
+    {
         window::hide_tray_menu(&app);
     }
     match action.as_str() {
@@ -765,9 +768,59 @@ pub async fn tray_menu_action(
         "toggle_pet" => {
             window::toggle_pet_visibility(&app);
         }
+        "toggle_pet_style" => {
+            let (next_style, edge_docked) = {
+                let guard = state.persisted.lock().await;
+                let next = if guard.settings.pet_style == "full" {
+                    "mini".to_string()
+                } else {
+                    "full".to_string()
+                };
+                (next, guard.settings.pet_edge_docked)
+            };
+            let new_pos = window::apply_pet_style_resize(&app, &next_style, edge_docked);
+            {
+                let mut guard = state.persisted.lock().await;
+                guard.settings.pet_style = next_style.clone();
+                if let Some((x, y)) = new_pos {
+                    guard.settings.pet_x = Some(x);
+                    guard.settings.pet_y = Some(y);
+                }
+                let _ = storage::save_state_atomic(&state.state_path, &guard);
+            }
+            let _ = app.emit("pet:style-changed", &next_style);
+            let _ = app.emit(
+                "toast:notify",
+                json!({
+                    "msg": if next_style == "full" { "已切换为大柴犬桌宠" } else { "已切换为小图标圆环桌宠" },
+                    "level": "info"
+                }),
+            );
+        }
+        s if s.starts_with("set_tray_icon:") => {
+            let target = s.trim_start_matches("set_tray_icon:");
+            let normalized = crate::system::tray::set_tray_icon(&app, target)?;
+            {
+                let mut guard = state.persisted.lock().await;
+                guard.settings.tray_icon = normalized.clone();
+                let _ = storage::save_state_atomic(&state.state_path, &guard);
+            }
+            let label = crate::system::tray::tray_icon_label(&normalized);
+            let _ = app.emit(
+                "toast:notify",
+                json!({
+                    "msg": format!("已切换托盘图标：{}", label),
+                    "level": "info"
+                }),
+            );
+        }
         "reset_pet" => {
             crate::diag::log("tray", "menu reset_pet");
-            let _ = window::reset_pet_position(&app);
+            let pet_style = {
+                let guard = state.persisted.lock().await;
+                guard.settings.pet_style.clone()
+            };
+            let _ = window::reset_pet_position(&app, &pet_style);
             let mut guard = state.persisted.lock().await;
             guard.settings.pet_x = None;
             guard.settings.pet_y = None;
@@ -832,8 +885,15 @@ pub fn get_pet_drag_origin(app: AppHandle) -> Option<(i32, i32)> {
 }
 
 #[tauri::command]
-pub fn expand_pet_for_drag(app: AppHandle) -> Option<(i32, i32)> {
-    window::expand_pet_for_drag(&app)
+pub async fn expand_pet_for_drag(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<(i32, i32)>, String> {
+    let pet_style = {
+        let guard = state.persisted.lock().await;
+        guard.settings.pet_style.clone()
+    };
+    Ok(window::expand_pet_for_drag(&app, &pet_style))
 }
 
 #[tauri::command]
@@ -843,7 +903,11 @@ pub fn move_pet_window(app: AppHandle, offset_x: i32, offset_y: i32) {
 
 #[tauri::command]
 pub async fn finish_pet_drag(app: AppHandle, state: State<'_, AppState>) -> Result<bool, String> {
-    let Some((x, y, docked)) = window::should_edge_dock_after_drag(&app) else {
+    let pet_style = {
+        let guard = state.persisted.lock().await;
+        guard.settings.pet_style.clone()
+    };
+    let Some((x, y, docked)) = window::should_edge_dock_after_drag(&app, &pet_style) else {
         return Ok(false);
     };
     {
@@ -863,7 +927,11 @@ pub async fn set_pet_edge_dock(
     state: State<'_, AppState>,
     dock: bool,
 ) -> Result<(), String> {
-    let (x, y, docked) = window::set_pet_edge_dock(&app, dock);
+    let pet_style = {
+        let guard = state.persisted.lock().await;
+        guard.settings.pet_style.clone()
+    };
+    let (x, y, docked) = window::set_pet_edge_dock(&app, dock, &pet_style);
     {
         let mut guard = state.persisted.lock().await;
         guard.settings.pet_x = Some(x);
@@ -873,6 +941,61 @@ pub async fn set_pet_edge_dock(
     }
     let _ = app.emit("pet:dock-changed", docked);
     Ok(())
+}
+
+#[tauri::command]
+pub async fn resolve_bili_audio(
+    state: State<'_, AppState>,
+    video_id: String,
+    page: Option<u32>,
+) -> Result<crate::models::BiliAudioStream, String> {
+    if state.audio_proxy_port == 0 {
+        return Err("本地纯音频代理未启动".to_string());
+    }
+    let fallback_proxy = {
+        let guard = state.persisted.lock().await;
+        resolve_effective_proxy(&guard.settings)
+    };
+    let page_num = page.unwrap_or(1).max(1);
+    let (urls, mime_type, duration, cid) = crate::bilibili::resolve_audio_stream(
+        &state.bili_session,
+        video_id.trim(),
+        page_num,
+        fallback_proxy.as_deref(),
+    )
+    .await?;
+    let url_count = urls.len();
+    let created_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let token = state
+        .audio_proxy
+        .register(crate::engine::audio_proxy::ProxiedAudio {
+            urls,
+            mime_type: mime_type.clone(),
+            fallback_proxy,
+            created_at,
+        })
+        .await;
+    let stream_url = format!("http://127.0.0.1:{}/bili?token={}", state.audio_proxy_port, token);
+    crate::diag::log(
+        "bili_audio",
+        &format!(
+            "resolved vid={} p={} cid={} urls={} dur={}",
+            video_id.trim(),
+            page_num,
+            cid,
+            url_count,
+            duration
+        ),
+    );
+    Ok(crate::models::BiliAudioStream {
+        stream_url,
+        duration,
+        cid,
+        mime_type,
+    })
 }
 
 #[tauri::command]

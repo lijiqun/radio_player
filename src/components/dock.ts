@@ -102,7 +102,7 @@ export class PlayerDock {
           <div class="rp-author rp-empty">从搜索选一首开始播放</div>
         </div>
         <div class="rp-dock-actions">
-          <button class="rp-btn rp-act-search" title="搜索 (Alt+M)">${ICON_SEARCH}</button>
+          <button class="rp-btn rp-act-search" title="搜索">${ICON_SEARCH}</button>
           <button class="rp-btn rp-act-fav" title="收藏列表">${ICON_BOOKMARK}</button>
           <button class="rp-btn rp-act-queue" title="播放队列">${ICON_LIST}</button>
           <button class="rp-btn rp-act-min" title="最小化回桌宠">${ICON_MIN}</button>

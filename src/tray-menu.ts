@@ -2,8 +2,11 @@ import './styles/themes.css';
 import './styles/tray-menu.css';
 import pkg from '../package.json';
 import { listen } from '@tauri-apps/api/event';
+import icon01Img from './assets/tray-icons/icon-01.png';
+import icon04Img from './assets/tray-icons/icon-04.png';
+import icon10Img from './assets/tray-icons/icon-10.png';
 import { ipc } from './services/ipc';
-import type { PersistedState, PlaybackSnapshot } from './types/models';
+import type { PersistedState, PetStyle, PlaybackSnapshot, TrayIconId } from './types/models';
 import {
   ICON_NEXT,
   ICON_PAUSE,
@@ -26,6 +29,10 @@ const ICON_FOLDER =
   '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>';
 const ICON_LOGOUT =
   '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>';
+const ICON_PET_SWAP =
+  '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M8 12h8"/></svg>';
+const ICON_GRID =
+  '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>';
 
 interface TrayMenuOpenPayload {
   caretX: number;
@@ -34,20 +41,33 @@ interface TrayMenuOpenPayload {
   autostart?: boolean;
   playing?: boolean;
   theme?: string;
+  trayIcon?: string;
+  petStyle?: string;
 }
 
 let activeTheme = 'dark';
 let petVisible = true;
 let autostart = false;
 let playing = false;
+let activeTrayIcon: TrayIconId = '10';
+let activePetStyle: PetStyle = 'mini';
 let caretX = 126;
 let caretPos: 'bottom' | 'top' = 'bottom';
 
 let rootEl: HTMLElement | null = null;
 let cardEl: HTMLElement | null = null;
 let petIconEl: HTMLElement | null = null;
+let petStyleBadgeEl: HTMLElement | null = null;
 let playIconEl: HTMLElement | null = null;
 let switchEl: HTMLElement | null = null;
+
+function normalizeTrayIcon(id?: string): TrayIconId {
+  return id === '01' || id === '04' ? id : '10';
+}
+
+function normalizePetStyle(s?: string): PetStyle {
+  return s === 'full' ? 'full' : 'mini';
+}
 
 function applyTheme(id: string): void {
   document.documentElement.dataset.ytjTheme = id || 'dark';
@@ -56,6 +76,9 @@ function applyTheme(id: string): void {
 function syncDynamicUi(): void {
   if (rootEl) {
     rootEl.dataset.caretPos = caretPos;
+    rootEl.querySelectorAll<HTMLButtonElement>('[data-tray-icon]').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.trayIcon === activeTrayIcon);
+    });
   }
   if (cardEl) {
     const clamped = Math.max(20, Math.min(232, Math.round(caretX)));
@@ -63,6 +86,9 @@ function syncDynamicUi(): void {
   }
   if (petIconEl) {
     petIconEl.innerHTML = petVisible ? ICON_EYE_OFF : ICON_EYE;
+  }
+  if (petStyleBadgeEl) {
+    petStyleBadgeEl.textContent = activePetStyle === 'full' ? '大柴犬' : '小图标';
   }
   if (playIconEl) {
     playIconEl.innerHTML = playing ? ICON_PAUSE : ICON_PLAY;
@@ -89,10 +115,29 @@ function render(): void {
           <span class="tm-label">显示/隐藏桌面宠物</span>
           <span class="tm-kbd">Alt+P</span>
         </button>
+        <button class="tm-item" type="button" data-action="toggle_pet_style" role="menuitem">
+          <span class="tm-ico">${ICON_PET_SWAP}</span>
+          <span class="tm-label">切换宠物形态</span>
+          <span class="tm-badge" id="tm-pet-style-badge">${activePetStyle === 'full' ? '大柴犬' : '小图标'}</span>
+        </button>
+        <div class="tm-icon-row">
+          <span class="tm-ico">${ICON_GRID}</span>
+          <span class="tm-label">托盘图标</span>
+          <div class="tm-icon-picker">
+            <button class="tm-icon-opt" type="button" data-tray-icon="10" data-action="set_tray_icon:10" title="萌柴徽章（默认）">
+              <img src="${icon10Img}" alt="萌柴徽章" />
+            </button>
+            <button class="tm-icon-opt" type="button" data-tray-icon="01" data-action="set_tray_icon:01" title="耳机柴头">
+              <img src="${icon01Img}" alt="耳机柴头" />
+            </button>
+            <button class="tm-icon-opt" type="button" data-tray-icon="04" data-action="set_tray_icon:04" title="播放柴徽">
+              <img src="${icon04Img}" alt="播放柴徽" />
+            </button>
+          </div>
+        </div>
         <button class="tm-item" type="button" data-action="open_search" role="menuitem">
           <span class="tm-ico">${ICON_SEARCH}</span>
           <span class="tm-label">唤起搜索面板</span>
-          <span class="tm-kbd">Alt+M</span>
         </button>
         <button class="tm-item" type="button" data-action="toggle_panel" role="menuitem">
           <span class="tm-ico">${ICON_PANEL}</span>
@@ -160,6 +205,7 @@ function render(): void {
 
   cardEl = rootEl.querySelector('.tm-card');
   petIconEl = rootEl.querySelector('#tm-ico-pet');
+  petStyleBadgeEl = rootEl.querySelector('#tm-pet-style-badge');
   playIconEl = rootEl.querySelector('#tm-ico-play');
   switchEl = rootEl.querySelector('#tm-switch-autostart');
 
@@ -170,6 +216,12 @@ function render(): void {
       if (action === 'toggle_autostart') {
         autostart = !autostart;
         btn.setAttribute('aria-checked', autostart ? 'true' : 'false');
+        syncDynamicUi();
+      } else if (action === 'toggle_pet_style') {
+        activePetStyle = activePetStyle === 'full' ? 'mini' : 'full';
+        syncDynamicUi();
+      } else if (action.startsWith('set_tray_icon:')) {
+        activeTrayIcon = normalizeTrayIcon(action.slice('set_tray_icon:'.length));
         syncDynamicUi();
       }
       void ipc.trayMenuAction(action);
@@ -206,6 +258,8 @@ async function bootstrap(): Promise<void> {
       autoBtn?.setAttribute('aria-checked', autostart ? 'true' : 'false');
     }
     if (typeof p.playing === 'boolean') playing = p.playing;
+    if (typeof p.trayIcon === 'string') activeTrayIcon = normalizeTrayIcon(p.trayIcon);
+    if (typeof p.petStyle === 'string') activePetStyle = normalizePetStyle(p.petStyle);
     if (typeof p.theme === 'string' && p.theme) {
       activeTheme = p.theme;
       applyTheme(activeTheme);
@@ -217,6 +271,16 @@ async function bootstrap(): Promise<void> {
     autostart = !!ev.payload;
     const autoBtn = rootEl?.querySelector<HTMLButtonElement>('[data-action="toggle_autostart"]');
     autoBtn?.setAttribute('aria-checked', autostart ? 'true' : 'false');
+    syncDynamicUi();
+  });
+
+  await listen<string>('tray:icon-changed', (ev) => {
+    activeTrayIcon = normalizeTrayIcon(ev.payload);
+    syncDynamicUi();
+  });
+
+  await listen<string>('pet:style-changed', (ev) => {
+    activePetStyle = normalizePetStyle(ev.payload);
     syncDynamicUi();
   });
 
@@ -244,6 +308,8 @@ async function bootstrap(): Promise<void> {
     if (ev.payload?.settings) {
       activeTheme = ev.payload.settings.theme || 'dark';
       autostart = !!ev.payload.settings.autostart;
+      activeTrayIcon = normalizeTrayIcon(ev.payload.settings.trayIcon);
+      activePetStyle = normalizePetStyle(ev.payload.settings.petStyle);
       applyTheme(activeTheme);
       syncDynamicUi();
     }
@@ -253,6 +319,8 @@ async function bootstrap(): Promise<void> {
     const boot = await ipc.getBootstrapState();
     activeTheme = boot.state.settings.theme || 'dark';
     autostart = !!boot.state.settings.autostart;
+    activeTrayIcon = normalizeTrayIcon(boot.state.settings.trayIcon);
+    activePetStyle = normalizePetStyle(boot.state.settings.petStyle);
     applyTheme(activeTheme);
   } catch {
     // ignore

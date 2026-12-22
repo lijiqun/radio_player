@@ -1,4 +1,7 @@
 import stateEdgeImg from '../assets/pet/state-edge.webp';
+import trayIcon01Img from '../assets/tray-icons/icon-01.png';
+import trayIcon04Img from '../assets/tray-icons/icon-04.png';
+import trayIcon10Img from '../assets/tray-icons/icon-10.png';
 
 import idleMainImg from '../assets/pet-rig/idle-main.webp';
 import idleTailImg from '../assets/pet-rig/idle-tail.webp';
@@ -63,6 +66,19 @@ import skinEbonyTail from '../assets/pet-rig/skin-ebony-gold-tail.webp';
 import skinEbonyNotes from '../assets/pet-rig/skin-ebony-gold-notes.webp';
 
 export type PetVisualState = 'idle' | 'playing' | 'paused' | 'loading' | 'edge-peek';
+export type PetStyleMode = 'mini' | 'full';
+export type PetTrayIconId = '10' | '01' | '04';
+
+const TRAY_ICON_MAP: Record<PetTrayIconId, string> = {
+  '10': trayIcon10Img,
+  '01': trayIcon01Img,
+  '04': trayIcon04Img,
+};
+
+const MINI_CX = 28;
+const MINI_CY = 28;
+const MINI_RADIUS = 23.5;
+const MINI_CIRCUMFERENCE = +(2 * Math.PI * MINI_RADIUS).toFixed(2);
 
 interface SkinRig {
   head: string;
@@ -103,8 +119,37 @@ function resolveSkinRig(themeId: string): SkinRig {
  */
 export function buildChibaPetMarkup(): string {
   return `
-    <div class="chiba-stage" data-state="idle" data-dragging="0">
+    <div class="chiba-stage" data-state="idle" data-pet-style="mini" data-dragging="0">
       <div class="chiba-rig-wrap">
+        <!-- 默认精简形态：通知栏图标 + SVG 进度圆环（低 CPU/零帧动画） -->
+        <div class="rig-mini" aria-hidden="true">
+          <div class="mini-backdrop"></div>
+          <svg class="mini-ring-svg" viewBox="0 0 56 56" xmlns="http://www.w3.org/2000/svg">
+            <circle class="pet-ring-bg" cx="${MINI_CX}" cy="${MINI_CY}" r="${MINI_RADIUS}" fill="none" stroke-width="2.8" />
+            <circle
+              id="mini-ring-fg"
+              class="pet-ring-fg"
+              cx="${MINI_CX}" cy="${MINI_CY}" r="${MINI_RADIUS}"
+              fill="none" stroke-width="3.2" stroke-linecap="round"
+              stroke-dasharray="${MINI_CIRCUMFERENCE}"
+              stroke-dashoffset="${MINI_CIRCUMFERENCE}"
+              transform="rotate(-90 ${MINI_CX} ${MINI_CY})"
+            />
+            <circle id="mini-ring-dot" class="pet-ring-dot" cx="${MINI_CX}" cy="${MINI_CY - MINI_RADIUS}" r="3.0" fill="var(--pet-accent)" stroke="#FFFFFF" stroke-width="1.2" />
+          </svg>
+          <img class="mini-icon-img" src="${trayIcon10Img}" alt="柴音音" draggable="false" />
+          <span class="mini-state-badge" id="mini-state-badge"></span>
+        </div>
+
+        <!-- 精简形态贴边态 -->
+        <div class="rig-mini-edge" aria-hidden="true">
+          <div class="mini-edge-backdrop"></div>
+          <img class="mini-edge-img" src="${trayIcon10Img}" alt="柴音音" draggable="false" />
+          <div class="edge-prog-track">
+            <div id="mini-edge-prog-bar" class="edge-prog-bar"></div>
+          </div>
+        </div>
+
         <div class="chiba-backdrop" aria-hidden="true"></div>
         <!-- 1. 待机打盹态（3 层） -->
         <div class="rig-state rig-idle">
@@ -231,6 +276,11 @@ export class ChibaPet {
   private playNotesEl: HTMLImageElement | null;
   private ringFg: SVGCircleElement | null;
   private ringDot: SVGCircleElement | null;
+  private miniIconEl: HTMLImageElement | null;
+  private miniEdgeIconEl: HTMLImageElement | null;
+  private miniRingFg: SVGCircleElement | null;
+  private miniRingDot: SVGCircleElement | null;
+  private miniEdgeBar: HTMLElement | null;
   private edgeBar: HTMLElement | null;
   private pokeFxEl: HTMLElement | null;
   private toastEl: HTMLElement | null;
@@ -240,6 +290,8 @@ export class ChibaPet {
   private pokeIdx = 0;
   private blinkTimer: number | null = null;
   private state: PetVisualState = 'idle';
+  private petStyle: PetStyleMode = 'mini';
+  private trayIconId: PetTrayIconId = '10';
   private themeId = 'dark';
   private previewThemeId: string | null = null;
 
@@ -252,6 +304,11 @@ export class ChibaPet {
     this.playNotesEl = container.querySelector('.play-notes');
     this.ringFg = container.querySelector('#pet-ring-fg');
     this.ringDot = container.querySelector('#pet-ring-dot');
+    this.miniIconEl = container.querySelector('.mini-icon-img');
+    this.miniEdgeIconEl = container.querySelector('.mini-edge-img');
+    this.miniRingFg = container.querySelector('#mini-ring-fg');
+    this.miniRingDot = container.querySelector('#mini-ring-dot');
+    this.miniEdgeBar = container.querySelector('#mini-edge-prog-bar');
     this.edgeBar = container.querySelector('#edge-prog-bar');
     this.pokeFxEl = container.querySelector('#pet-poke-fx');
     this.toastEl = container.querySelector('#pet-toast');
@@ -261,6 +318,13 @@ export class ChibaPet {
 
   private syncVisual(): void {
     const isPreviewing = !!this.previewThemeId && this.state !== 'edge-peek';
+    const iconSrc = TRAY_ICON_MAP[this.trayIconId] || trayIcon10Img;
+    if (this.miniIconEl && this.miniIconEl.getAttribute('src') !== iconSrc) {
+      this.miniIconEl.setAttribute('src', iconSrc);
+    }
+    if (this.miniEdgeIconEl && this.miniEdgeIconEl.getAttribute('src') !== iconSrc) {
+      this.miniEdgeIconEl.setAttribute('src', iconSrc);
+    }
     const activeRig = resolveSkinRig(isPreviewing ? this.previewThemeId! : this.themeId);
     if (this.playHeadEl && this.playHeadEl.getAttribute('src') !== activeRig.head) {
       this.playHeadEl.setAttribute('src', activeRig.head);
@@ -274,12 +338,14 @@ export class ChibaPet {
     if (this.playNotesEl && this.playNotesEl.getAttribute('src') !== activeRig.notes) {
       this.playNotesEl.setAttribute('src', activeRig.notes);
     }
+    this.stage.dataset.petStyle = this.petStyle;
     this.stage.dataset.preview = isPreviewing ? '1' : '0';
     this.stage.dataset.display = isPreviewing ? 'playing' : this.state;
     this.syncBlinkLoop();
   }
 
   private needsBlink(): boolean {
+    if (this.petStyle !== 'full') return false;
     const display = this.stage.dataset.display;
     return display === 'paused' || display === 'loading' || display === 'edge-peek';
   }
@@ -337,6 +403,16 @@ export class ChibaPet {
 
   setTheme(themeId: string): void {
     this.themeId = themeId || 'dark';
+    this.syncVisual();
+  }
+
+  setPetStyle(style: PetStyleMode): void {
+    this.petStyle = style === 'full' ? 'full' : 'mini';
+    this.syncVisual();
+  }
+
+  setTrayIcon(iconId: PetTrayIconId): void {
+    this.trayIconId = iconId === '01' || iconId === '04' ? iconId : '10';
     this.syncVisual();
   }
 
@@ -418,6 +494,20 @@ export class ChibaPet {
     }
     if (this.edgeBar) {
       this.edgeBar.style.height = `${(p * 100).toFixed(1)}%`;
+    }
+    if (this.miniRingFg) {
+      this.miniRingFg.style.strokeDashoffset = (MINI_CIRCUMFERENCE * (1 - p)).toFixed(2);
+    }
+    if (this.miniRingDot) {
+      const angleRad = (p * 360 - 90) * (Math.PI / 180);
+      const dx = MINI_CX + MINI_RADIUS * Math.cos(angleRad);
+      const dy = MINI_CY + MINI_RADIUS * Math.sin(angleRad);
+      this.miniRingDot.setAttribute('cx', dx.toFixed(2));
+      this.miniRingDot.setAttribute('cy', dy.toFixed(2));
+      this.miniRingDot.style.opacity = p > 0.005 ? '1' : '0.8';
+    }
+    if (this.miniEdgeBar) {
+      this.miniEdgeBar.style.height = `${(p * 100).toFixed(1)}%`;
     }
   }
 

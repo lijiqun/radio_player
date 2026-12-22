@@ -49,6 +49,139 @@ body {
   justify-content: flex-end;
 }
 
+.chiba-stage[data-pet-style='mini'] {
+  width: 56px;
+  height: 56px;
+}
+
+.chiba-stage[data-pet-style='mini'][data-state='edge-peek'] {
+  width: 38px;
+  height: 56px;
+}
+
+/* ═══ 默认小图标圆环宠（56×56 / 贴边 38×56，零帧动画极低 CPU） ═══ */
+.rig-mini,
+.rig-mini-edge {
+  position: absolute;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+}
+
+.chiba-stage[data-pet-style='mini'] .chiba-backdrop,
+.chiba-stage[data-pet-style='mini'] .rig-state {
+  display: none !important;
+}
+
+.chiba-stage[data-pet-style='mini']:not([data-state='edge-peek']) .rig-mini {
+  display: flex;
+}
+
+.chiba-stage[data-pet-style='mini'][data-state='edge-peek'] .rig-mini-edge {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.mini-backdrop {
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 32% 24%, rgba(44, 48, 62, 0.94), rgba(20, 22, 32, 0.96) 72%, rgba(12, 14, 22, 0.98));
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow:
+    0 0 0 1px rgba(12, 14, 22, 0.45),
+    inset 0 1px 1px rgba(255, 255, 255, 0.16);
+}
+
+.chiba-stage[data-pet-style='mini']:hover .mini-backdrop {
+  border-color: color-mix(in srgb, var(--pet-accent) 65%, rgba(255, 255, 255, 0.35));
+}
+
+.mini-ring-svg {
+  position: absolute;
+  inset: 0;
+  width: 56px;
+  height: 56px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.chiba-stage[data-pet-style='mini'][data-display='loading'] .mini-ring-svg {
+  animation: miniSpin 1.15s linear infinite;
+}
+
+@keyframes miniSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.mini-icon-img {
+  position: relative;
+  z-index: 1;
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  pointer-events: none;
+  -webkit-user-drag: none;
+  border-radius: 50%;
+}
+
+.mini-state-badge {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  z-index: 3;
+  display: none;
+  border: 1.5px solid rgba(16, 18, 26, 0.95);
+  background: var(--ytj-muted);
+}
+
+.chiba-stage[data-pet-style='mini'][data-display='paused'] .mini-state-badge {
+  display: block;
+  background: #f59e0b;
+}
+
+.chiba-stage[data-pet-style='mini'][data-display='playing'] .mini-state-badge {
+  display: block;
+  background: var(--ytj-dot-on, #22c55e);
+}
+
+.mini-edge-backdrop {
+  position: absolute;
+  inset: 3px 0 3px 2px;
+  border-radius: 26px 0 0 26px;
+  background:
+    radial-gradient(circle at 60% 24%, rgba(44, 48, 62, 0.94), rgba(16, 18, 28, 0.98));
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-right: 0;
+  box-shadow:
+    -1px 0 0 rgba(12, 14, 22, 0.45),
+    0 -1px 0 rgba(12, 14, 22, 0.45),
+    0 1px 0 rgba(12, 14, 22, 0.45);
+}
+
+.mini-edge-img {
+  position: relative;
+  z-index: 1;
+  width: 28px;
+  height: 28px;
+  margin-right: 6px;
+  object-fit: contain;
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+
+.chiba-stage[data-pet-style='mini'] .pet-toast {
+  max-width: 54px;
+  font-size: 8.5px;
+}
+
 .chiba-rig-wrap {
   position: relative;
   width: 100%;

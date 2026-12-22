@@ -1,11 +1,46 @@
+use tauri::image::Image;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter};
 
-pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
-    let icon = app
-        .default_window_icon()
-        .cloned()
-        .ok_or_else(|| "未找到默认托盘图标".to_string())?;
+const TRAY_ICON_01: &[u8] = include_bytes!("../../icons/tray/icon-01.png");
+const TRAY_ICON_04: &[u8] = include_bytes!("../../icons/tray/icon-04.png");
+const TRAY_ICON_10: &[u8] = include_bytes!("../../icons/tray/icon-10.png");
+
+pub fn normalize_tray_icon(id: &str) -> &'static str {
+    match id.trim() {
+        "01" => "01",
+        "04" => "04",
+        _ => "10",
+    }
+}
+
+pub fn tray_icon_label(id: &str) -> &'static str {
+    match normalize_tray_icon(id) {
+        "01" => "耳机柴头",
+        "04" => "播放柴徽",
+        _ => "萌柴徽章",
+    }
+}
+
+pub fn load_tray_icon(icon_id: &str) -> Result<Image<'static>, String> {
+    let bytes = match normalize_tray_icon(icon_id) {
+        "01" => TRAY_ICON_01,
+        "04" => TRAY_ICON_04,
+        _ => TRAY_ICON_10,
+    };
+    Image::from_bytes(bytes).map_err(|e| format!("解析托盘图标失败: {}", e))
+}
+
+pub fn setup_tray(app: &AppHandle, icon_id: &str) -> Result<(), String> {
+    let icon = match load_tray_icon(icon_id) {
+        Ok(img) => img,
+        Err(e) => {
+            crate::diag::log("tray", &format!("load custom tray icon failed: {}", e));
+            app.default_window_icon()
+                .cloned()
+                .ok_or_else(|| "未找到默认托盘图标".to_string())?
+        }
+    };
 
     TrayIconBuilder::with_id("main-tray")
         .icon(icon)
@@ -36,6 +71,18 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
         .map_err(|e| format!("创建系统托盘失败: {}", e))?;
 
     Ok(())
+}
+
+pub fn set_tray_icon(app: &AppHandle, icon_id: &str) -> Result<String, String> {
+    let normalized = normalize_tray_icon(icon_id);
+    let icon = load_tray_icon(normalized)?;
+    if let Some(tray) = app.tray_by_id("main-tray") {
+        tray.set_icon(Some(icon))
+            .map_err(|e| format!("更新托盘图标失败: {}", e))?;
+    }
+    let _ = app.emit("tray:icon-changed", normalized);
+    crate::diag::log("tray", &format!("tray icon changed to {}", normalized));
+    Ok(normalized.to_string())
 }
 
 pub fn sync_tray_checks(app: &AppHandle, autostart: bool) {

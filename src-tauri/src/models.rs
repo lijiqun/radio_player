@@ -52,6 +52,15 @@ pub struct CollectionProgress {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BiliAudioStream {
+    pub stream_url: String,
+    pub duration: u64,
+    pub cid: u64,
+    pub mime_type: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Chapter {
     pub t: u64,
     pub title: String,
@@ -116,6 +125,12 @@ fn default_volume() -> u8 {
 fn default_settings_source() -> String {
     "bilibili".to_string()
 }
+fn default_tray_icon() -> String {
+    "10".to_string()
+}
+fn default_pet_style() -> String {
+    "mini".to_string()
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -148,6 +163,10 @@ pub struct AppSettings {
     pub ytdlp_cookie_source: String,
     #[serde(default = "default_settings_source")]
     pub source: String,
+    #[serde(default = "default_tray_icon")]
+    pub tray_icon: String,
+    #[serde(default = "default_pet_style")]
+    pub pet_style: String,
 }
 
 impl Default for AppSettings {
@@ -167,6 +186,8 @@ impl Default for AppSettings {
             pet_edge_docked: false,
             ytdlp_cookie_source: String::new(),
             source: default_settings_source(),
+            tray_icon: default_tray_icon(),
+            pet_style: default_pet_style(),
         }
     }
 }

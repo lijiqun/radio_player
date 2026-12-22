@@ -8,12 +8,29 @@ use tauri::{
 pub const PET_WIDTH: f64 = 82.0;
 pub const PET_HEIGHT: f64 = 82.0;
 pub const PET_EDGE_WIDTH: f64 = 50.0;
+pub const PET_MINI_WIDTH: f64 = 56.0;
+pub const PET_MINI_HEIGHT: f64 = 56.0;
+pub const PET_MINI_EDGE_WIDTH: f64 = 38.0;
 pub const PANEL_WIDTH: f64 = 324.0; // 300px 卡片 + 左右各 12px 阴影留白
 pub const HUD_WIDTH: f64 = 236.0;
 pub const HUD_HEIGHT: f64 = 54.0;
 pub const TRAY_MENU_WIDTH: f64 = 276.0;
-pub const TRAY_MENU_HEIGHT: f64 = 444.0;
+pub const TRAY_MENU_HEIGHT: f64 = 524.0;
 pub const GAP: f64 = 8.0;
+
+pub fn pet_logical_dims(pet_style: &str, edge_docked: bool) -> (f64, f64) {
+    if pet_style == "full" {
+        if edge_docked {
+            (PET_EDGE_WIDTH, PET_HEIGHT)
+        } else {
+            (PET_WIDTH, PET_HEIGHT)
+        }
+    } else if edge_docked {
+        (PET_MINI_EDGE_WIDTH, PET_MINI_HEIGHT)
+    } else {
+        (PET_MINI_WIDTH, PET_MINI_HEIGHT)
+    }
+}
 
 #[cfg(windows)]
 const WEBVIEW2_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --disable-backgrounding-occluded-windows";
@@ -183,11 +200,13 @@ pub fn create_app_windows(
     saved_x: Option<f64>,
     saved_y: Option<f64>,
     edge_docked: bool,
+    pet_style: &str,
 ) {
+    let (init_w, init_h) = pet_logical_dims(pet_style, edge_docked);
     let pet_builder = apply_platform_webview_args(
         WebviewWindowBuilder::new(app, "pet", WebviewUrl::App("pet.html".into()))
             .title("柴音音")
-            .inner_size(PET_WIDTH, PET_HEIGHT)
+            .inner_size(init_w, init_h)
             .transparent(true)
             .decorations(false)
             .always_on_top(true)
@@ -261,7 +280,7 @@ pub fn create_app_windows(
         Err(e) => crate::diag::log("window", &format!("failed to create tray_menu: {}", e)),
     }
 
-    position_pet_initial(app, saved_x, saved_y, edge_docked);
+    position_pet_initial(app, saved_x, saved_y, edge_docked, pet_style);
 }
 
 pub fn position_pet_initial(
@@ -269,6 +288,7 @@ pub fn position_pet_initial(
     saved_x: Option<f64>,
     saved_y: Option<f64>,
     edge_docked: bool,
+    pet_style: &str,
 ) {
     let Some(pet) = app.get_webview_window("pet") else {
         crate::diag::log("window", "position_pet_initial: pet missing");
@@ -285,8 +305,9 @@ pub fn position_pet_initial(
     };
 
     if let Some((wa_x, wa_y, wa_w, wa_h, sf)) = target_area {
-        let pw = to_phys(if edge_docked { PET_EDGE_WIDTH } else { PET_WIDTH }, sf);
-        let ph = to_phys(PET_HEIGHT, sf);
+        let (lw, lh) = pet_logical_dims(pet_style, edge_docked);
+        let pw = to_phys(lw, sf);
+        let ph = to_phys(lh, sf);
         let _ = pet.set_size(PhysicalSize::new(pw as u32, ph as u32));
 
         let default_x = wa_x + wa_w - pw - to_phys(24.0, sf);
@@ -320,7 +341,7 @@ pub fn position_pet_initial(
     );
 }
 
-pub fn reset_pet_position(app: &AppHandle) -> (f64, f64) {
+pub fn reset_pet_position(app: &AppHandle, pet_style: &str) -> (f64, f64) {
     let Some(pet) = app.get_webview_window("pet") else {
         return (0.0, 0.0);
     };
@@ -333,8 +354,9 @@ pub fn reset_pet_position(app: &AppHandle) -> (f64, f64) {
     if let Some(m) = mon {
         let sf = m.scale_factor();
         let wa = m.work_area();
-        let pw = to_phys(PET_WIDTH, sf);
-        let ph = to_phys(PET_HEIGHT, sf);
+        let (lw, lh) = pet_logical_dims(pet_style, false);
+        let pw = to_phys(lw, sf);
+        let ph = to_phys(lh, sf);
         let x = wa.position.x + wa.size.width as i32 - pw - to_phys(24.0, sf);
         let y = wa.position.y + wa.size.height as i32 - ph - to_phys(16.0, sf);
         let _ = pet.set_size(PhysicalSize::new(pw as u32, ph as u32));
@@ -597,6 +619,8 @@ pub fn toggle_tray_menu_at(app: &AppHandle, click_x: f64, click_y: f64) {
         if let Ok(guard) = st.persisted.try_lock() {
             payload["autostart"] = serde_json::json!(guard.settings.autostart);
             payload["theme"] = serde_json::json!(guard.settings.theme);
+            payload["trayIcon"] = serde_json::json!(guard.settings.tray_icon);
+            payload["petStyle"] = serde_json::json!(guard.settings.pet_style);
         } else {
             need_async_sync = true;
         }
@@ -612,9 +636,14 @@ pub fn toggle_tray_menu_at(app: &AppHandle, click_x: f64, click_y: f64) {
         let app_clone = app.clone();
         tauri::async_runtime::spawn(async move {
             let st = app_clone.state::<AppState>();
-            let (autostart, theme) = {
+            let (autostart, theme, tray_icon, pet_style) = {
                 let guard = st.persisted.lock().await;
-                (guard.settings.autostart, guard.settings.theme.clone())
+                (
+                    guard.settings.autostart,
+                    guard.settings.theme.clone(),
+                    guard.settings.tray_icon.clone(),
+                    guard.settings.pet_style.clone(),
+                )
             };
             let playing = st.playback.lock().await.status == "playing";
             let _ = app_clone.emit(
@@ -626,6 +655,8 @@ pub fn toggle_tray_menu_at(app: &AppHandle, click_x: f64, click_y: f64) {
                     "autostart": autostart,
                     "playing": playing,
                     "theme": theme,
+                    "trayIcon": tray_icon,
+                    "petStyle": pet_style,
                 }),
             );
         });
@@ -665,25 +696,55 @@ pub fn toggle_pet_visibility(app: &AppHandle) {
     }
 }
 
-pub fn set_pet_edge_dock(app: &AppHandle, dock: bool) -> (f64, f64, bool) {
+pub fn apply_pet_style_resize(
+    app: &AppHandle,
+    pet_style: &str,
+    edge_docked: bool,
+) -> Option<(f64, f64)> {
+    let pet = app.get_webview_window("pet")?;
+    let (wa_x, wa_y, wa_w, wa_h, sf) = monitor_for_pet(&pet)?;
+    let pos = pet.outer_position().ok()?;
+    let cur_size = pet.outer_size().ok()?;
+    let (lw, lh) = pet_logical_dims(pet_style, edge_docked);
+    let new_pw = to_phys(lw, sf);
+    let new_ph = to_phys(lh, sf);
+    let right_edge = pos.x + cur_size.width as i32;
+    let bottom_edge = pos.y + cur_size.height as i32;
+    let x = if edge_docked {
+        wa_x + wa_w - new_pw
+    } else {
+        clamp_i32(right_edge - new_pw, wa_x, wa_x + wa_w - new_pw)
+    };
+    let y = clamp_i32(bottom_edge - new_ph, wa_y, wa_y + wa_h - new_ph);
+    let _ = pet.set_size(PhysicalSize::new(new_pw as u32, new_ph as u32));
+    let _ = pet.set_position(PhysicalPosition::new(x, y));
+    if let Some(panel) = app.get_webview_window("panel") {
+        if panel.is_visible().unwrap_or(false) {
+            anchor_panel_above_pet(app, None);
+        }
+    }
+    Some((x as f64, y as f64))
+}
+
+pub fn set_pet_edge_dock(app: &AppHandle, dock: bool, pet_style: &str) -> (f64, f64, bool) {
     let Some(pet) = app.get_webview_window("pet") else {
         return (0.0, 0.0, false);
     };
     let Some((wa_x, wa_y, wa_w, wa_h, sf)) = monitor_for_pet(&pet) else {
         return (0.0, 0.0, dock);
     };
-    let ph = to_phys(PET_HEIGHT, sf);
+    let (lw, lh) = pet_logical_dims(pet_style, dock);
+    let pw = to_phys(lw, sf);
+    let ph = to_phys(lh, sf);
     let cur_pos = pet.outer_position().unwrap_or_default();
     let py = clamp_i32(cur_pos.y, wa_y, wa_y + wa_h - ph);
 
     if dock {
-        let pw = to_phys(PET_EDGE_WIDTH, sf);
         let _ = pet.set_size(PhysicalSize::new(pw as u32, ph as u32));
         let x = wa_x + wa_w - pw;
         let _ = pet.set_position(PhysicalPosition::new(x, py));
         (x as f64, py as f64, true)
     } else {
-        let pw = to_phys(PET_WIDTH, sf);
         let _ = pet.set_size(PhysicalSize::new(pw as u32, ph as u32));
         let x = clamp_i32(wa_x + wa_w - pw - to_phys(16.0, sf), wa_x, wa_x + wa_w - pw);
         let _ = pet.set_position(PhysicalPosition::new(x, py));
@@ -700,13 +761,14 @@ pub fn get_pet_drag_origin(app: &AppHandle) -> Option<(i32, i32)> {
 }
 
 /// 贴边最小化态起拖时：保持当前右缘与 Y 坐标原地展开为完整桌宠，并返回新的鼠标抓点偏移
-pub fn expand_pet_for_drag(app: &AppHandle) -> Option<(i32, i32)> {
+pub fn expand_pet_for_drag(app: &AppHandle, pet_style: &str) -> Option<(i32, i32)> {
     let pet = app.get_webview_window("pet")?;
     let (wa_x, wa_y, wa_w, wa_h, sf) = monitor_for_pet(&pet)?;
     let pos = pet.outer_position().ok()?;
     let cur_size = pet.outer_size().ok()?;
-    let full_pw = to_phys(PET_WIDTH, sf);
-    let full_ph = to_phys(PET_HEIGHT, sf);
+    let (lw, lh) = pet_logical_dims(pet_style, false);
+    let full_pw = to_phys(lw, sf);
+    let full_ph = to_phys(lh, sf);
     let right_edge = pos.x + cur_size.width as i32;
     let x = clamp_i32(right_edge - full_pw, wa_x, wa_x + wa_w - full_pw);
     let y = clamp_i32(pos.y, wa_y, wa_y + wa_h - full_ph);
@@ -759,7 +821,7 @@ pub fn move_pet_window(app: &AppHandle, offset_x: i32, offset_y: i32) {
     }
 }
 
-pub fn should_edge_dock_after_drag(app: &AppHandle) -> Option<(f64, f64, bool)> {
+pub fn should_edge_dock_after_drag(app: &AppHandle, pet_style: &str) -> Option<(f64, f64, bool)> {
     let pet = app.get_webview_window("pet")?;
     let areas = available_work_areas(&pet);
     let pos = pet.outer_position().ok()?;
@@ -768,8 +830,9 @@ pub fn should_edge_dock_after_drag(app: &AppHandle) -> Option<(f64, f64, bool)> 
     let cy = pos.y + size.height as i32 / 2;
     let target = find_monitor_for_point(&areas, cx, cy).or_else(|| monitor_work_area_physical(&pet))?;
     let (wa_x, wa_y, wa_w, wa_h, sf) = target;
-    let full_pw = to_phys(PET_WIDTH, sf);
-    let full_ph = to_phys(PET_HEIGHT, sf);
+    let (lw, lh) = pet_logical_dims(pet_style, false);
+    let full_pw = to_phys(lw, sf);
+    let full_ph = to_phys(lh, sf);
     let pw = size.width as i32;
     let py = clamp_i32(pos.y, wa_y, wa_y + wa_h - full_ph);
     let dist_right = (wa_x + wa_w) - (pos.x + pw);
@@ -784,7 +847,7 @@ pub fn should_edge_dock_after_drag(app: &AppHandle) -> Option<(f64, f64, bool)> 
         ),
     );
     if should_dock {
-        Some(set_pet_edge_dock(app, true))
+        Some(set_pet_edge_dock(app, true, pet_style))
     } else {
         let _ = pet.set_size(PhysicalSize::new(full_pw as u32, full_ph as u32));
         let clamped_x = clamp_i32(pos.x, wa_x, wa_x + wa_w - full_pw);

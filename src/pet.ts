@@ -11,10 +11,12 @@ import {
   type CollectionProgress,
   type Episode,
   type PersistedState,
+  type PetStyle,
   type PlaybackSnapshot,
   type PlaybackStatus,
   type ToastPayload,
   type Track,
+  type TrayIconId,
 } from './types/models';
 import { fmtTime, resolveTrackSource } from './utils/format';
 
@@ -22,6 +24,8 @@ let state: PersistedState = createDefaultPersistedState();
 let engine: DualAudioEngine | null = null;
 let pet: ChibaPet;
 let activeTheme = 'dark';
+let activePetStyle: PetStyle = 'mini';
+let activeTrayIcon: TrayIconId = '10';
 let isEdgeDocked = false;
 
 window.addEventListener('error', (ev) => {
@@ -771,6 +775,8 @@ async function bootstrap(): Promise<void> {
     return;
   }
   pet = new ChibaPet(root);
+  pet.setPetStyle(activePetStyle);
+  pet.setTrayIcon(activeTrayIcon);
   pet.setTheme(activeTheme);
   syncVisualState();
   bindPetInteractions(root);
@@ -786,8 +792,15 @@ async function bootstrap(): Promise<void> {
 
   state = payload.state;
   activeTheme = state.settings.theme || 'dark';
+  activePetStyle = state.settings.petStyle === 'full' ? 'full' : 'mini';
+  activeTrayIcon =
+    state.settings.trayIcon === '01' || state.settings.trayIcon === '04'
+      ? state.settings.trayIcon
+      : '10';
   isEdgeDocked = !!state.settings.petEdgeDocked;
   applyTheme(activeTheme);
+  pet.setPetStyle(activePetStyle);
+  pet.setTrayIcon(activeTrayIcon);
   pet.setTheme(activeTheme);
   syncVisualState();
 
@@ -952,9 +965,27 @@ async function bootstrap(): Promise<void> {
   await listen<PersistedState>('state:reloaded', (ev) => {
     state = ev.payload;
     activeTheme = state.settings.theme || 'dark';
+    activePetStyle = state.settings.petStyle === 'full' ? 'full' : 'mini';
+    activeTrayIcon =
+      state.settings.trayIcon === '01' || state.settings.trayIcon === '04'
+        ? state.settings.trayIcon
+        : '10';
     applyTheme(activeTheme);
+    pet.setPetStyle(activePetStyle);
+    pet.setTrayIcon(activeTrayIcon);
     pet.setTheme(activeTheme);
     pet.setPreviewTheme(null);
+  });
+  await listen<string>('pet:style-changed', (ev) => {
+    activePetStyle = ev.payload === 'full' ? 'full' : 'mini';
+    state.settings.petStyle = activePetStyle;
+    pet.setPetStyle(activePetStyle);
+    syncVisualState();
+  });
+  await listen<string>('tray:icon-changed', (ev) => {
+    activeTrayIcon = ev.payload === '01' || ev.payload === '04' ? ev.payload : '10';
+    state.settings.trayIcon = activeTrayIcon;
+    pet.setTrayIcon(activeTrayIcon);
   });
   await listen<string>('settings:playmode-changed', (ev) => {
     state.settings.playMode = ev.payload as PersistedState['settings']['playMode'];

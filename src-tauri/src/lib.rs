@@ -24,6 +24,8 @@ pub struct AppState {
     pub search_ctx: AsyncMutex<SearchCtx>,
     pub bili_session: AsyncMutex<bilibili::BiliSession>,
     pub channel_id_cache: AsyncMutex<HashMap<String, String>>,
+    pub audio_proxy: engine::audio_proxy::AudioProxyRegistry,
+    pub audio_proxy_port: u16,
     pub playback: AsyncMutex<PlaybackSnapshot>,
     pub last_panel_blur_ms: Mutex<u64>,
     pub last_panel_show_ms: Mutex<u64>,
@@ -107,7 +109,25 @@ pub fn run() {
             let pet_x = persisted.settings.pet_x;
             let pet_y = persisted.settings.pet_y;
             let pet_docked = persisted.settings.pet_edge_docked;
+            let pet_style = persisted.settings.pet_style.clone();
+            let tray_icon = persisted.settings.tray_icon.clone();
             let settings_snapshot = persisted.settings.clone();
+
+            // 1.5 启动本地零依赖纯音频 Range 代理（专供 B站纯音频 DASH 流，彻底免除 B站 WebView2 渲染）
+            let audio_proxy = engine::audio_proxy::AudioProxyRegistry::new();
+            let audio_proxy_port =
+                match tauri::async_runtime::block_on(engine::audio_proxy::start_audio_proxy(
+                    audio_proxy.clone(),
+                )) {
+                    Ok(p) => {
+                        diag::log("setup", &format!("audio proxy listening on 127.0.0.1:{}", p));
+                        p
+                    }
+                    Err(e) => {
+                        diag::log("setup", &format!("audio proxy start failed: {}", e));
+                        0
+                    }
+                };
 
             // 2. 在创建任何 Webview 窗口前立即注册 AppState，彻底杜绝 IPC 竞态
             app.manage(AppState {
@@ -117,6 +137,8 @@ pub fn run() {
                 search_ctx: AsyncMutex::new(SearchCtx::default()),
                 bili_session: AsyncMutex::new(bilibili::BiliSession::default()),
                 channel_id_cache: AsyncMutex::new(HashMap::new()),
+                audio_proxy,
+                audio_proxy_port,
                 playback: AsyncMutex::new(PlaybackSnapshot::default()),
                 last_panel_blur_ms: Mutex::new(0),
                 last_panel_show_ms: Mutex::new(0),
@@ -127,15 +149,14 @@ pub fn run() {
             });
             diag::log("setup", "AppState managed");
 
-            // 3. 按顺序程序化创建 pet / panel / hud / tray_menu 与预创建的隐藏 yt_web 窗口（消除运行期死锁）
-            window::create_app_windows(app.handle(), pet_x, pet_y, pet_docked);
-            engine::web_player::init_hidden_window(app.handle());
+            // 3. 按顺序程序化创建 pet / panel / hud / tray_menu（yt_web 改为按需创建，零开机空闲 WebView2）
+            window::create_app_windows(app.handle(), pet_x, pet_y, pet_docked, &pet_style);
 
             // 4. 同步开机自启
             system::hotkey::sync_settings_autostart(app.handle(), &settings_snapshot);
 
-            // 5. 创建系统托盘
-            match system::tray::setup_tray(app.handle()) {
+            // 5. 创建系统托盘（默认 10 号萌柴徽章，支持右键实时切换）
+            match system::tray::setup_tray(app.handle(), &tray_icon) {
                 Ok(()) => {
                     diag::log("setup", "tray initialized");
                 }
@@ -144,7 +165,7 @@ pub fn run() {
                 }
             }
 
-            // 6. 注册全局热键（仅 Alt+M / Alt+P）
+            // 6. 注册全局热键（Alt+P / Ctrl+Alt+Space / Ctrl+Alt+N）
             match system::hotkey::register_global_shortcuts(app.handle()) {
                 Ok(()) => diag::log("setup", "global shortcuts registered"),
                 Err(e) => diag::log("setup", &format!("global shortcuts failed: {}", e)),
@@ -180,7 +201,7 @@ pub fn run() {
                             if is_playing_page {
                                 engine::web_player::park_background(&wv);
                             } else {
-                                engine::web_player::suspend_idle(&wv);
+                                engine::web_player::destroy_player_window(&wv);
                             }
                         }
                     }
@@ -255,6 +276,7 @@ pub fn run() {
             commands::move_pet_window,
             commands::finish_pet_drag,
             commands::set_pet_edge_dock,
+            commands::resolve_bili_audio,
             commands::web_player_load,
             commands::web_player_cmd,
             commands::open_youtube_login,

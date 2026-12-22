@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
   AppSettings,
+  BiliAudioStream,
   BootstrapPayload,
   CollectionProgress,
   MediaSource,
@@ -61,6 +62,11 @@ export const ipc = {
     invoke<void>('move_pet_window', { offsetX, offsetY }),
   finishPetDrag: () => invoke<boolean>('finish_pet_drag'),
   setPetEdgeDock: (dock: boolean) => invoke<void>('set_pet_edge_dock', { dock }),
+  resolveBiliAudio: (videoId: string, page?: number) =>
+    invoke<BiliAudioStream>('resolve_bili_audio', {
+      videoId,
+      page: page && page >= 1 ? Math.floor(page) : 1,
+    }),
   webPlayerLoad: (
     videoId: string,
     startSeconds: number,
