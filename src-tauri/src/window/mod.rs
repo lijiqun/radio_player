@@ -13,6 +13,22 @@ pub const HUD_WIDTH: f64 = 236.0;
 pub const HUD_HEIGHT: f64 = 54.0;
 pub const GAP: f64 = 8.0;
 
+#[cfg(windows)]
+const WEBVIEW2_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
+
+fn apply_platform_webview_args<'a, R: tauri::Runtime, M: tauri::Manager<R>>(
+    builder: WebviewWindowBuilder<'a, R, M>,
+) -> WebviewWindowBuilder<'a, R, M> {
+    #[cfg(windows)]
+    {
+        builder.additional_browser_args(WEBVIEW2_ARGS)
+    }
+    #[cfg(not(windows))]
+    {
+        builder
+    }
+}
+
 pub fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -58,57 +74,60 @@ pub fn create_app_windows(
     saved_y: Option<f64>,
     edge_docked: bool,
 ) {
-    match WebviewWindowBuilder::new(app, "pet", WebviewUrl::App("pet.html".into()))
-        .title("柴音音")
-        .inner_size(PET_WIDTH, PET_HEIGHT)
-        .transparent(true)
-        .decorations(false)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .resizable(false)
-        .maximizable(false)
-        .minimizable(false)
-        .shadow(false)
-        .visible(false)
-        .build()
-    {
+    let pet_builder = apply_platform_webview_args(
+        WebviewWindowBuilder::new(app, "pet", WebviewUrl::App("pet.html".into()))
+            .title("柴音音")
+            .inner_size(PET_WIDTH, PET_HEIGHT)
+            .transparent(true)
+            .decorations(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .resizable(false)
+            .maximizable(false)
+            .minimizable(false)
+            .shadow(false)
+            .visible(false),
+    );
+    match pet_builder.build() {
         Ok(_) => crate::diag::log("window", "created pet"),
         Err(e) => crate::diag::log("window", &format!("failed to create pet: {}", e)),
     }
 
-    match WebviewWindowBuilder::new(app, "panel", WebviewUrl::App("panel.html".into()))
-        .title("YouTube 音频点唱机")
-        .inner_size(PANEL_WIDTH, 220.0)
-        .transparent(true)
-        .decorations(false)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .resizable(false)
-        .maximizable(false)
-        .minimizable(false)
-        .shadow(false)
-        .visible(false)
-        .build()
-    {
+    let panel_builder = apply_platform_webview_args(
+        WebviewWindowBuilder::new(app, "panel", WebviewUrl::App("panel.html".into()))
+            .title("YouTube 音频点唱机")
+            .inner_size(PANEL_WIDTH, 220.0)
+            .transparent(true)
+            .decorations(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .resizable(false)
+            .maximizable(false)
+            .minimizable(false)
+            .shadow(false)
+            .visible(false),
+    );
+    match panel_builder.build() {
         Ok(_) => crate::diag::log("window", "created panel"),
         Err(e) => crate::diag::log("window", &format!("failed to create panel: {}", e)),
     }
 
-    match WebviewWindowBuilder::new(app, "hud", WebviewUrl::App("hud.html".into()))
-        .title("柴音音微控制条")
-        .inner_size(HUD_WIDTH, HUD_HEIGHT)
-        .transparent(true)
-        .decorations(false)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .focusable(false)
-        .resizable(false)
-        .maximizable(false)
-        .minimizable(false)
-        .shadow(false)
-        .visible(false)
-        .build()
-    {
+    let hud_builder = apply_platform_webview_args(
+        WebviewWindowBuilder::new(app, "hud", WebviewUrl::App("hud.html".into()))
+            .title("柴音音微控制条")
+            .inner_size(HUD_WIDTH, HUD_HEIGHT)
+            .transparent(true)
+            .decorations(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .focusable(false)
+            .resizable(false)
+            .maximizable(false)
+            .minimizable(false)
+            .shadow(false)
+            .visible(false),
+    );
+    match hud_builder.build() {
         Ok(_) => crate::diag::log("window", "created hud"),
         Err(e) => crate::diag::log("window", &format!("failed to create hud: {}", e)),
     }

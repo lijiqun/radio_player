@@ -169,6 +169,10 @@ async function startPlayTrack(item: Track, forceIframe = false): Promise<void> {
     fallbackReason: '音频流解析失败，已切换内嵌兜底',
   }));
   if (seq !== activePlaySeq || !engine) return;
+  void ipc.logFrontendDiag(
+    'pet',
+    `resolveAudioStream(${item.videoId}) => engine=${res.engine} fallback=${res.fallbackReason || 'none'}`
+  );
 
   if (res.title && currentItem && (!currentItem.title || currentItem.title.startsWith('视频 '))) {
     currentItem.title = res.title;
@@ -472,6 +476,9 @@ async function bootstrap(): Promise<void> {
       if (!isEdgeDocked && currentStatus === 'playing') {
         pet.setBeatEnergy(energy);
       }
+    },
+    onDiag: (msg) => {
+      void ipc.logFrontendDiag('pet', msg);
     },
   });
 

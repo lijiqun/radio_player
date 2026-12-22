@@ -1,4 +1,4 @@
-use crate::youtube::client::build_http_client;
+use crate::youtube::client::build_stream_http_client;
 use futures_util::StreamExt;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -142,6 +142,13 @@ const IFRAME_PLAYER_HTML: &str = r#"<!doctype html>
         events: {
           onReady: function (e) {
             ready = true;
+            try {
+              const ifr = e.target.getIframe && e.target.getIframe();
+              if (ifr) {
+                ifr.referrerPolicy = 'strict-origin-when-cross-origin';
+                ifr.allow = 'autoplay; encrypted-media';
+              }
+            } catch (err) {}
             try {
               e.target.setVolume(desiredVol);
               if (isMuted) e.target.mute(); else e.target.unMute();
@@ -287,6 +294,7 @@ async fn handle_connection(stream: TcpStream, registry: StreamRegistry) -> Resul
             "HTTP/1.1 200 OK\r\n\
             Content-Type: text/html; charset=utf-8\r\n\
             Content-Length: {}\r\n\
+            Referrer-Policy: strict-origin-when-cross-origin\r\n\
             Cache-Control: no-store\r\n\
             Connection: close\r\n\r\n",
             body.len()
@@ -302,6 +310,7 @@ async fn handle_connection(stream: TcpStream, registry: StreamRegistry) -> Resul
             .find_map(|kv| kv.strip_prefix("token="))
             .unwrap_or("");
         let Some(entry) = registry.get(token).await else {
+            crate::diag::log("stream", &format!("token not found: {}", token));
             let body = b"stream token not found or expired";
             let header = format!(
                 "HTTP/1.1 404 Not Found\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -312,13 +321,22 @@ async fn handle_connection(stream: TcpStream, registry: StreamRegistry) -> Resul
             return Ok(());
         };
 
-        let Ok(client) = build_http_client(entry.proxy_url.as_deref(), 60) else {
-            let header = "HTTP/1.1 502 Bad Gateway\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-            writer.write_all(header.as_bytes()).await?;
-            return Ok(());
+        let client = match build_stream_http_client(entry.proxy_url.as_deref()) {
+            Ok(c) => c,
+            Err(e) => {
+                crate::diag::log("stream", &format!("build client failed: {}", e));
+                let header = "HTTP/1.1 502 Bad Gateway\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                writer.write_all(header.as_bytes()).await?;
+                return Ok(());
+            }
         };
 
-        let mut req = client.get(&entry.target_url);
+        let is_head = method.eq_ignore_ascii_case("HEAD");
+        let mut req = if is_head {
+            client.head(&entry.target_url)
+        } else {
+            client.get(&entry.target_url)
+        };
         for (k, v) in &entry.headers {
             let kl = k.to_lowercase();
             if kl != "host" && kl != "accept-encoding" && kl != "connection" {
@@ -329,13 +347,33 @@ async fn handle_connection(stream: TcpStream, registry: StreamRegistry) -> Resul
             req = req.header("Range", rg.as_str());
         }
 
-        let Ok(upstream) = req.send().await else {
-            let header = "HTTP/1.1 502 Bad Gateway\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-            writer.write_all(header.as_bytes()).await?;
-            return Ok(());
+        let upstream = match req.send().await {
+            Ok(r) => r,
+            Err(e) => {
+                crate::diag::log("stream", &format!("upstream send failed ({}): {}", method, e));
+                let header = "HTTP/1.1 502 Bad Gateway\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                writer.write_all(header.as_bytes()).await?;
+                return Ok(());
+            }
         };
 
         let status = upstream.status();
+        let ct_opt = upstream.headers().get("content-type").and_then(|v| v.to_str().ok()).map(|s| s.to_string());
+        let cl_opt = upstream.headers().get("content-length").and_then(|v| v.to_str().ok()).map(|s| s.to_string());
+        let cr_opt = upstream.headers().get("content-range").and_then(|v| v.to_str().ok()).map(|s| s.to_string());
+
+        crate::diag::log(
+            "stream",
+            &format!(
+                "{} status={} range={:?} ct={:?} cl={:?}",
+                method,
+                status.as_u16(),
+                range_header,
+                ct_opt,
+                cl_opt
+            ),
+        );
+
         let status_line = format!(
             "HTTP/1.1 {} {}\r\n",
             status.as_u16(),
@@ -345,20 +383,23 @@ async fn handle_connection(stream: TcpStream, registry: StreamRegistry) -> Resul
         resp_headers.push_str("Access-Control-Allow-Origin: *\r\n");
         resp_headers.push_str("Access-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges\r\n");
         resp_headers.push_str("Accept-Ranges: bytes\r\n");
-        if let Some(ct) = upstream.headers().get("content-type").and_then(|v| v.to_str().ok()) {
+        if let Some(ct) = ct_opt {
             resp_headers.push_str(&format!("Content-Type: {}\r\n", ct));
         } else {
             resp_headers.push_str("Content-Type: audio/mp4\r\n");
         }
-        if let Some(cl) = upstream.headers().get("content-length").and_then(|v| v.to_str().ok()) {
+        if let Some(cl) = cl_opt {
             resp_headers.push_str(&format!("Content-Length: {}\r\n", cl));
         }
-        if let Some(cr) = upstream.headers().get("content-range").and_then(|v| v.to_str().ok()) {
+        if let Some(cr) = cr_opt {
             resp_headers.push_str(&format!("Content-Range: {}\r\n", cr));
         }
         resp_headers.push_str("Connection: close\r\n\r\n");
 
         writer.write_all(resp_headers.as_bytes()).await?;
+        if is_head {
+            return Ok(());
+        }
         let mut body_stream = upstream.bytes_stream();
         while let Some(chunk) = body_stream.next().await {
             match chunk {
@@ -367,7 +408,10 @@ async fn handle_connection(stream: TcpStream, registry: StreamRegistry) -> Resul
                         break;
                     }
                 }
-                Err(_) => break,
+                Err(e) => {
+                    crate::diag::log("stream", &format!("body chunk error: {}", e));
+                    break;
+                }
             }
         }
         return Ok(());

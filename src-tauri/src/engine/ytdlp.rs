@@ -1,13 +1,18 @@
 use crate::engine::local_server::{ProxiedStream, StreamRegistry};
 use crate::models::{StreamResolveResult, YtdlpStatus};
 use crate::youtube::client::build_http_client;
+use once_cell::sync::Lazy;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tauri::{AppHandle, Emitter};
 use tokio::fs;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
+use tokio::sync::Mutex as AsyncMutex;
+
+static YTDLP_DOWNLOAD_LOCK: Lazy<AsyncMutex<()>> = Lazy::new(|| AsyncMutex::new(()));
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -67,6 +72,82 @@ pub fn find_ytdlp(app_data_dir: &Path) -> Option<PathBuf> {
     None
 }
 
+/// 探测本机可用的 JS Runtime：deno 为 yt-dlp 默认启用（返回 None），仅在无 deno 且有 node 时返回 Some("node")
+fn detect_js_runtime() -> Option<&'static str> {
+    let paths = std::env::var("PATH").ok()?;
+    let deno_name = if cfg!(windows) { "deno.exe" } else { "deno" };
+    let node_name = if cfg!(windows) { "node.exe" } else { "node" };
+    let mut has_node = false;
+    for dir in std::env::split_paths(&paths) {
+        if dir.join(deno_name).is_file() {
+            return None;
+        }
+        if dir.join(node_name).is_file() {
+            has_node = true;
+        }
+    }
+    if has_node {
+        Some("node")
+    } else {
+        None
+    }
+}
+
+/// 确保本地 yt-dlp 可用；若缺失则加单飞锁自动下载一次
+pub async fn ensure_ytdlp_ready(
+    app: &AppHandle,
+    app_data_dir: &Path,
+    proxy_url: Option<&str>,
+    notify_user: bool,
+) -> Result<PathBuf, String> {
+    if let Some(p) = find_ytdlp(app_data_dir) {
+        return Ok(p);
+    }
+
+    let _guard = YTDLP_DOWNLOAD_LOCK.lock().await;
+    if let Some(p) = find_ytdlp(app_data_dir) {
+        return Ok(p);
+    }
+
+    if notify_user {
+        let _ = app.emit(
+            "toast:notify",
+            serde_json::json!({
+                "msg": "首次播放：正在自动安装纯音频引擎 yt-dlp（仅需一次）…",
+                "level": "info"
+            }),
+        );
+    }
+    crate::diag::log(
+        "ytdlp",
+        &format!("auto downloading yt-dlp binary (proxy={:?})", proxy_url),
+    );
+
+    match update_ytdlp(app_data_dir, proxy_url).await {
+        Ok(status) => {
+            crate::diag::log(
+                "ytdlp",
+                &format!("auto download ok: version={:?}", status.version),
+            );
+            let _ = app.emit("ytdlp:status-changed", &status);
+            if notify_user {
+                let _ = app.emit(
+                    "toast:notify",
+                    serde_json::json!({
+                        "msg": "纯音频引擎 yt-dlp 安装完成",
+                        "level": "success"
+                    }),
+                );
+            }
+            find_ytdlp(app_data_dir).ok_or_else(|| "下载完成后未找到 yt-dlp 可执行文件".to_string())
+        }
+        Err(e) => {
+            crate::diag::log("ytdlp", &format!("auto download failed: {}", e));
+            Err(e)
+        }
+    }
+}
+
 pub async fn check_status(app_data_dir: &Path) -> YtdlpStatus {
     let Some(path) = find_ytdlp(app_data_dir) else {
         return YtdlpStatus {
@@ -95,7 +176,106 @@ pub async fn check_status(app_data_dir: &Path) -> YtdlpStatus {
     }
 }
 
+fn extract_direct_stream(info: &Value) -> Option<(String, HashMap<String, String>, String)> {
+    let chosen = info
+        .get("url")
+        .and_then(|x| x.as_str())
+        .map(|u| (u, info))
+        .or_else(|| {
+            let first = info.get("requested_formats")?.as_array()?.first()?;
+            let u = first.get("url")?.as_str()?;
+            Some((u, first))
+        })?;
+
+    let (raw_url, meta_obj) = chosen;
+    let url_lower = raw_url.to_lowercase();
+    let proto = meta_obj
+        .get("protocol")
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_lowercase();
+    if url_lower.contains(".m3u8") || proto.contains("m3u8") {
+        return None;
+    }
+
+    let mut headers = HashMap::new();
+    if let Some(obj) = meta_obj
+        .get("http_headers")
+        .or_else(|| info.get("http_headers"))
+        .and_then(|x| x.as_object())
+    {
+        for (k, v) in obj {
+            if let Some(vs) = v.as_str() {
+                headers.insert(k.clone(), vs.to_string());
+            }
+        }
+    }
+
+    let fmt_desc = format!(
+        "format_id={} ext={} protocol={}",
+        meta_obj.get("format_id").and_then(|x| x.as_str()).unwrap_or("?"),
+        meta_obj.get("ext").and_then(|x| x.as_str()).unwrap_or("?"),
+        proto
+    );
+
+    Some((raw_url.to_string(), headers, fmt_desc))
+}
+
+async fn run_ytdlp_json(
+    ytdlp_path: &Path,
+    watch_url: &str,
+    format_spec: &str,
+    proxy_url: Option<&str>,
+    js_runtime: Option<&str>,
+    extractor_args: Option<&str>,
+    label: &str,
+) -> Result<(Value, String, HashMap<String, String>), String> {
+    let mut cmd = Command::new(ytdlp_path);
+    cmd.args(["-f", format_spec, "--no-playlist", "-j", "--no-warnings"]);
+    if let Some(rt) = js_runtime {
+        cmd.args(["--js-runtimes", rt, "--remote-components", "ejs:github"]);
+    }
+    if let Some(ea) = extractor_args {
+        cmd.args(["--extractor-args", ea]);
+    }
+    if let Some(p) = proxy_url {
+        cmd.args(["--proxy", p]);
+    }
+    cmd.arg(watch_url);
+    apply_no_window(&mut cmd);
+
+    let output = tokio::time::timeout(Duration::from_secs(24), cmd.output())
+        .await
+        .map_err(|_| format!("{}: yt-dlp 解析超时", label))?
+        .map_err(|e| format!("{}: yt-dlp 启动失败: {}", label, e))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let brief: String = stderr
+            .lines()
+            .last()
+            .unwrap_or("风控或解析失败")
+            .chars()
+            .take(160)
+            .collect();
+        crate::diag::log("ytdlp", &format!("{} failed: {}", label, brief));
+        return Err(brief);
+    }
+
+    let info = serde_json::from_slice::<Value>(&output.stdout)
+        .map_err(|_| format!("{}: yt-dlp 返回 JSON 无效", label))?;
+
+    let Some((raw_url, headers, fmt_desc)) = extract_direct_stream(&info) else {
+        crate::diag::log("ytdlp", &format!("{} returned no direct non-m3u8 URL", label));
+        return Err(format!("{}: 未提取到 HTTP 音频直链（已排除 m3u8）", label));
+    };
+
+    crate::diag::log("ytdlp", &format!("{} ok: {}", label, fmt_desc));
+    Ok((info, raw_url, headers))
+}
+
 pub async fn resolve_audio_stream(
+    app: &AppHandle,
     video_id: &str,
     engine_mode: &str,
     proxy_url: Option<&str>,
@@ -114,99 +294,86 @@ pub async fn resolve_audio_stream(
         };
     }
 
-    let Some(ytdlp_path) = find_ytdlp(app_data_dir) else {
-        return StreamResolveResult {
-            engine: "iframe".to_string(),
-            stream_url: None,
-            title: None,
-            channel: None,
-            duration: None,
-            fallback_reason: Some("未检测到 yt-dlp，已切换内嵌兼容模式".to_string()),
-        };
+    let ytdlp_path = match find_ytdlp(app_data_dir) {
+        Some(p) => p,
+        None => match tokio::time::timeout(
+            Duration::from_secs(75),
+            ensure_ytdlp_ready(app, app_data_dir, proxy_url, true),
+        )
+        .await
+        {
+            Ok(Ok(p)) => p,
+            Ok(Err(e)) => {
+                return StreamResolveResult {
+                    engine: "iframe".to_string(),
+                    stream_url: None,
+                    title: None,
+                    channel: None,
+                    duration: None,
+                    fallback_reason: Some(format!("自动安装 yt-dlp 失败（{}），已切换内嵌兜底", e)),
+                };
+            }
+            Err(_) => {
+                return StreamResolveResult {
+                    engine: "iframe".to_string(),
+                    stream_url: None,
+                    title: None,
+                    channel: None,
+                    duration: None,
+                    fallback_reason: Some("自动安装 yt-dlp 超时，已切换内嵌兜底".to_string()),
+                };
+            }
+        },
     };
 
     let watch_url = format!("https://www.youtube.com/watch?v={}", video_id);
-    let mut cmd = Command::new(&ytdlp_path);
-    cmd.args([
-        "-f",
-        "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio",
-        "--no-playlist",
-        "-j",
-        "--no-warnings",
-    ]);
-    if let Some(p) = proxy_url {
-        cmd.args(["--proxy", p]);
-    }
-    cmd.arg(&watch_url);
-    apply_no_window(&mut cmd);
+    let js_runtime = detect_js_runtime();
 
-    let output = match tokio::time::timeout(Duration::from_secs(22), cmd.output()).await {
-        Ok(Ok(out)) => out,
-        Ok(Err(e)) => {
-            return StreamResolveResult {
-                engine: "iframe".to_string(),
-                stream_url: None,
-                title: None,
-                channel: None,
-                duration: None,
-                fallback_reason: Some(format!("yt-dlp 启动失败: {}", e)),
-            };
-        }
-        Err(_) => {
-            return StreamResolveResult {
-                engine: "iframe".to_string(),
-                stream_url: None,
-                title: None,
-                channel: None,
-                duration: None,
-                fallback_reason: Some("yt-dlp 解析超时，已自动降级内嵌兼容".to_string()),
-            };
-        }
-    };
+    let primary_fmt = "bestaudio[ext=m4a][protocol^=http]/bestaudio[ext=webm][protocol^=http]/bestaudio[protocol^=http]/best[ext=mp4][protocol^=http]/best[protocol^=http]";
+    let attempt1 = run_ytdlp_json(
+        &ytdlp_path,
+        &watch_url,
+        primary_fmt,
+        proxy_url,
+        js_runtime,
+        None,
+        "attempt1",
+    )
+    .await;
 
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let brief: String = stderr.lines().last().unwrap_or("风控或解析失败").chars().take(80).collect();
-        return StreamResolveResult {
-            engine: "iframe".to_string(),
-            stream_url: None,
-            title: None,
-            channel: None,
-            duration: None,
-            fallback_reason: Some(format!("音频流解析失败（{}），已切换内嵌兜底", brief)),
-        };
-    }
-
-    let Ok(info) = serde_json::from_slice::<Value>(&output.stdout) else {
-        return StreamResolveResult {
-            engine: "iframe".to_string(),
-            stream_url: None,
-            title: None,
-            channel: None,
-            duration: None,
-            fallback_reason: Some("yt-dlp 返回数据无效，已切换内嵌兜底".to_string()),
-        };
-    };
-
-    let Some(raw_url) = info.get("url").and_then(|x| x.as_str()) else {
-        return StreamResolveResult {
-            engine: "iframe".to_string(),
-            stream_url: None,
-            title: None,
-            channel: None,
-            duration: None,
-            fallback_reason: Some("未提取到音频直链，已切换内嵌兜底".to_string()),
-        };
-    };
-
-    let mut headers = HashMap::new();
-    if let Some(obj) = info.get("http_headers").and_then(|x| x.as_object()) {
-        for (k, v) in obj {
-            if let Some(vs) = v.as_str() {
-                headers.insert(k.clone(), vs.to_string());
+    let (info, raw_url, headers) = match attempt1 {
+        Ok(res) => res,
+        Err(first_err) => {
+            let fallback_fmt = "bestaudio[protocol^=http]/best[ext=mp4][protocol^=http]/best[protocol^=http]";
+            match run_ytdlp_json(
+                &ytdlp_path,
+                &watch_url,
+                fallback_fmt,
+                proxy_url,
+                None,
+                Some("youtube:player_client=android_vr,ios,web"),
+                "attempt2",
+            )
+            .await
+            {
+                Ok(res) => res,
+                Err(second_err) => {
+                    let brief: String = format!("{} | {}", first_err, second_err)
+                        .chars()
+                        .take(90)
+                        .collect();
+                    return StreamResolveResult {
+                        engine: "iframe".to_string(),
+                        stream_url: None,
+                        title: None,
+                        channel: None,
+                        duration: None,
+                        fallback_reason: Some(format!("音频流解析失败（{}），已切换内嵌兜底", brief)),
+                    };
+                }
             }
         }
-    }
+    };
 
     let created_at = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -215,7 +382,7 @@ pub async fn resolve_audio_stream(
 
     let token = registry
         .register(ProxiedStream {
-            target_url: raw_url.to_string(),
+            target_url: raw_url,
             headers,
             proxy_url: proxy_url.map(|s| s.to_string()),
             created_at,

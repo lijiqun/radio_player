@@ -268,15 +268,15 @@ body {
   transition: height 0.35s linear, y 0.35s linear;
 }
 
-/* 隐藏播放宿主容器 */
+/* 隐藏播放宿主容器（满足 YouTube 嵌入最低视口尺寸，同时离屏不可见） */
 .audio-host {
   position: fixed;
-  width: 2px;
-  height: 2px;
-  opacity: 0.01;
+  width: 240px;
+  height: 140px;
+  opacity: 0.001;
   pointer-events: none;
-  left: -10px;
-  top: -10px;
+  left: -9999px;
+  top: -9999px;
   overflow: hidden;
 }
 

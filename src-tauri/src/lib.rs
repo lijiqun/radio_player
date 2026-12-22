@@ -117,6 +117,29 @@ pub fn run() {
                 Err(e) => diag::log("setup", &format!("smtc init failed: {}", e)),
             }
 
+            // 8. 后台静默预热 yt-dlp（延迟 1.5s，避免影响首帧启动速度）
+            let prewarm_app = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+                let st = prewarm_app.state::<AppState>();
+                let (mode, proxy) = {
+                    let guard = st.persisted.lock().await;
+                    (
+                        guard.settings.engine_mode.clone(),
+                        youtube::client::resolve_effective_proxy(&guard.settings),
+                    )
+                };
+                if mode != "iframe" && engine::ytdlp::find_ytdlp(&st.app_data_dir).is_none() {
+                    let _ = engine::ytdlp::ensure_ytdlp_ready(
+                        &prewarm_app,
+                        &st.app_data_dir,
+                        proxy.as_deref(),
+                        false,
+                    )
+                    .await;
+                }
+            });
+
             Ok(())
         })
         .on_window_event(|win, event| {

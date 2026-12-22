@@ -414,6 +414,7 @@ pub async fn resolve_audio_stream(
     };
 
     let res = ytdlp::resolve_audio_stream(
+        &app,
         video_id.trim(),
         &engine_mode,
         proxy.as_deref(),

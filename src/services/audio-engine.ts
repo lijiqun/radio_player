@@ -7,6 +7,7 @@ export interface EngineCallbacks {
   onEnded: () => void;
   onError: (msg: string) => void;
   onBeat: (energy: number) => void;
+  onDiag?: (msg: string) => void;
 }
 
 /**
@@ -44,6 +45,7 @@ export class DualAudioEngine {
 
     this.iframeEl = document.createElement('iframe');
     this.iframeEl.allow = 'autoplay; encrypted-media';
+    this.iframeEl.referrerPolicy = 'strict-origin-when-cross-origin';
     this.iframeEl.src = `http://127.0.0.1:${this.localPort}/player.html`;
     host.appendChild(this.iframeEl);
 
@@ -88,6 +90,8 @@ export class DualAudioEngine {
     });
     this.audioEl.addEventListener('error', () => {
       if (this.activeEngine !== 'stream') return;
+      const err = this.audioEl.error;
+      this.cb.onDiag?.(`audio error code=${err?.code ?? 'none'} msg=${err?.message || ''}`);
       this.stopBeatLoops();
       this.cb.onError('stream_error');
     });
@@ -146,6 +150,7 @@ export class DualAudioEngine {
         case 'error': {
           this.stopBeatLoops();
           const code = msg.code;
+          this.cb.onDiag?.(`iframe error code=${String(code)} msg=${String(msg.message || '')}`);
           const map: Record<number, string> = {
             2: '视频参数错误',
             5: '播放器渲染错误',
@@ -278,8 +283,9 @@ export class DualAudioEngine {
       };
       this.audioEl.addEventListener('loadedmetadata', seekOnce);
     }
-    void this.audioEl.play().catch(() => {
+    void this.audioEl.play().catch((err) => {
       // 自动播放受限交由用户点击继续
+      this.cb.onDiag?.(`audio play rejected: ${String(err)}`);
       this.setStatus('paused');
     });
   }
@@ -310,7 +316,9 @@ export class DualAudioEngine {
     if (!this.currentVideoId) return;
     if (this.activeEngine === 'stream') {
       this.ensureAudioGraph();
-      void this.audioEl.play().catch(() => {});
+      void this.audioEl.play().catch((err) => {
+        this.cb.onDiag?.(`audio resume rejected: ${String(err)}`);
+      });
     } else {
       this.postIframe({ cmd: 'play' });
     }
