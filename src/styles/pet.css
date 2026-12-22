@@ -50,16 +50,16 @@ body {
 }
 
 .chiba-stage[data-pet-style='mini'] {
-  width: 40px;
-  height: 40px;
+  width: 46px;
+  height: 46px;
 }
 
 .chiba-stage[data-pet-style='mini'][data-state='edge-peek'] {
-  width: 28px;
-  height: 40px;
+  width: 32px;
+  height: 46px;
 }
 
-/* ═══ 默认小图标圆环宠（40×40 / 贴边 28×40，零帧动画极低 CPU） ═══ */
+/* ═══ 默认小图标圆环宠（46×46 窗口留足 3px 安全透明边，视觉圆环仍维持精致 35px，零裁切） ═══ */
 .rig-mini,
 .rig-mini-edge {
   position: absolute;
@@ -85,7 +85,7 @@ body {
 
 .mini-backdrop {
   position: absolute;
-  inset: 2px;
+  inset: 5px;
   border-radius: 50%;
   background:
     radial-gradient(circle at 32% 24%, rgba(44, 48, 62, 0.94), rgba(20, 22, 32, 0.96) 72%, rgba(12, 14, 22, 0.98));
@@ -99,11 +99,37 @@ body {
   border-color: color-mix(in srgb, var(--pet-accent) 65%, rgba(255, 255, 255, 0.35));
 }
 
+.chiba-stage[data-pet-style='mini'][data-dragging='1'] .chiba-rig-wrap {
+  transform: scale(1.03) rotate(var(--drag-tilt, 0deg)) !important;
+}
+
+.chiba-stage[data-pet-style='mini'].rp-poke-hop .chiba-rig-wrap {
+  animation: miniPokeHop 0.56s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes miniPokeHop {
+  0% {
+    transform: translateY(0) scale(1, 1);
+  }
+  20% {
+    transform: translateY(1px) scale(1.05, 0.94);
+  }
+  48% {
+    transform: translateY(-2.5px) scale(0.97, 1.04);
+  }
+  76% {
+    transform: translateY(0.5px) scale(1.02, 0.98);
+  }
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+}
+
 .mini-ring-svg {
   position: absolute;
   inset: 0;
-  width: 40px;
-  height: 40px;
+  width: 46px;
+  height: 46px;
   pointer-events: none;
   z-index: 2;
 }
@@ -131,8 +157,8 @@ body {
 
 .mini-edge-backdrop {
   position: absolute;
-  inset: 2px 0 2px 2px;
-  border-radius: 20px 0 0 20px;
+  inset: 5px 0 5px 4px;
+  border-radius: 18px 0 0 18px;
   background:
     radial-gradient(circle at 60% 24%, rgba(44, 48, 62, 0.94), rgba(16, 18, 28, 0.98));
   border: 1px solid rgba(255, 255, 255, 0.2);
@@ -155,7 +181,7 @@ body {
 }
 
 .chiba-stage[data-pet-style='mini'] .pet-toast {
-  max-width: 40px;
+  max-width: 44px;
   font-size: 8.5px;
 }
 

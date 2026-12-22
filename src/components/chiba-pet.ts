@@ -75,8 +75,8 @@ const TRAY_ICON_MAP: Record<PetTrayIconId, string> = {
   '04': trayIcon04Img,
 };
 
-const MINI_CX = 20;
-const MINI_CY = 20;
+const MINI_CX = 23;
+const MINI_CY = 23;
 const MINI_RADIUS = 17.5;
 const MINI_CIRCUMFERENCE = +(2 * Math.PI * MINI_RADIUS).toFixed(2);
 
@@ -124,7 +124,7 @@ export function buildChibaPetMarkup(): string {
         <!-- 默认精简形态：通知栏图标 + SVG 进度圆环（低 CPU/零帧动画） -->
         <div class="rig-mini" aria-hidden="true">
           <div class="mini-backdrop"></div>
-          <svg class="mini-ring-svg" viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg">
+          <svg class="mini-ring-svg" viewBox="0 0 46 46" xmlns="http://www.w3.org/2000/svg">
             <circle class="pet-ring-bg" cx="${MINI_CX}" cy="${MINI_CY}" r="${MINI_RADIUS}" fill="none" stroke-width="2.2" />
             <circle
               id="mini-ring-fg"

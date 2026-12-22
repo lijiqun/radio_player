@@ -8,9 +8,9 @@ use tauri::{
 pub const PET_WIDTH: f64 = 82.0;
 pub const PET_HEIGHT: f64 = 82.0;
 pub const PET_EDGE_WIDTH: f64 = 50.0;
-pub const PET_MINI_WIDTH: f64 = 40.0;
-pub const PET_MINI_HEIGHT: f64 = 40.0;
-pub const PET_MINI_EDGE_WIDTH: f64 = 28.0;
+pub const PET_MINI_WIDTH: f64 = 46.0;
+pub const PET_MINI_HEIGHT: f64 = 46.0;
+pub const PET_MINI_EDGE_WIDTH: f64 = 32.0;
 pub const PANEL_WIDTH: f64 = 324.0; // 300px 卡片 + 左右各 12px 阴影留白
 pub const HUD_WIDTH: f64 = 228.0;
 pub const HUD_HEIGHT: f64 = 40.0;
