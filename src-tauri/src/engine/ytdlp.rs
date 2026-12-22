@@ -13,6 +13,19 @@ use tokio::process::Command;
 use tokio::sync::Mutex as AsyncMutex;
 
 static YTDLP_DOWNLOAD_LOCK: Lazy<AsyncMutex<()>> = Lazy::new(|| AsyncMutex::new(()));
+static BOT_BLOCKED_KEY: Lazy<std::sync::Mutex<Option<String>>> =
+    Lazy::new(|| std::sync::Mutex::new(None));
+
+pub fn clear_bot_block_cache() {
+    if let Ok(mut guard) = BOT_BLOCKED_KEY.lock() {
+        *guard = None;
+    }
+}
+
+fn is_bot_check_error(msg: &str) -> bool {
+    let lower = msg.to_lowercase();
+    lower.contains("sign in to confirm") || lower.contains("not a bot")
+}
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -303,6 +316,29 @@ pub async fn resolve_audio_stream(
         };
     }
 
+    let cache_key = format!("{}|{}", proxy_url.unwrap_or(""), cookie_source.trim());
+    if engine_mode == "auto" {
+        let cached = BOT_BLOCKED_KEY
+            .lock()
+            .ok()
+            .map(|g| g.as_deref() == Some(cache_key.as_str()))
+            .unwrap_or(false);
+        if cached {
+            crate::diag::log(
+                "ytdlp",
+                "ytdlp skipped (cached bot-check for current proxy/cookie), using yt_web directly",
+            );
+            return StreamResolveResult {
+                engine: "iframe".to_string(),
+                stream_url: None,
+                title: None,
+                channel: None,
+                duration: None,
+                fallback_reason: None,
+            };
+        }
+    }
+
     let ytdlp_path = match find_ytdlp(app_data_dir) {
         Some(p) => p,
         None => match tokio::time::timeout(
@@ -370,6 +406,20 @@ pub async fn resolve_audio_stream(
     let (info, raw_url, headers) = match attempt1 {
         Ok(res) => res,
         Err(first_err) => {
+            if is_bot_check_error(&first_err) {
+                if let Ok(mut guard) = BOT_BLOCKED_KEY.lock() {
+                    *guard = Some(cache_key.clone());
+                }
+                crate::diag::log("ytdlp", "attempt1 hit bot-check; skipping attempt2 and caching key");
+                return StreamResolveResult {
+                    engine: "iframe".to_string(),
+                    stream_url: None,
+                    title: None,
+                    channel: None,
+                    duration: None,
+                    fallback_reason: Some("代理节点触发 YouTube 校验，已自动切至网页引擎播放".to_string()),
+                };
+            }
             let fallback_fmt = "bestaudio[protocol^=http]/best[ext=mp4][protocol^=http]/best[protocol^=http]";
             match run_ytdlp_json(
                 &ytdlp_path,
@@ -386,8 +436,10 @@ pub async fn resolve_audio_stream(
                 Ok(res) => res,
                 Err(second_err) => {
                     let combined = format!("{} | {}", first_err, second_err);
-                    let lower = combined.to_lowercase();
-                    let reason = if lower.contains("sign in to confirm") || lower.contains("not a bot") {
+                    let reason = if is_bot_check_error(&second_err) || is_bot_check_error(&combined) {
+                        if let Ok(mut guard) = BOT_BLOCKED_KEY.lock() {
+                            *guard = Some(cache_key.clone());
+                        }
                         "代理节点触发 YouTube 校验，已自动切至网页引擎播放".to_string()
                     } else {
                         let brief: String = combined.chars().take(90).collect();

@@ -41,6 +41,7 @@ export class DualAudioEngine {
   private muted = false;
   private status: PlaybackStatus = 'idle';
   private currentVideoId = '';
+  private webCurrentTime = 0;
   private lastEndedVid = '';
   private loginNotifiedFor = '';
   private cb: EngineCallbacks;
@@ -129,6 +130,9 @@ export class DualAudioEngine {
       }
 
       if (typeof msg.t === 'number' || typeof msg.d === 'number') {
+        if (typeof msg.t === 'number') {
+          this.webCurrentTime = Math.max(0, msg.t);
+        }
         this.cb.onProgress(Number(msg.t) || 0, Number(msg.d) || 0);
       }
 
@@ -253,7 +257,7 @@ export class DualAudioEngine {
     if (this.activeEngine === 'stream') {
       return this.audioEl.currentTime || 0;
     }
-    return 0;
+    return this.webCurrentTime;
   }
 
   playStream(videoId: string, streamUrl: string, startSeconds = 0): void {
@@ -289,9 +293,10 @@ export class DualAudioEngine {
    * （保留方法名以最小化上层改动）
    */
   playIframe(videoId: string, startSeconds = 0): void {
-    this.stopAll();
+    this.stopAll(true);
     this.activeEngine = 'iframe';
     this.currentVideoId = videoId;
+    this.webCurrentTime = 0;
     this.lastEndedVid = '';
     this.loginNotifiedFor = '';
     this.setStatus('loading');
@@ -363,8 +368,9 @@ export class DualAudioEngine {
     }
   }
 
-  stopAll(): void {
+  stopAll(skipWebStop = false): void {
     this.stopBeatLoops();
+    this.webCurrentTime = 0;
     try {
       this.audioEl.pause();
       this.audioEl.removeAttribute('src');
@@ -372,6 +378,8 @@ export class DualAudioEngine {
     } catch {
       // ignore
     }
-    void ipc.webPlayerCmd('stop').catch(() => {});
+    if (!skipWebStop) {
+      void ipc.webPlayerCmd('stop').catch(() => {});
+    }
   }
 }

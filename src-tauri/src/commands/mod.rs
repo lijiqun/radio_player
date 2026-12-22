@@ -451,6 +451,7 @@ pub async fn update_ytdlp(app: AppHandle, state: State<'_, AppState>) -> Result<
         resolve_effective_proxy(&guard.settings)
     };
     let status = ytdlp::update_ytdlp(&state.app_data_dir, proxy.as_deref()).await?;
+    ytdlp::clear_bot_block_cache();
     let _ = app.emit("ytdlp:status-changed", &status);
     Ok(status)
 }
@@ -583,6 +584,7 @@ pub async fn save_settings(
         storage::set_settings(&mut guard, settings.clone());
         storage::save_state_atomic(&state.state_path, &guard)?;
     }
+    ytdlp::clear_bot_block_cache();
 
     if settings.theme != prev_theme {
         let _ = app.emit("theme:changed", &settings.theme);
@@ -753,6 +755,7 @@ pub async fn save_ytdlp_cookies(
     let mut guard = state.persisted.lock().await;
     guard.settings.ytdlp_cookie_source = "file".to_string();
     storage::save_state_atomic(&state.state_path, &guard)?;
+    ytdlp::clear_bot_block_cache();
     crate::diag::log("ytdlp", &format!("saved cookies.txt ({} bytes)", trimmed.len()));
     Ok(())
 }
@@ -766,6 +769,7 @@ pub async fn clear_ytdlp_cookies(state: State<'_, AppState>) -> Result<(), Strin
     let mut guard = state.persisted.lock().await;
     guard.settings.ytdlp_cookie_source = "none".to_string();
     storage::save_state_atomic(&state.state_path, &guard)?;
+    ytdlp::clear_bot_block_cache();
     crate::diag::log("ytdlp", "cleared cookies.txt");
     Ok(())
 }

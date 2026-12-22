@@ -172,7 +172,9 @@ pub fn run() {
                         .unwrap_or(false);
                     if !exiting {
                         api.prevent_close();
-                        let _ = win.hide();
+                        if let Some(wv) = win.app_handle().get_webview_window("yt_web") {
+                            engine::web_player::park_background(&wv);
+                        }
                     }
                 }
                 return;

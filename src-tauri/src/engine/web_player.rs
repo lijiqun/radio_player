@@ -1,7 +1,14 @@
-use tauri::{AppHandle, Emitter, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Url, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder,
+};
 
 const WINDOW_LABEL: &str = "yt_web";
 const TITLE_PREFIX: &str = "__RP_YT__";
+const PARK_X: i32 = -24000;
+const PARK_Y: i32 = -24000;
+const PARK_W: f64 = 320.0;
+const PARK_H: f64 = 180.0;
 
 /// 注入到官方 https://www.youtube.com 页面的轻量状态桥（零远程 IPC 暴露，免疫 CSP/CORS/Error 150）
 /// 状态通过 document.title 前缀 `__RP_YT__` 单向回传给 Rust `on_document_title_changed`
@@ -11,13 +18,26 @@ const YT_WEB_BRIDGE_JS: &str = r#"
   if (window.__rpYtBridgeInstalled) return;
   window.__rpYtBridgeInstalled = true;
 
+  // 伪装页面可见性，避免后台/离屏窗口被 YouTube 播放器延迟起播或自动暂停
+  try {
+    Object.defineProperty(document, 'hidden', { get: function () { return false; }, configurable: true });
+    Object.defineProperty(document, 'visibilityState', { get: function () { return 'visible'; }, configurable: true });
+    Object.defineProperty(document, 'webkitHidden', { get: function () { return false; }, configurable: true });
+    Object.defineProperty(document, 'webkitVisibilityState', { get: function () { return 'visible'; }, configurable: true });
+    document.addEventListener('visibilitychange', function (e) { e.stopImmediatePropagation(); }, true);
+    window.addEventListener('visibilitychange', function (e) { e.stopImmediatePropagation(); }, true);
+  } catch (e) {}
+
   let seq = 0;
   let desiredVol = 100;
   let desiredMuted = false;
   let pendingStart = 0;
   let appliedStartFor = '';
   let userPaused = false;
-  let lastAutoPlayFor = '';
+  let playedOnceFor = '';
+  let autoPlayTries = 0;
+  let lastPlayTryAt = 0;
+  let lastPlayErr = '';
   let lastVid = '';
   let lastEndedFor = '';
 
@@ -121,6 +141,8 @@ const YT_WEB_BRIDGE_JS: &str = r#"
       switch (cmd) {
         case 'play':
           userPaused = false;
+          autoPlayTries = 0;
+          lastPlayTryAt = 0;
           if (mp && typeof mp.playVideo === 'function') mp.playVideo();
           if (video && video.paused) video.play().catch(function () {});
           break;
@@ -167,7 +189,10 @@ const YT_WEB_BRIDGE_JS: &str = r#"
       lastVid = vid;
       userPaused = false;
       appliedStartFor = '';
-      lastAutoPlayFor = '';
+      playedOnceFor = '';
+      autoPlayTries = 0;
+      lastPlayTryAt = 0;
+      lastPlayErr = '';
       lastEndedFor = '';
       parseHash();
     }
@@ -176,14 +201,26 @@ const YT_WEB_BRIDGE_JS: &str = r#"
     const video = document.querySelector('video.html5-main-video');
     const adShowing = !!(mp && mp.classList && mp.classList.contains('ad-showing'));
     const needLogin = !adShowing && detectLoginRequired(video);
+    const hid = document.hidden ? 1 : 0;
+
+    let mpState = -9;
+    try {
+      if (mp && typeof mp.getPlayerState === 'function') mpState = Number(mp.getPlayerState());
+    } catch (e) {}
 
     if (needLogin) {
-      pushState({ v: vid, t: 0, d: 0, st: 'error', title: '', author: '', login: true });
+      pushState({
+        v: vid, t: 0, d: 0, st: 'error', title: '', author: '', login: true,
+        rs: 0, ns: 0, p: 1, ms: mpState, ad: 0, hid: hid, err: 0, pe: lastPlayErr
+      });
       return;
     }
 
     if (!video) {
-      pushState({ v: vid, t: 0, d: 0, st: 'loading', title: '', author: '', login: false });
+      pushState({
+        v: vid, t: 0, d: 0, st: 'loading', title: '', author: '', login: false,
+        rs: 0, ns: 0, p: 1, ms: mpState, ad: adShowing ? 1 : 0, hid: hid, err: 0, pe: lastPlayErr
+      });
       return;
     }
 
@@ -198,17 +235,55 @@ const YT_WEB_BRIDGE_JS: &str = r#"
       pendingStart = 0;
     }
 
-    // 仅首次加载且非用户主动暂停时自动开播
-    if (lastAutoPlayFor !== vid && !userPaused && video.paused && !video.ended) {
-      lastAutoPlayFor = vid;
-      try {
-        if (mp && typeof mp.playVideo === 'function') mp.playVideo();
-        video.play().catch(function () {});
-      } catch (e) {}
+    if (!video.paused && (video.readyState >= 2 || video.currentTime > 0)) {
+      playedOnceFor = vid;
     }
 
+    // 持续节流重试自动起播，避免 <video> 挂载早期一次 play() 失败后永久卡在转圈
+    const now = Date.now();
+    if (!userPaused && playedOnceFor !== vid && !video.ended && video.paused && autoPlayTries < 25 && now - lastPlayTryAt >= 800) {
+      autoPlayTries += 1;
+      lastPlayTryAt = now;
+      try {
+        if (mp && typeof mp.playVideo === 'function') mp.playVideo();
+        const p = video.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch(function (err) {
+            lastPlayErr = String((err && err.name) || err || '');
+          });
+        }
+        if (autoPlayTries >= 3 && video.paused && video.readyState === 0) {
+          const btn = document.querySelector('.ytp-large-play-button');
+          if (btn && btn.offsetParent !== null) btn.click();
+        }
+      } catch (e) {
+        lastPlayErr = String((e && e.name) || e || '');
+      }
+    }
+
+    let isLive = false;
+    try {
+      if (mp && typeof mp.getVideoData === 'function') {
+        const vd = mp.getVideoData();
+        if (vd && vd.isLive) isLive = true;
+      }
+    } catch (e) {}
+
     const cur = Number.isFinite(video.currentTime) ? video.currentTime : 0;
-    const dur = !adShowing && Number.isFinite(video.duration) ? video.duration : 0;
+    let dur = 0;
+    if (!adShowing && !isLive) {
+      if (Number.isFinite(video.duration) && video.duration > 0) {
+        dur = video.duration;
+      } else {
+        try {
+          if (mp && typeof mp.getDuration === 'function') {
+            const md = Number(mp.getDuration());
+            if (Number.isFinite(md) && md > 0) dur = md;
+          }
+        } catch (e) {}
+      }
+    }
+
     let st = 'loading';
     if (adShowing) {
       st = 'loading';
@@ -216,10 +291,12 @@ const YT_WEB_BRIDGE_JS: &str = r#"
       st = 'ended';
       if (lastEndedFor === vid) return;
       lastEndedFor = vid;
-    } else if (!video.paused) {
+    } else if (!video.paused && (video.readyState >= 2 || cur > 0 || mpState === 1)) {
       st = 'playing';
-    } else if (video.readyState >= 2) {
+    } else if (userPaused || (playedOnceFor === vid && video.paused && video.readyState >= 2)) {
       st = 'paused';
+    } else {
+      st = 'loading';
     }
 
     const meta = extractTitleAuthor(mp);
@@ -230,7 +307,15 @@ const YT_WEB_BRIDGE_JS: &str = r#"
       st: st,
       title: adShowing ? '' : meta.title,
       author: adShowing ? '' : meta.author,
-      login: false
+      login: false,
+      rs: Number(video.readyState) || 0,
+      ns: Number(video.networkState) || 0,
+      p: video.paused ? 1 : 0,
+      ms: mpState,
+      ad: adShowing ? 1 : 0,
+      hid: hid,
+      err: video.error ? Number(video.error.code) || 0 : 0,
+      pe: lastPlayErr
     });
   }, 400);
 })();
@@ -248,10 +333,12 @@ fn build_hidden_window(app: &AppHandle, initial_url: &str) -> Result<WebviewWind
     let builder = crate::window::apply_platform_webview_args(
         WebviewWindowBuilder::new(app, WINDOW_LABEL, WebviewUrl::External(parsed))
             .title("YouTube 播放引擎（可在此登录 YouTube 账号）")
-            .inner_size(920.0, 640.0)
-            .center()
-            .decorations(true)
-            .visible(false),
+            .inner_size(PARK_W, PARK_H)
+            .position(PARK_X as f64, PARK_Y as f64)
+            .decorations(false)
+            .skip_taskbar(true)
+            .focusable(false)
+            .visible(true),
     )
     .initialization_script(YT_WEB_BRIDGE_JS)
     .on_document_title_changed(move |win, title| {
@@ -260,13 +347,24 @@ fn build_hidden_window(app: &AppHandle, initial_url: &str) -> Result<WebviewWind
                 let st = val.get("st").and_then(|x| x.as_str()).unwrap_or("");
                 let login = val.get("login").and_then(|x| x.as_bool()).unwrap_or(false);
                 let vid = val.get("v").and_then(|x| x.as_str()).unwrap_or("");
-                let key = format!("{}:{}:{}", vid, st, login);
+                let rs = val.get("rs").and_then(|x| x.as_i64()).unwrap_or(-1);
+                let ns = val.get("ns").and_then(|x| x.as_i64()).unwrap_or(-1);
+                let p = val.get("p").and_then(|x| x.as_i64()).unwrap_or(-1);
+                let ms = val.get("ms").and_then(|x| x.as_i64()).unwrap_or(-9);
+                let ad = val.get("ad").and_then(|x| x.as_i64()).unwrap_or(0);
+                let hid = val.get("hid").and_then(|x| x.as_i64()).unwrap_or(-1);
+                let err = val.get("err").and_then(|x| x.as_i64()).unwrap_or(0);
+                let pe = val.get("pe").and_then(|x| x.as_str()).unwrap_or("");
+                let key = format!("{}:{}:{}:{}:{}:{}:{}:{}", vid, st, login, rs, p, ms, ad, err);
                 if let Ok(mut guard) = last_state.lock() {
                     if *guard != key {
                         *guard = key;
                         crate::diag::log(
                             "yt_web",
-                            &format!("state vid={} st={} login={}", vid, st, login),
+                            &format!(
+                                "state vid={} st={} login={} rs={} ns={} paused={} mp={} ad={} hid={} err={} pe={}",
+                                vid, st, login, rs, ns, p, ms, ad, hid, err, pe
+                            ),
                         );
                     }
                 }
@@ -278,11 +376,24 @@ fn build_hidden_window(app: &AppHandle, initial_url: &str) -> Result<WebviewWind
     let win = builder
         .build()
         .map_err(|e| format!("创建 YouTube 网页播放引擎窗口失败: {}", e))?;
-    crate::diag::log("yt_web", "created hidden yt_web window");
+    let _ = win.set_ignore_cursor_events(true);
+    crate::diag::log("yt_web", "created offscreen yt_web window");
     Ok(win)
 }
 
-/// 在 `.setup()` 中预先创建隐藏的 `yt_web` 窗口，彻底消灭运行期主线程 `build()` 引起的 WebView2 死锁
+/// 将 `yt_web` 停靠在屏幕外并保持 `visible(true)`，避免 WebView2 `SW_HIDE` 挂起媒体解码
+pub fn park_background(win: &WebviewWindow) {
+    let _ = win.set_decorations(false);
+    let _ = win.set_skip_taskbar(true);
+    let _ = win.set_focusable(false);
+    let _ = win.set_ignore_cursor_events(true);
+    let _ = win.set_size(LogicalSize::new(PARK_W, PARK_H));
+    let _ = win.set_position(PhysicalPosition::new(PARK_X, PARK_Y));
+    let _ = win.show();
+    crate::diag::log("yt_web", "parked yt_web offscreen");
+}
+
+/// 在 `.setup()` 中预先创建离屏常驻的 `yt_web` 窗口，彻底消灭运行期主线程 `build()` 引起的 WebView2 死锁
 pub fn init_hidden_window(app: &AppHandle) {
     if let Err(e) = build_hidden_window(app, "about:blank") {
         crate::diag::log("yt_web", &format!("init_hidden_window failed: {}", e));
@@ -304,6 +415,10 @@ pub fn load_video(
         start_seconds
     );
     let win = build_hidden_window(app, &url_str)?;
+    if !win.is_visible().unwrap_or(false) || win.is_minimized().unwrap_or(false) {
+        let _ = win.unminimize();
+        park_background(&win);
+    }
     let parsed: Url = url_str
         .parse()
         .map_err(|e| format!("解析 YouTube URL 失败: {}", e))?;
@@ -354,6 +469,12 @@ pub fn open_login_window(app: &AppHandle) -> Result<(), String> {
             }
         }
     }
+    let _ = win.set_ignore_cursor_events(false);
+    let _ = win.set_focusable(true);
+    let _ = win.set_decorations(true);
+    let _ = win.set_skip_taskbar(false);
+    let _ = win.set_size(LogicalSize::new(960.0, 680.0));
+    let _ = win.center();
     let _ = win.unminimize();
     let _ = win.show();
     let _ = win.set_focus();
