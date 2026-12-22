@@ -76,6 +76,7 @@ function applyTheme(id: string): void {
 }
 
 function syncVisualState(): void {
+  pet.setPlaybackStatus(currentStatus);
   if (isEdgeDocked) {
     pet.setState('edge-peek');
   } else {

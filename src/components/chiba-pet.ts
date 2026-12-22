@@ -75,10 +75,8 @@ const TRAY_ICON_MAP: Record<PetTrayIconId, string> = {
   '04': trayIcon04Img,
 };
 
-const MINI_CX = 23;
-const MINI_CY = 23;
-const MINI_RADIUS = 17.5;
-const MINI_CIRCUMFERENCE = +(2 * Math.PI * MINI_RADIUS).toFixed(2);
+const MINI_JB_RADIUS = 16.5;
+const MINI_JB_CIRCUMFERENCE = +(2 * Math.PI * MINI_JB_RADIUS).toFixed(2);
 
 interface SkinRig {
   head: string;
@@ -121,31 +119,46 @@ export function buildChibaPetMarkup(): string {
   return `
     <div class="chiba-stage" data-state="idle" data-pet-style="mini" data-dragging="0">
       <div class="chiba-rig-wrap">
-        <!-- 默认精简形态：通知栏图标 + SVG 进度圆环（低 CPU/零帧动画） -->
+        <!-- 默认精简形态：初始化/待机显示小宠物图标，播放/暂停/加载切换为音频点唱机悬浮球 -->
         <div class="rig-mini" aria-hidden="true">
-          <div class="mini-backdrop"></div>
-          <svg class="mini-ring-svg" viewBox="0 0 46 46" xmlns="http://www.w3.org/2000/svg">
-            <circle class="pet-ring-bg" cx="${MINI_CX}" cy="${MINI_CY}" r="${MINI_RADIUS}" fill="none" stroke-width="2.2" />
-            <circle
-              id="mini-ring-fg"
-              class="pet-ring-fg"
-              cx="${MINI_CX}" cy="${MINI_CY}" r="${MINI_RADIUS}"
-              fill="none" stroke-width="2.5" stroke-linecap="round"
-              stroke-dasharray="${MINI_CIRCUMFERENCE}"
-              stroke-dashoffset="${MINI_CIRCUMFERENCE}"
-              transform="rotate(-90 ${MINI_CX} ${MINI_CY})"
-            />
-            <circle id="mini-ring-dot" class="pet-ring-dot" cx="${MINI_CX}" cy="${MINI_CY - MINI_RADIUS}" r="2.2" fill="var(--pet-accent)" stroke="#FFFFFF" stroke-width="1.0" />
-          </svg>
-          <img class="mini-icon-img" src="${trayIcon10Img}" alt="柴音音" draggable="false" />
+          <div class="mini-idle-view">
+            <div class="mini-backdrop"></div>
+            <img class="mini-icon-img" src="${trayIcon10Img}" alt="柴音音" draggable="false" />
+          </div>
+          <div class="mini-jukebox-ball">
+            <svg class="mini-jb-svg" viewBox="0 0 36 36" width="34" height="34" xmlns="http://www.w3.org/2000/svg">
+              <circle class="mini-jb-ringbg" cx="18" cy="18" r="${MINI_JB_RADIUS}" fill="none" stroke-width="2.5" />
+              <circle
+                id="mini-ring-fg"
+                class="mini-jb-prog"
+                cx="18" cy="18" r="${MINI_JB_RADIUS}"
+                fill="none" stroke-width="2.5" stroke-linecap="round"
+                stroke-dasharray="${MINI_JB_CIRCUMFERENCE}"
+                stroke-dashoffset="${MINI_JB_CIRCUMFERENCE}"
+                transform="rotate(-90 18 18)"
+              />
+              <g class="mini-jb-eq" fill="currentColor">
+                <rect x="12.5" y="13" width="3" height="10" rx="1.5" />
+                <rect x="16.5" y="13" width="3" height="10" rx="1.5" />
+                <rect x="20.5" y="13" width="3" height="10" rx="1.5" />
+              </g>
+              <path class="mini-jb-pause" d="M14 12.5l10 5.5-10 5.5z" fill="currentColor" />
+              <g class="mini-jb-spin">
+                <circle cx="18" cy="18" r="5.5" fill="none" stroke="currentColor" stroke-width="2.2" opacity="0.25" />
+                <path d="M23.5 18a5.5 5.5 0 0 0-5.5-5.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+              </g>
+            </svg>
+          </div>
         </div>
 
-        <!-- 精简形态贴边态 -->
+        <!-- 精简形态贴边态：待机显示小宠物图标，播放态显示点唱机竖向进度条 -->
         <div class="rig-mini-edge" aria-hidden="true">
-          <div class="mini-edge-backdrop"></div>
-          <img class="mini-edge-img" src="${trayIcon10Img}" alt="柴音音" draggable="false" />
-          <div class="edge-prog-track">
-            <div id="mini-edge-prog-bar" class="edge-prog-bar"></div>
+          <div class="mini-edge-idle">
+            <div class="mini-edge-backdrop"></div>
+            <img class="mini-edge-img" src="${trayIcon10Img}" alt="柴音音" draggable="false" />
+          </div>
+          <div class="mini-edge-jukebox">
+            <div id="mini-edge-prog-bar" class="mini-edge-prog-fill"></div>
           </div>
         </div>
 
@@ -278,7 +291,6 @@ export class ChibaPet {
   private miniIconEl: HTMLImageElement | null;
   private miniEdgeIconEl: HTMLImageElement | null;
   private miniRingFg: SVGCircleElement | null;
-  private miniRingDot: SVGCircleElement | null;
   private miniEdgeBar: HTMLElement | null;
   private edgeBar: HTMLElement | null;
   private pokeFxEl: HTMLElement | null;
@@ -289,6 +301,7 @@ export class ChibaPet {
   private pokeIdx = 0;
   private blinkTimer: number | null = null;
   private state: PetVisualState = 'idle';
+  private playbackStatus: Exclude<PetVisualState, 'edge-peek'> = 'idle';
   private petStyle: PetStyleMode = 'mini';
   private trayIconId: PetTrayIconId = '10';
   private themeId = 'dark';
@@ -306,7 +319,6 @@ export class ChibaPet {
     this.miniIconEl = container.querySelector('.mini-icon-img');
     this.miniEdgeIconEl = container.querySelector('.mini-edge-img');
     this.miniRingFg = container.querySelector('#mini-ring-fg');
-    this.miniRingDot = container.querySelector('#mini-ring-dot');
     this.miniEdgeBar = container.querySelector('#mini-edge-prog-bar');
     this.edgeBar = container.querySelector('#edge-prog-bar');
     this.pokeFxEl = container.querySelector('#pet-poke-fx');
@@ -340,6 +352,7 @@ export class ChibaPet {
     this.stage.dataset.petStyle = this.petStyle;
     this.stage.dataset.preview = isPreviewing ? '1' : '0';
     this.stage.dataset.display = isPreviewing ? 'playing' : this.state;
+    this.stage.dataset.playState = isPreviewing ? 'playing' : this.playbackStatus;
     this.syncBlinkLoop();
   }
 
@@ -389,10 +402,18 @@ export class ChibaPet {
 
   setState(next: PetVisualState): void {
     this.state = next;
+    if (next !== 'edge-peek') {
+      this.playbackStatus = next;
+    }
     this.stage.dataset.state = next;
     if (next !== 'playing') {
       this.stage.style.setProperty('--beat', '0');
     }
+    this.syncVisual();
+  }
+
+  setPlaybackStatus(status: Exclude<PetVisualState, 'edge-peek'>): void {
+    this.playbackStatus = status;
     this.syncVisual();
   }
 
@@ -495,15 +516,7 @@ export class ChibaPet {
       this.edgeBar.style.height = `${(p * 100).toFixed(1)}%`;
     }
     if (this.miniRingFg) {
-      this.miniRingFg.style.strokeDashoffset = (MINI_CIRCUMFERENCE * (1 - p)).toFixed(2);
-    }
-    if (this.miniRingDot) {
-      const angleRad = (p * 360 - 90) * (Math.PI / 180);
-      const dx = MINI_CX + MINI_RADIUS * Math.cos(angleRad);
-      const dy = MINI_CY + MINI_RADIUS * Math.sin(angleRad);
-      this.miniRingDot.setAttribute('cx', dx.toFixed(2));
-      this.miniRingDot.setAttribute('cy', dy.toFixed(2));
-      this.miniRingDot.style.opacity = p > 0.005 ? '1' : '0.8';
+      this.miniRingFg.style.strokeDashoffset = (MINI_JB_CIRCUMFERENCE * (1 - p)).toFixed(2);
     }
     if (this.miniEdgeBar) {
       this.miniEdgeBar.style.height = `${(p * 100).toFixed(1)}%`;

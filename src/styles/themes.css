@@ -136,6 +136,9 @@
   --ytj-sk-a: rgba(255, 255, 255, 0.08);
   --ytj-sk-b: rgba(255, 255, 255, 0.18);
   --ytj-open-border: rgba(255, 255, 255, 0.32);
+  --ytj-ball-bg: radial-gradient(circle at 32% 24%, rgba(255, 255, 255, 0.44) 0%, rgba(125, 211, 252, 0.24) 32%, rgba(16, 26, 46, 0.88) 100%);
+  --ytj-ball-fg: #f0faff;
+  --ytj-ball-border: 1px solid rgba(255, 255, 255, 0.45);
   --ytj-ring-bg: rgba(255, 255, 255, 0.26);
   --ytj-ring-fg: #7de0ff;
   --ytj-glow: rgba(92, 210, 255, 0.44);
@@ -211,8 +214,11 @@
   --ytj-sk-a: #e2ded4;
   --ytj-sk-b: #d5d0c4;
   --ytj-open-border: #b8b2a5;
-  --ytj-ring-bg: rgba(38, 37, 34, 0.18);
-  --ytj-ring-fg: #ff4f18;
+  --ytj-ball-bg: radial-gradient(circle at 32% 28%, #ff784b 0%, #ff4f18 52%, #d6390b 100%);
+  --ytj-ball-fg: #fff;
+  --ytj-ball-border: 1px solid rgba(255, 255, 255, 0.45);
+  --ytj-ring-bg: rgba(255, 255, 255, 0.28);
+  --ytj-ring-fg: #fff7ed;
   --ytj-glow: rgba(255, 79, 24, 0.38);
   --ytj-edge-bg: linear-gradient(180deg, #ff6330, #d93d0d);
   --ytj-edge-fill: linear-gradient(180deg, #fff, #ffe4d6);
@@ -288,6 +294,9 @@
   --ytj-sk-a: #2a211b;
   --ytj-sk-b: #3c2f25;
   --ytj-open-border: rgba(229, 180, 104, 0.4);
+  --ytj-ball-bg: radial-gradient(circle at center, #d99e44 0 24%, #181310 25% 27%, transparent 28%), repeating-radial-gradient(circle at center, #1d1713 0 2px, #2e251e 2px 3.5px, #16110e 3.5px 5px);
+  --ytj-ball-fg: #fff5e0;
+  --ytj-ball-border: 1.5px solid rgba(229, 180, 104, 0.65);
   --ytj-ring-bg: rgba(246, 214, 152, 0.22);
   --ytj-ring-fg: #f4cb7c;
   --ytj-glow: rgba(229, 169, 76, 0.45);
@@ -364,8 +373,11 @@
   --ytj-sk-a: #e7eae0;
   --ytj-sk-b: #dce2d4;
   --ytj-open-border: #b7c5b4;
-  --ytj-ring-bg: rgba(61, 122, 90, 0.2);
-  --ytj-ring-fg: #3d7a5a;
+  --ytj-ball-bg: radial-gradient(circle at 30% 25%, #6ea887 0%, #3d7a5a 55%, #2b5c42 100%);
+  --ytj-ball-fg: #f9f7f0;
+  --ytj-ball-border: 1.5px solid rgba(249, 247, 240, 0.65);
+  --ytj-ring-bg: rgba(249, 247, 240, 0.28);
+  --ytj-ring-fg: #e6f4ea;
   --ytj-glow: rgba(61, 122, 90, 0.36);
   --ytj-edge-bg: linear-gradient(180deg, #5a9675, #31694b);
   --ytj-edge-fill: linear-gradient(180deg, #f9f7f0, #d8efe0);
@@ -439,6 +451,9 @@
   --ytj-sk-a: #181b35;
   --ytj-sk-b: #262a52;
   --ytj-open-border: rgba(0, 229, 255, 0.45);
+  --ytj-ball-bg: radial-gradient(circle at 30% 25%, #1e244d 0%, #0f1126 65%, #090a18 100%);
+  --ytj-ball-fg: #00e5ff;
+  --ytj-ball-border: 1.5px solid rgba(0, 229, 255, 0.72);
   --ytj-ring-bg: rgba(139, 92, 246, 0.32);
   --ytj-ring-fg: #00e5ff;
   --ytj-glow: rgba(0, 229, 255, 0.5);
@@ -514,6 +529,9 @@
   --ytj-sk-a: #2a1019;
   --ytj-sk-b: #3a1a24;
   --ytj-open-border: rgba(232, 185, 107, 0.4);
+  --ytj-ball-bg: radial-gradient(circle at 30% 25%, #4a1b26 0%, #26090f 62%, #140409 100%);
+  --ytj-ball-fg: #e8b96b;
+  --ytj-ball-border: 1.5px solid rgba(232, 185, 107, 0.6);
   --ytj-ring-bg: rgba(232, 185, 107, 0.2);
   --ytj-ring-fg: #e8b96b;
   --ytj-glow: rgba(232, 185, 107, 0.42);
@@ -588,6 +606,9 @@
   --ytj-sk-a: rgba(47, 111, 181, 0.1);
   --ytj-sk-b: rgba(47, 111, 181, 0.18);
   --ytj-open-border: rgba(47, 111, 181, 0.4);
+  --ytj-ball-bg: radial-gradient(circle at 32% 26%, #ffffff 0%, #eaf1f7 45%, #d7e3ee 100%);
+  --ytj-ball-fg: #2f6fb5;
+  --ytj-ball-border: 1.5px solid rgba(47, 111, 181, 0.45);
   --ytj-ring-bg: rgba(47, 111, 181, 0.2);
   --ytj-ring-fg: #2f6fb5;
   --ytj-glow: rgba(47, 111, 181, 0.38);
@@ -664,6 +685,9 @@
   --ytj-sk-a: #212326;
   --ytj-sk-b: #2e3134;
   --ytj-open-border: rgba(230, 226, 216, 0.3);
+  --ytj-ball-bg: radial-gradient(circle at 30% 25%, #26282a 0%, #131415 64%, #0a0b0c 100%);
+  --ytj-ball-fg: #e6e2d8;
+  --ytj-ball-border: 1.5px solid rgba(201, 70, 61, 0.58);
   --ytj-ring-bg: rgba(230, 226, 216, 0.16);
   --ytj-ring-fg: #e04338;
   --ytj-glow: rgba(224, 67, 56, 0.45);
@@ -739,6 +763,9 @@
   --ytj-sk-a: #1c1f24;
   --ytj-sk-b: #282c33;
   --ytj-open-border: rgba(212, 184, 118, 0.4);
+  --ytj-ball-bg: radial-gradient(circle at 30% 24%, #20232a 0%, #101216 60%, #08090c 100%);
+  --ytj-ball-fg: #d4b876;
+  --ytj-ball-border: 1.5px solid rgba(212, 184, 118, 0.62);
   --ytj-ring-bg: rgba(212, 184, 118, 0.2);
   --ytj-ring-fg: #f0dfae;
   --ytj-glow: rgba(212, 184, 118, 0.44);

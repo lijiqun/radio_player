@@ -83,6 +83,18 @@ body {
   justify-content: flex-end;
 }
 
+.mini-idle-view {
+  position: absolute;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+}
+
+.chiba-stage[data-pet-style='mini'][data-display='idle'] .mini-idle-view {
+  display: flex;
+}
+
 .mini-backdrop {
   position: absolute;
   inset: 5px;
@@ -97,6 +109,103 @@ body {
 
 .chiba-stage[data-pet-style='mini']:hover .mini-backdrop {
   border-color: color-mix(in srgb, var(--pet-accent) 65%, rgba(255, 255, 255, 0.35));
+}
+
+/* 音频点唱机悬浮球：居中于 46×46 窗内留足 4px 安全透明边，禁用任何外扩模糊阴影与外发光 */
+.mini-jukebox-ball {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--ytj-ball-bg);
+  color: var(--ytj-ball-fg);
+  border: var(--ytj-ball-border);
+  box-shadow:
+    0 0 0 1px rgba(12, 14, 22, 0.22),
+    inset 0 1px 1px rgba(255, 255, 255, 0.22);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.15s ease, background 0.2s ease, color 0.2s ease;
+}
+
+.chiba-stage[data-pet-style='mini']:not([data-display='idle']):not([data-display='edge-peek']) .mini-jukebox-ball {
+  display: flex;
+}
+
+.chiba-stage[data-pet-style='mini']:hover .mini-jukebox-ball {
+  transform: scale(1.04);
+}
+
+.mini-jb-svg {
+  display: block;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+.mini-jb-ringbg {
+  stroke: var(--ytj-ring-bg);
+}
+
+.mini-jb-prog {
+  stroke: var(--ytj-ring-fg);
+  transition: stroke-dashoffset 0.35s linear;
+}
+
+.mini-jb-eq,
+.mini-jb-pause,
+.mini-jb-spin {
+  display: none;
+}
+
+.chiba-stage[data-pet-style='mini'][data-display='playing'] .mini-jb-eq {
+  display: block;
+}
+
+.chiba-stage[data-pet-style='mini'][data-display='paused'] .mini-jb-pause {
+  display: block;
+}
+
+.chiba-stage[data-pet-style='mini'][data-display='loading'] .mini-jb-spin {
+  display: block;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: miniSpin 0.9s linear infinite;
+}
+
+.mini-jb-eq rect {
+  fill: currentColor;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.chiba-stage[data-pet-style='mini'][data-display='playing'] .mini-jb-eq rect {
+  animation: ytjEq 1.1s ease-in-out infinite;
+}
+
+.chiba-stage[data-pet-style='mini'][data-display='playing'] .mini-jb-eq rect:nth-child(2) {
+  animation-delay: 0.22s;
+}
+
+.chiba-stage[data-pet-style='mini'][data-display='playing'] .mini-jb-eq rect:nth-child(3) {
+  animation-delay: 0.44s;
+}
+
+@keyframes ytjEq {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chiba-stage[data-pet-style='mini'][data-display='playing'] .mini-jb-eq rect {
+    animation: none;
+  }
 }
 
 .chiba-stage[data-pet-style='mini'][data-dragging='1'] .chiba-rig-wrap {
@@ -125,19 +234,6 @@ body {
   }
 }
 
-.mini-ring-svg {
-  position: absolute;
-  inset: 0;
-  width: 46px;
-  height: 46px;
-  pointer-events: none;
-  z-index: 2;
-}
-
-.chiba-stage[data-pet-style='mini'][data-display='loading'] .mini-ring-svg {
-  animation: miniSpin 1.15s linear infinite;
-}
-
 @keyframes miniSpin {
   to {
     transform: rotate(360deg);
@@ -153,6 +249,18 @@ body {
   pointer-events: none;
   -webkit-user-drag: none;
   border-radius: 50%;
+}
+
+.mini-edge-idle {
+  position: absolute;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.chiba-stage[data-pet-style='mini'][data-state='edge-peek'][data-play-state='idle'] .mini-edge-idle {
+  display: flex;
 }
 
 .mini-edge-backdrop {
@@ -178,6 +286,38 @@ body {
   object-fit: contain;
   pointer-events: none;
   -webkit-user-drag: none;
+}
+
+.mini-edge-jukebox {
+  position: relative;
+  width: 9px;
+  height: 38px;
+  border-radius: 5px 0 0 5px;
+  background: var(--ytj-edge-bg);
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-right: 0;
+  box-shadow: -1px 0 0 rgba(12, 14, 22, 0.25);
+  display: none;
+  transition: width 0.15s ease;
+}
+
+.chiba-stage[data-pet-style='mini'][data-state='edge-peek']:not([data-play-state='idle']) .mini-edge-jukebox {
+  display: block;
+}
+
+.chiba-stage[data-pet-style='mini'][data-state='edge-peek']:hover .mini-edge-jukebox {
+  width: 12px;
+}
+
+.mini-edge-prog-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0%;
+  background: var(--ytj-edge-fill);
+  transition: height 0.35s linear;
 }
 
 .chiba-stage[data-pet-style='mini'] .pet-toast {
