@@ -66,8 +66,8 @@ export class FavoritesPanel {
               ? '已在队列'
               : it.channel || '';
       const parts = [];
-      if (resolveTrackSource(it) === 'bilibili') {
-        parts.push('B站');
+      if (resolveTrackSource(it) === 'youtube') {
+        parts.push('YouTube');
       }
       if (label) parts.push(label);
       if (st && it.channel) parts.push(it.channel);

@@ -195,10 +195,10 @@ pub async fn search_videos(
         .map(|s| s.trim().to_lowercase())
         .filter(|s| s == "youtube" || s == "bilibili")
         .unwrap_or_else(|| {
-            if default_src == "bilibili" {
-                "bilibili".to_string()
-            } else {
+            if default_src == "youtube" {
                 "youtube".to_string()
+            } else {
+                "bilibili".to_string()
             }
         });
 
@@ -325,7 +325,13 @@ pub async fn search_suggest(
     let active_src = source
         .map(|s| s.trim().to_lowercase())
         .filter(|s| s == "youtube" || s == "bilibili")
-        .unwrap_or(default_src);
+        .unwrap_or_else(|| {
+            if default_src == "youtube" {
+                "youtube".to_string()
+            } else {
+                "bilibili".to_string()
+            }
+        });
     if active_src == "bilibili" {
         return crate::bilibili::fetch_suggest(q.trim(), proxy.as_deref()).await;
     }

@@ -76,8 +76,8 @@ export class SearchPanel {
       <div class="rp-phead">
         <span class="rp-ptitle">音频搜索</span>
         <div class="rp-src-seg" role="tablist" aria-label="音源切换">
-          <button class="rp-src-opt" data-src="youtube" type="button">YouTube</button>
           <button class="rp-src-opt" data-src="bilibili" type="button">B站</button>
+          <button class="rp-src-opt" data-src="youtube" type="button">YouTube</button>
         </div>
         <button class="rp-btn rp-gear" title="桌面设置">${ICON_SLIDERS}</button>
         <button class="rp-btn rp-sclose" title="关闭">${ICON_X}</button>
@@ -85,7 +85,7 @@ export class SearchPanel {
       <div class="rp-searchwrap">
         <div class="rp-searchrow">
           <div class="rp-input-box">
-            <input class="rp-q" type="text" placeholder="搜关键词，或粘贴视频 ID / 链接" />
+            <input class="rp-q" type="text" placeholder="搜 B站关键词，或粘贴 BV 号 / 链接" />
             <button class="rp-btn rp-qclear" title="清空">${ICON_X}</button>
           </div>
           <button class="rp-btn rp-go" title="搜索">${ICON_SEARCH}</button>
@@ -118,8 +118,8 @@ export class SearchPanel {
         <div class="rp-set-row">
           <span class="rp-set-label">账号登录</span>
           <div class="rp-login-btns">
-            <button class="rp-mini-btn rp-yt-login">YouTube</button>
             <button class="rp-mini-btn rp-bili-login">哔哩哔哩</button>
+            <button class="rp-mini-btn rp-yt-login">YouTube</button>
           </div>
         </div>
         <div class="rp-set-row">

@@ -113,6 +113,9 @@ fn default_proxy_mode() -> String {
 fn default_volume() -> u8 {
     100
 }
+fn default_settings_source() -> String {
+    "bilibili".to_string()
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -143,7 +146,7 @@ pub struct AppSettings {
     pub pet_edge_docked: bool,
     #[serde(default)]
     pub ytdlp_cookie_source: String,
-    #[serde(default = "default_source")]
+    #[serde(default = "default_settings_source")]
     pub source: String,
 }
 
@@ -163,7 +166,7 @@ impl Default for AppSettings {
             pet_y: None,
             pet_edge_docked: false,
             ytdlp_cookie_source: String::new(),
-            source: default_source(),
+            source: default_settings_source(),
         }
     }
 }

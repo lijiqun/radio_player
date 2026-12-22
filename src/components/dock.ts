@@ -113,7 +113,7 @@ export class PlayerDock {
         ${EMPTY_SHIBA_VINYL}
         <div class="rp-empty-copy">
           <div class="rp-empty-title">柴音音待命中</div>
-          <div class="rp-empty-sub">搜关键词，或粘贴 YouTube / B站链接开听</div>
+          <div class="rp-empty-sub">搜关键词，或粘贴 B站 / YouTube 链接开听</div>
         </div>
       </div>
       <div class="rp-dock-body">

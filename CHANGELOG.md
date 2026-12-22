@@ -2,6 +2,12 @@
 
 All notable changes to **柴音音 (`radio_player`)** are documented in this file.
 
+## [0.6.1] - 2026-12-22
+
+### Changed
+- 将 **哔哩哔哩（B站）** 设为默认与优先音源，YouTube 保留为第二备选源（兼容历史未存 `source` 字段的 YouTube 队列/收藏条目）。
+- 搜索栏音源分段器、设置区登录按钮、托盘右键菜单登录入口与空态提示统一调整为 B站优先排序；队列/收藏列表改为仅给 `YouTube` 条目标注来源前缀。
+
 ## [0.6.0] - 2026-12-22
 
 ### Added

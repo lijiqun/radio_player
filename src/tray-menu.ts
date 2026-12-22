@@ -126,13 +126,13 @@ function render(): void {
           <span class="tm-ico">${ICON_SLIDERS}</span>
           <span class="tm-label">网络代理与设置</span>
         </button>
-        <button class="tm-item" type="button" data-action="youtube_login" role="menuitem">
-          <span class="tm-ico">${ICON_USER}</span>
-          <span class="tm-label">登录 YouTube 账号</span>
-        </button>
         <button class="tm-item" type="button" data-action="bilibili_login" role="menuitem">
           <span class="tm-ico">${ICON_USER}</span>
           <span class="tm-label">登录哔哩哔哩账号</span>
+        </button>
+        <button class="tm-item" type="button" data-action="youtube_login" role="menuitem">
+          <span class="tm-ico">${ICON_USER}</span>
+          <span class="tm-label">登录 YouTube 账号</span>
         </button>
         <button class="tm-item" type="button" data-action="open_data_dir" role="menuitem">
           <span class="tm-ico">${ICON_FOLDER}</span>

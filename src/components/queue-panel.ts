@@ -81,8 +81,8 @@ export class QueuePanel {
       const sub = document.createElement('div');
       sub.className = 'rp-itemsub';
       const parts = [];
-      if (resolveTrackSource(it) === 'bilibili') {
-        parts.push('B站');
+      if (resolveTrackSource(it) === 'youtube') {
+        parts.push('YouTube');
       }
       if (i === qIndex) {
         parts.push(status === 'loading' ? '加载中…' : status === 'paused' ? '已暂停' : '正在播放');

@@ -150,7 +150,7 @@ export function createDefaultPersistedState(): PersistedState {
       petY: null,
       petEdgeDocked: false,
       ytdlpCookieSource: 'none',
-      source: 'youtube',
+      source: 'bilibili',
     },
     queue: [],
     qIndex: -1,

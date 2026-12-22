@@ -350,7 +350,7 @@ async function bootstrap(): Promise<void> {
     onSearchSubmit: (q, src) => ipc.searchVideos(q, src),
     onSearchMore: () => ipc.searchMore(),
     onSuggest: (q, src) => ipc.searchSuggest(q, src),
-    getSource: () => state.settings.source || 'youtube',
+    getSource: () => state.settings.source || 'bilibili',
     onChangeSource: (src: MediaSource) => {
       state.settings.source = src;
       void ipc.saveSettings(state.settings);
