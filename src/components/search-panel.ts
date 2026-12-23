@@ -24,12 +24,16 @@ export interface SearchPanelHandlers {
     apiKey: string;
     effectiveProxy: string | null;
     enableSmtc: boolean;
+    enableLoudnessNorm: boolean;
+    enableAudioFade: boolean;
   };
   onSaveSettingsPartial: (partial: {
     proxyMode?: ProxyMode;
     customProxy?: string;
     apiKey?: string;
     enableSmtc?: boolean;
+    enableLoudnessNorm?: boolean;
+    enableAudioFade?: boolean;
   }) => void;
   onOpenYoutubeLogin: () => Promise<void>;
   onOpenBilibiliLogin: () => Promise<void>;
@@ -122,6 +126,20 @@ export class SearchPanel {
           <div class="rp-set-pills" data-group="smtc">
             <button class="rp-pill-btn" data-val="off">隐藏</button>
             <button class="rp-pill-btn" data-val="on">显示</button>
+          </div>
+        </div>
+        <div class="rp-set-row" title="使用 Web Audio 软压限平滑不同视频响度差（对 B站纯音频等直连流生效）">
+          <span class="rp-set-label">响度均衡</span>
+          <div class="rp-set-pills" data-group="loudness">
+            <button class="rp-pill-btn" data-val="on">开启</button>
+            <button class="rp-pill-btn" data-val="off">关闭</button>
+          </div>
+        </div>
+        <div class="rp-set-row" title="切歌、播放与暂停时执行 0.5 秒平滑音量淡入淡出">
+          <span class="rp-set-label">淡入淡出</span>
+          <div class="rp-set-pills" data-group="fade">
+            <button class="rp-pill-btn" data-val="on">开启</button>
+            <button class="rp-pill-btn" data-val="off">关闭</button>
           </div>
         </div>
         <div class="rp-set-row">
@@ -291,6 +309,22 @@ export class SearchPanel {
         showToast(next ? '已开启锁屏与音量浮层媒体显示' : '已隐藏锁屏与音量浮层媒体信息', 'info');
       });
     });
+    this.settingsEl.querySelectorAll<HTMLButtonElement>('[data-group="loudness"] .rp-pill-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = btn.dataset.val === 'on';
+        this.handlers.onSaveSettingsPartial({ enableLoudnessNorm: next });
+        this.syncSettingsUI();
+        showToast(next ? '已开启软响度均衡（直连流生效）' : '已关闭软响度均衡', 'info');
+      });
+    });
+    this.settingsEl.querySelectorAll<HTMLButtonElement>('[data-group="fade"] .rp-pill-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = btn.dataset.val === 'on';
+        this.handlers.onSaveSettingsPartial({ enableAudioFade: next });
+        this.syncSettingsUI();
+        showToast(next ? '已开启 0.5s 淡入淡出' : '已关闭淡入淡出', 'info');
+      });
+    });
     this.proxyInputEl.addEventListener('change', () => {
       const val = this.proxyInputEl.value.trim();
       if (val) {
@@ -402,6 +436,14 @@ export class SearchPanel {
     });
     this.settingsEl.querySelectorAll<HTMLButtonElement>('[data-group="smtc"] .rp-pill-btn').forEach((b) => {
       const val = cur.enableSmtc ? 'on' : 'off';
+      b.classList.toggle('rp-active', b.dataset.val === val);
+    });
+    this.settingsEl.querySelectorAll<HTMLButtonElement>('[data-group="loudness"] .rp-pill-btn').forEach((b) => {
+      const val = cur.enableLoudnessNorm ? 'on' : 'off';
+      b.classList.toggle('rp-active', b.dataset.val === val);
+    });
+    this.settingsEl.querySelectorAll<HTMLButtonElement>('[data-group="fade"] .rp-pill-btn').forEach((b) => {
+      const val = cur.enableAudioFade ? 'on' : 'off';
       b.classList.toggle('rp-active', b.dataset.val === val);
     });
     this.proxyInputEl.value = cur.customProxy;

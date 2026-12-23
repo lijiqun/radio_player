@@ -447,6 +447,8 @@ async function bootstrap(): Promise<void> {
       apiKey: state.settings.apiKey,
       effectiveProxy,
       enableSmtc: !!state.settings.enableSmtc,
+      enableLoudnessNorm: state.settings.enableLoudnessNorm !== false,
+      enableAudioFade: state.settings.enableAudioFade !== false,
     }),
     onSaveSettingsPartial: (partial) => {
       Object.assign(state.settings, partial);

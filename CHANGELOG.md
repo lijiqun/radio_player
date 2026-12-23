@@ -2,6 +2,14 @@
 
 All notable changes to **柴音音 (`radio_player`)** are documented in this file.
 
+## [1.1.0] - 2026-12-23
+
+### Added
+- **软响度均衡与 0.5s 平滑淡入淡出（F1）**：
+  - 桌面设置面板新增「响度均衡」（`enableLoudnessNorm`）与「淡入淡出」（`enableAudioFade`）两项独立开关，**均默认开启**且即时生效（兼容旧版 `state.json` 缺省值）。
+  - B站纯音频直连流接入惰性创建的 Web Audio API 处理链路：`MediaElementAudioSourceNode` → `DynamicsCompressorNode`（柔和压限参数平滑不同视频响度差）→ `makeupGain` → `fadeGainNode` → `destination`；支持异常自动降级直通原生 `<audio>`、暂停空闲 5s 自动 `suspend()` 保护 CPU，并通过 `fadeOpSeq` 杜绝快速切歌/续播/拖滑条竞态。
+  - YouTube 与 B站网页兜底播放引擎（`yt_web`）注入轻量 25ms 步进音量渐变，兼容起播/续播淡入与暂停淡出（软响度均衡仅对原生直连流生效）。
+
 ## [1.0.6] - 2026-12-23
 
 ### Added

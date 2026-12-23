@@ -26,9 +26,25 @@ interface YtWebStatePayload {
   n?: number;
 }
 
+export interface AudioProcessingOptions {
+  enableLoudnessNorm: boolean;
+  enableAudioFade: boolean;
+}
+
+const FADE_IN_SEC = 0.48;
+const FADE_OUT_SEC = 0.35;
+const COMPRESSOR_THRESHOLD = -20;
+const COMPRESSOR_KNEE = 18;
+const COMPRESSOR_RATIO = 3.2;
+const COMPRESSOR_ATTACK = 0.008;
+const COMPRESSOR_RELEASE = 0.22;
+const MAKEUP_GAIN = 1.18;
+const IDLE_SUSPEND_DELAY_MS = 5000;
+
 /**
  * 双源混合音频播放引擎：
  * - 哔哩哔哩优先走纯音频 DASH 流（Rust 本地 HTTP Range 代理 + 原生 <audio>，免加载视频与网页渲染，大幅省 CPU/内存）；
+ *   按需接入惰性 Web Audio API 节点图（DynamicsCompressorNode 软响度均衡 + GainNode 0.5s 淡入淡出），异常自动降级直通。
  * - 仅 YouTube 或极少数受限 B站 视频按需拉起离屏 `yt_web` 网页引擎，停播或切回 B站 纯音频立即销毁回收进程。
  */
 export class DualAudioEngine {
@@ -37,6 +53,20 @@ export class DualAudioEngine {
   private volume = 100;
   private muted = false;
   private status: PlaybackStatus = 'idle';
+  private enableLoudnessNorm = true;
+  private enableAudioFade = true;
+  private audioCtx: AudioContext | null = null;
+  private sourceNode: MediaElementAudioSourceNode | null = null;
+  private compressorNode: DynamicsCompressorNode | null = null;
+  private makeupGainNode: GainNode | null = null;
+  private fadeGainNode: GainNode | null = null;
+  private webAudioFailed = false;
+  private graphConnectedMode: 'none' | 'norm' | 'bypass' = 'none';
+  private fadeOpSeq = 0;
+  private pauseFadeTimer: number | null = null;
+  private ctxSuspendTimer: number | null = null;
+  private pendingFadeIn = false;
+  private fadeOutPausing = false;
   private currentVideoId = '';
   private currentPage = 1;
   private currentSource: MediaSource = 'bilibili';
@@ -54,6 +84,7 @@ export class DualAudioEngine {
   constructor(cb: EngineCallbacks) {
     this.cb = cb;
     this.audio = new Audio();
+    this.audio.crossOrigin = 'anonymous';
     this.audio.preload = 'auto';
     this.bindNativeAudioEvents();
     this.bindWebPlayerEvents();
@@ -78,7 +109,17 @@ export class DualAudioEngine {
     this.audio.addEventListener('playing', () => {
       if (this.mode !== 'bili-audio') return;
       this.biliPlayedOnce = true;
+      this.fadeOutPausing = false;
       this.tryApplyPendingStart();
+      if (this.pendingFadeIn) {
+        this.pendingFadeIn = false;
+        this.cancelCtxSuspend();
+        if (this.enableAudioFade && this.isWebAudioActive()) {
+          this.rampGainTo(this.targetLinearGain(), FADE_IN_SEC);
+        } else {
+          this.applyAudioVolume();
+        }
+      }
       if (this.status !== 'playing') {
         this.setStatus('playing');
       }
@@ -93,9 +134,15 @@ export class DualAudioEngine {
 
     this.audio.addEventListener('pause', () => {
       if (this.mode !== 'bili-audio' || this.audio.ended) return;
+      if (this.fadeOutPausing) {
+        this.fadeOutPausing = false;
+        this.scheduleCtxSuspend();
+        return;
+      }
       if (this.status !== 'paused' && this.status !== 'idle') {
         this.setStatus('paused');
       }
+      this.scheduleCtxSuspend();
     });
 
     this.audio.addEventListener('timeupdate', () => {
@@ -214,9 +261,208 @@ export class DualAudioEngine {
     });
   }
 
+  private targetLinearGain(): number {
+    return this.muted ? 0 : Math.min(1, Math.max(0, this.volume / 100));
+  }
+
+  private isWebAudioActive(): boolean {
+    return !this.webAudioFailed && !!this.audioCtx && !!this.fadeGainNode && this.graphConnectedMode !== 'none';
+  }
+
+  private ensureWebAudioGraph(): boolean {
+    if (this.webAudioFailed) return false;
+    try {
+      if (!this.audioCtx) {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (!AudioCtx) {
+          this.webAudioFailed = true;
+          return false;
+        }
+        const ctx = new AudioCtx();
+        const source = ctx.createMediaElementSource(this.audio);
+        const compressor = ctx.createDynamicsCompressor();
+        compressor.threshold.value = COMPRESSOR_THRESHOLD;
+        compressor.knee.value = COMPRESSOR_KNEE;
+        compressor.ratio.value = COMPRESSOR_RATIO;
+        compressor.attack.value = COMPRESSOR_ATTACK;
+        compressor.release.value = COMPRESSOR_RELEASE;
+
+        const makeup = ctx.createGain();
+        makeup.gain.value = MAKEUP_GAIN;
+
+        const fade = ctx.createGain();
+        fade.gain.value = this.targetLinearGain();
+
+        this.audioCtx = ctx;
+        this.sourceNode = source;
+        this.compressorNode = compressor;
+        this.makeupGainNode = makeup;
+        this.fadeGainNode = fade;
+        this.graphConnectedMode = 'none';
+      }
+      this.rewireAudioGraph();
+      this.audio.volume = 1;
+      this.audio.muted = false;
+      return true;
+    } catch (err) {
+      this.webAudioFailed = true;
+      this.graphConnectedMode = 'none';
+      try {
+        void this.audioCtx?.close();
+      } catch {
+        // ignore
+      }
+      this.audioCtx = null;
+      this.sourceNode = null;
+      this.compressorNode = null;
+      this.makeupGainNode = null;
+      this.fadeGainNode = null;
+      this.cb.onDiag?.(`Web Audio init failed, fallback to native audio: ${String(err)}`);
+      this.applyAudioVolume();
+      return false;
+    }
+  }
+
+  private rewireAudioGraph(): void {
+    if (!this.audioCtx || !this.sourceNode || !this.compressorNode || !this.makeupGainNode || !this.fadeGainNode) {
+      return;
+    }
+    const desired: 'norm' | 'bypass' = this.enableLoudnessNorm ? 'norm' : 'bypass';
+    if (desired === this.graphConnectedMode) return;
+    try {
+      this.sourceNode.disconnect();
+    } catch {
+      // ignore
+    }
+    try {
+      this.compressorNode.disconnect();
+    } catch {
+      // ignore
+    }
+    try {
+      this.makeupGainNode.disconnect();
+    } catch {
+      // ignore
+    }
+    try {
+      this.fadeGainNode.disconnect();
+    } catch {
+      // ignore
+    }
+    if (desired === 'norm') {
+      this.sourceNode.connect(this.compressorNode);
+      this.compressorNode.connect(this.makeupGainNode);
+      this.makeupGainNode.connect(this.fadeGainNode);
+      this.fadeGainNode.connect(this.audioCtx.destination);
+    } else {
+      this.sourceNode.connect(this.fadeGainNode);
+      this.fadeGainNode.connect(this.audioCtx.destination);
+    }
+    this.graphConnectedMode = desired;
+  }
+
+  private cancelCtxSuspend(): void {
+    if (this.ctxSuspendTimer !== null) {
+      window.clearTimeout(this.ctxSuspendTimer);
+      this.ctxSuspendTimer = null;
+    }
+    if (this.audioCtx && this.audioCtx.state === 'suspended') {
+      void this.audioCtx.resume().catch(() => {});
+    }
+  }
+
+  private scheduleCtxSuspend(): void {
+    if (this.ctxSuspendTimer !== null) {
+      window.clearTimeout(this.ctxSuspendTimer);
+      this.ctxSuspendTimer = null;
+    }
+    if (!this.audioCtx) return;
+    this.ctxSuspendTimer = window.setTimeout(() => {
+      this.ctxSuspendTimer = null;
+      if (this.status !== 'playing' && this.audioCtx && this.audioCtx.state === 'running') {
+        void this.audioCtx.suspend().catch(() => {});
+      }
+    }, IDLE_SUSPEND_DELAY_MS);
+  }
+
+  private cancelPendingFade(): void {
+    this.fadeOpSeq++;
+    this.fadeOutPausing = false;
+    if (this.pauseFadeTimer !== null) {
+      window.clearTimeout(this.pauseFadeTimer);
+      this.pauseFadeTimer = null;
+    }
+    if (this.audioCtx && this.fadeGainNode) {
+      try {
+        const now = this.audioCtx.currentTime;
+        const param = this.fadeGainNode.gain;
+        param.cancelScheduledValues(now);
+        param.setValueAtTime(param.value, now);
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  private rampGainTo(target: number, durationSec: number): void {
+    if (!this.audioCtx || !this.fadeGainNode) return;
+    const safeTarget = Math.min(1, Math.max(0, target));
+    const now = this.audioCtx.currentTime;
+    const param = this.fadeGainNode.gain;
+    try {
+      param.cancelScheduledValues(now);
+      const cur = Math.min(1, Math.max(0, param.value));
+      param.setValueAtTime(cur, now);
+      param.linearRampToValueAtTime(safeTarget, now + Math.max(0.01, durationSec));
+    } catch {
+      param.value = safeTarget;
+    }
+  }
+
+  private setGainImmediate(target: number): void {
+    if (!this.audioCtx || !this.fadeGainNode) return;
+    const safeTarget = Math.min(1, Math.max(0, target));
+    const now = this.audioCtx.currentTime;
+    const param = this.fadeGainNode.gain;
+    try {
+      param.cancelScheduledValues(now);
+      param.setValueAtTime(safeTarget, now);
+    } catch {
+      param.value = safeTarget;
+    }
+  }
+
   private applyAudioVolume(): void {
-    this.audio.volume = Math.min(1, Math.max(0, this.volume / 100));
+    if (this.isWebAudioActive()) {
+      this.audio.volume = 1;
+      this.audio.muted = false;
+      this.setGainImmediate(this.targetLinearGain());
+      return;
+    }
+    this.audio.volume = this.targetLinearGain();
     this.audio.muted = this.muted;
+  }
+
+  setAudioProcessing(opts: AudioProcessingOptions): void {
+    this.enableLoudnessNorm = !!opts.enableLoudnessNorm;
+    this.enableAudioFade = !!opts.enableAudioFade;
+    if (this.audioCtx && !this.webAudioFailed) {
+      this.rewireAudioGraph();
+    } else if (
+      this.mode === 'bili-audio' &&
+      this.status === 'playing' &&
+      (this.enableLoudnessNorm || this.enableAudioFade)
+    ) {
+      if (this.ensureWebAudioGraph()) {
+        this.cancelCtxSuspend();
+        this.setGainImmediate(this.targetLinearGain());
+      }
+    }
+    if (this.mode === 'web') {
+      void ipc.webPlayerCmd('setFade', this.enableAudioFade ? 1 : 0).catch(() => {});
+    }
   }
 
   private tryApplyPendingStart(): void {
@@ -260,11 +506,32 @@ export class DualAudioEngine {
       if (res.duration > 0) {
         this.cb.onMeta(videoId, '', '', res.duration);
       }
-      this.applyAudioVolume();
+      const useWebAudio =
+        (this.enableLoudnessNorm || this.enableAudioFade) && this.ensureWebAudioGraph();
+      if (useWebAudio) {
+        this.cancelCtxSuspend();
+        this.cancelPendingFade();
+        if (this.enableAudioFade && this.targetLinearGain() > 0.001) {
+          this.setGainImmediate(0.0001);
+          this.pendingFadeIn = true;
+        } else {
+          this.pendingFadeIn = false;
+          this.setGainImmediate(this.targetLinearGain());
+        }
+      } else {
+        this.pendingFadeIn = false;
+        this.applyAudioVolume();
+      }
       this.audio.src = res.streamUrl;
       await this.audio.play();
+      if (seq !== this.playSeq || this.mode !== 'bili-audio') return;
+      if (this.pendingFadeIn && this.enableAudioFade && this.isWebAudioActive()) {
+        this.pendingFadeIn = false;
+        this.rampGainTo(this.targetLinearGain(), FADE_IN_SEC);
+      }
     } catch (err) {
       if (seq !== this.playSeq || this.mode !== 'bili-audio') return;
+      this.pendingFadeIn = false;
       this.cb.onDiag?.(`bili-audio resolve/play failed, fallback to web: ${String(err)}`);
       this.fallbackToWeb(seq, videoId, startSeconds, 'bilibili', page);
     }
@@ -310,6 +577,8 @@ export class DualAudioEngine {
   play(videoId: string, startSeconds = 0, source: MediaSource = 'bilibili', page = 1): void {
     const seq = ++this.playSeq;
     const prevMode = this.mode;
+    this.cancelPendingFade();
+    this.pendingFadeIn = false;
     this.currentVideoId = videoId;
     this.currentPage = Math.max(1, Math.floor(page || 1));
     this.currentSource = source;
@@ -335,6 +604,7 @@ export class DualAudioEngine {
       return;
     }
 
+    this.scheduleCtxSuspend();
     this.mode = 'web';
     void ipc
       .webPlayerLoad(videoId, startSeconds, this.volume, this.muted, source, this.currentPage)
@@ -357,16 +627,46 @@ export class DualAudioEngine {
   resume(): void {
     if (!this.currentVideoId) return;
     if (this.mode === 'bili-audio') {
-      void this.audio.play().catch((err) => {
-        this.cb.onDiag?.(`bili-audio resume failed: ${String(err)}`);
-        this.fallbackToWeb(
-          this.playSeq,
-          this.currentVideoId,
-          Math.floor(this.getCurrentTime()),
-          this.currentSource,
-          this.currentPage
-        );
-      });
+      this.cancelPendingFade();
+      const useWebAudio =
+        (this.enableLoudnessNorm || this.enableAudioFade) && this.ensureWebAudioGraph();
+      if (useWebAudio) {
+        this.cancelCtxSuspend();
+        if (this.enableAudioFade && this.targetLinearGain() > 0.001) {
+          if (this.audio.paused) {
+            this.setGainImmediate(0.0001);
+          }
+          this.pendingFadeIn = true;
+        } else {
+          this.pendingFadeIn = false;
+          this.setGainImmediate(this.targetLinearGain());
+        }
+      } else {
+        this.pendingFadeIn = false;
+        this.applyAudioVolume();
+      }
+      const seq = this.playSeq;
+      void this.audio
+        .play()
+        .then(() => {
+          if (seq !== this.playSeq || this.mode !== 'bili-audio') return;
+          if (this.pendingFadeIn && this.enableAudioFade && this.isWebAudioActive()) {
+            this.pendingFadeIn = false;
+            this.rampGainTo(this.targetLinearGain(), FADE_IN_SEC);
+          }
+        })
+        .catch((err) => {
+          if (seq !== this.playSeq || this.mode !== 'bili-audio') return;
+          this.pendingFadeIn = false;
+          this.cb.onDiag?.(`bili-audio resume failed: ${String(err)}`);
+          this.fallbackToWeb(
+            this.playSeq,
+            this.currentVideoId,
+            Math.floor(this.getCurrentTime()),
+            this.currentSource,
+            this.currentPage
+          );
+        });
       return;
     }
     void ipc.webPlayerCmd('play').catch(() => {});
@@ -374,8 +674,29 @@ export class DualAudioEngine {
 
   pause(): void {
     if (this.mode === 'bili-audio') {
+      this.pendingFadeIn = false;
+      this.cancelPendingFade();
+      if (
+        !this.audio.paused &&
+        this.enableAudioFade &&
+        this.isWebAudioActive() &&
+        this.targetLinearGain() > 0.001
+      ) {
+        const op = this.fadeOpSeq;
+        this.fadeOutPausing = true;
+        this.setStatus('paused');
+        this.rampGainTo(0.0001, FADE_OUT_SEC);
+        this.pauseFadeTimer = window.setTimeout(() => {
+          this.pauseFadeTimer = null;
+          if (op !== this.fadeOpSeq || this.mode !== 'bili-audio') return;
+          this.audio.pause();
+          this.scheduleCtxSuspend();
+        }, Math.round(FADE_OUT_SEC * 1000) + 15);
+        return;
+      }
       this.audio.pause();
       this.setStatus('paused');
+      this.scheduleCtxSuspend();
       return;
     }
     void ipc.webPlayerCmd('pause').catch(() => {});
@@ -399,7 +720,13 @@ export class DualAudioEngine {
 
   setVolume(vol: number): void {
     this.volume = Math.min(100, Math.max(0, Math.round(vol)));
-    this.applyAudioVolume();
+    this.pendingFadeIn = false;
+    this.cancelPendingFade();
+    if (this.isWebAudioActive()) {
+      this.rampGainTo(this.targetLinearGain(), 0.02);
+    } else {
+      this.applyAudioVolume();
+    }
     if (this.mode === 'web') {
       void ipc.webPlayerCmd('setVolume', this.volume).catch(() => {});
     }
@@ -407,7 +734,13 @@ export class DualAudioEngine {
 
   setMuted(muted: boolean): void {
     this.muted = muted;
-    this.applyAudioVolume();
+    this.pendingFadeIn = false;
+    this.cancelPendingFade();
+    if (this.isWebAudioActive()) {
+      this.rampGainTo(this.targetLinearGain(), 0.02);
+    } else {
+      this.applyAudioVolume();
+    }
     if (this.mode === 'web') {
       void ipc.webPlayerCmd(this.muted ? 'mute' : 'unMute').catch(() => {});
     }
@@ -416,12 +749,15 @@ export class DualAudioEngine {
   stopAll(): void {
     const wasWeb = this.mode === 'web';
     this.playSeq++;
+    this.pendingFadeIn = false;
+    this.cancelPendingFade();
     this.mode = 'none';
     this.currentVideoId = '';
     this.currentPage = 1;
     this.webCurrentTime = 0;
     this.pendingStartSeconds = 0;
     this.resetNativeAudio();
+    this.scheduleCtxSuspend();
     if (wasWeb) {
       void ipc.webPlayerCmd('stop').catch(() => {});
     }

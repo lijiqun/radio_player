@@ -134,6 +134,9 @@ fn default_pet_style() -> String {
 fn default_episode_play_mode() -> String {
     "seq".to_string()
 }
+fn default_true() -> bool {
+    true
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -178,6 +181,10 @@ pub struct AppSettings {
     pub episode_play_mode: String,
     #[serde(default)]
     pub enable_smtc: bool,
+    #[serde(default = "default_true")]
+    pub enable_loudness_norm: bool,
+    #[serde(default = "default_true")]
+    pub enable_audio_fade: bool,
 }
 
 impl Default for AppSettings {
@@ -203,6 +210,8 @@ impl Default for AppSettings {
             episode_shuffle: false,
             episode_play_mode: default_episode_play_mode(),
             enable_smtc: false,
+            enable_loudness_norm: true,
+            enable_audio_fade: true,
         }
     }
 }

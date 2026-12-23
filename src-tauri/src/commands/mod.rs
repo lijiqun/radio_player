@@ -671,11 +671,15 @@ pub async fn save_settings(
     let prev_theme;
     let prev_autostart;
     let prev_enable_smtc;
+    let prev_enable_loudness_norm;
+    let prev_enable_audio_fade;
     let merged = {
         let mut guard = state.persisted.lock().await;
         prev_theme = guard.settings.theme.clone();
         prev_autostart = guard.settings.autostart;
         prev_enable_smtc = guard.settings.enable_smtc;
+        prev_enable_loudness_norm = guard.settings.enable_loudness_norm;
+        prev_enable_audio_fade = guard.settings.enable_audio_fade;
         let mut next = settings;
         // 保留由托盘菜单/后端窗口管理的字段，防止主面板保存主题/代理/播放模式时覆盖
         next.show_tray_icon = guard.settings.show_tray_icon;
@@ -706,6 +710,17 @@ pub async fn save_settings(
             let artist = snap.item.as_ref().map(|i| i.channel.as_str()).unwrap_or("");
             state.smtc.update(title, artist, &snap.status);
         }
+    }
+    if merged.enable_loudness_norm != prev_enable_loudness_norm
+        || merged.enable_audio_fade != prev_enable_audio_fade
+    {
+        let _ = app.emit(
+            "settings:audio-changed",
+            json!({
+                "enableLoudnessNorm": merged.enable_loudness_norm,
+                "enableAudioFade": merged.enable_audio_fade,
+            }),
+        );
     }
     Ok(())
 }
@@ -1053,6 +1068,7 @@ pub async fn resolve_bili_audio(
 #[tauri::command]
 pub async fn web_player_load(
     app: AppHandle,
+    state: State<'_, AppState>,
     video_id: String,
     start_seconds: u64,
     volume: u8,
@@ -1060,6 +1076,10 @@ pub async fn web_player_load(
     source: Option<String>,
     page: Option<u32>,
 ) -> Result<(), String> {
+    let enable_fade = {
+        let guard = state.persisted.lock().await;
+        guard.settings.enable_audio_fade
+    };
     let src = source.as_deref().unwrap_or("youtube");
     crate::engine::web_player::load_video(
         &app,
@@ -1069,6 +1089,7 @@ pub async fn web_player_load(
         volume,
         muted,
         page.unwrap_or(1),
+        enable_fade,
     )
 }
 

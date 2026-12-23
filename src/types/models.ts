@@ -98,6 +98,8 @@ export interface AppSettings {
   episodeShuffle?: boolean;
   episodePlayMode?: EpisodePlayMode;
   enableSmtc?: boolean;
+  enableLoudnessNorm?: boolean;
+  enableAudioFade?: boolean;
 }
 
 export interface PersistedState {
@@ -173,6 +175,8 @@ export function createDefaultPersistedState(): PersistedState {
       episodeShuffle: false,
       episodePlayMode: 'seq',
       enableSmtc: false,
+      enableLoudnessNorm: true,
+      enableAudioFade: true,
     },
     queue: [],
     qIndex: -1,

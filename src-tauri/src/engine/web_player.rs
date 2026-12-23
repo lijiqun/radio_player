@@ -169,6 +169,9 @@ const YT_WEB_BRIDGE_JS: &str = r#"
     let seq = 0;
     let desiredVol = 100;
     let desiredMuted = false;
+    let fadeEnabled = true;
+    let fadeTimer = null;
+    let isFading = false;
     let pendingStart = 0;
     let appliedStartFor = '';
     let userPaused = false;
@@ -196,9 +199,11 @@ const YT_WEB_BRIDGE_JS: &str = r#"
         const v = p.get('rpvol');
         const m = p.get('rpmute');
         const s = p.get('rpstart');
+        const f = p.get('rpfade');
         if (v !== null && v !== '') desiredVol = Math.max(0, Math.min(100, Number(v) || 0));
         if (m !== null && m !== '') desiredMuted = m === '1' || m === 'true';
         if (s !== null && s !== '') pendingStart = Math.max(0, Math.floor(Number(s) || 0));
+        if (f !== null && f !== '') fadeEnabled = f === '1' || f === 'true';
       } catch (e) {}
     }
 
@@ -245,9 +250,44 @@ const YT_WEB_BRIDGE_JS: &str = r#"
       } catch (e) {}
     }
 
+    function clearFade() {
+      if (fadeTimer !== null) {
+        clearInterval(fadeTimer);
+        fadeTimer = null;
+      }
+      isFading = false;
+    }
+
+    function startFade(video, fromVol, toVol, durationMs, onDone) {
+      clearFade();
+      if (!video) {
+        if (onDone) onDone();
+        return;
+      }
+      const steps = Math.max(1, Math.round(durationMs / 25));
+      let step = 0;
+      isFading = true;
+      try {
+        video.volume = Math.max(0, Math.min(1, fromVol / 100));
+        video.muted = !!desiredMuted;
+      } catch (e) {}
+      fadeTimer = setInterval(function () {
+        step += 1;
+        const ratio = Math.min(1, step / steps);
+        const cur = fromVol + (toVol - fromVol) * ratio;
+        try {
+          video.volume = Math.max(0, Math.min(1, cur / 100));
+        } catch (e) {}
+        if (ratio >= 1) {
+          clearFade();
+          if (onDone) onDone();
+        }
+      }, 25);
+    }
+
     function applyVolume(video) {
       try {
-        if (!video) return;
+        if (!video || isFading) return;
         const targetVol = Math.max(0, Math.min(1, desiredVol / 100));
         const targetMuted = !!desiredMuted;
         if (
@@ -298,15 +338,44 @@ const YT_WEB_BRIDGE_JS: &str = r#"
       lastPushedSig = '';
       try {
         switch (cmd) {
+          case 'setFade':
+            fadeEnabled = !!Number(arg);
+            break;
           case 'play':
             userPaused = false;
             autoPlayTries = 0;
             lastPlayTryAt = 0;
-            if (video && video.paused) video.play().catch(function () {});
+            clearFade();
+            if (video && video.paused) {
+              if (fadeEnabled && !desiredMuted && desiredVol > 0) {
+                try { video.volume = 0; video.muted = false; } catch (e) {}
+                video.play().then(function () {
+                  startFade(video, 0, desiredVol, 360, function () {
+                    lastAppliedVol = desiredVol;
+                    lastAppliedMuted = false;
+                  });
+                }).catch(function () {});
+              } else {
+                lastAppliedVol = -1;
+                applyVolume(video);
+                video.play().catch(function () {});
+              }
+            }
             break;
           case 'pause':
             userPaused = true;
-            if (video && !video.paused) video.pause();
+            clearFade();
+            if (video && !video.paused) {
+              if (fadeEnabled && !desiredMuted && desiredVol > 0) {
+                const startV = Math.round(Math.max(0, Math.min(1, video.volume)) * 100);
+                startFade(video, startV > 0 ? startV : desiredVol, 0, 260, function () {
+                  try { video.pause(); } catch (e) {}
+                  lastAppliedVol = -1;
+                });
+              } else {
+                video.pause();
+              }
+            }
             break;
           case 'seekTo': {
             const sec = Math.max(0, Number(arg) || 0);
@@ -314,22 +383,26 @@ const YT_WEB_BRIDGE_JS: &str = r#"
             break;
           }
           case 'setVolume':
+            clearFade();
             desiredVol = Math.max(0, Math.min(100, Number(arg) || 0));
             lastAppliedVol = -1;
             applyVolume(video);
             break;
           case 'mute':
+            clearFade();
             desiredMuted = true;
             lastAppliedMuted = null;
             applyVolume(video);
             break;
           case 'unMute':
+            clearFade();
             desiredMuted = false;
             lastAppliedMuted = null;
             applyVolume(video);
             break;
           case 'stop':
             userPaused = true;
+            clearFade();
             if (video) video.pause();
             break;
         }
@@ -592,6 +665,9 @@ const YT_WEB_BRIDGE_JS: &str = r#"
     }
   } catch (e) {}
   let desiredMuted = false;
+  let fadeEnabled = true;
+  let fadeTimer = null;
+  let isFading = false;
   let pendingStart = 0;
   let appliedStartFor = '';
   let userPaused = false;
@@ -681,9 +757,11 @@ const YT_WEB_BRIDGE_JS: &str = r#"
       const v = p.get('rpvol');
       const m = p.get('rpmute');
       const s = p.get('rpstart');
+      const f = p.get('rpfade');
       if (v !== null && v !== '') desiredVol = Math.max(0, Math.min(100, Number(v) || 0));
       if (m !== null && m !== '') desiredMuted = m === '1' || m === 'true';
       if (s !== null && s !== '') pendingStart = Math.max(0, Math.floor(Number(s) || 0));
+      if (f !== null && f !== '') fadeEnabled = f === '1' || f === 'true';
     } catch (e) {}
   }
 
@@ -696,8 +774,51 @@ const YT_WEB_BRIDGE_JS: &str = r#"
     }
   }
 
+  function clearFade() {
+    if (fadeTimer !== null) {
+      clearInterval(fadeTimer);
+      fadeTimer = null;
+    }
+    isFading = false;
+  }
+
+  function startFade(video, mp, fromVol, toVol, durationMs, onDone) {
+    clearFade();
+    if (!video && !mp) {
+      if (onDone) onDone();
+      return;
+    }
+    const steps = Math.max(1, Math.round(durationMs / 25));
+    let step = 0;
+    isFading = true;
+    const applyStep = function (val) {
+      const clamped = Math.max(0, Math.min(100, val));
+      try {
+        if (video) {
+          video.volume = clamped / 100;
+          video.muted = !!desiredMuted;
+        }
+        if (mp && typeof mp.setVolume === 'function') {
+          mp.setVolume(Math.round(clamped));
+          if (!desiredMuted && typeof mp.unMute === 'function') mp.unMute();
+        }
+      } catch (e) {}
+    };
+    applyStep(fromVol);
+    fadeTimer = setInterval(function () {
+      step += 1;
+      const ratio = Math.min(1, step / steps);
+      applyStep(fromVol + (toVol - fromVol) * ratio);
+      if (ratio >= 1) {
+        clearFade();
+        if (onDone) onDone();
+      }
+    }, 25);
+  }
+
   function applyVolume(video, mp) {
     try {
+      if (isFading) return;
       const targetVol = Math.max(0, Math.min(1, desiredVol / 100));
       const targetMuted = !!desiredMuted;
       const videoMatches = !video || (Math.abs(video.volume - targetVol) < 0.01 && video.muted === targetMuted);
@@ -784,17 +905,51 @@ const YT_WEB_BRIDGE_JS: &str = r#"
     lastPushedSig = '';
     try {
       switch (cmd) {
+        case 'setFade':
+          fadeEnabled = !!Number(arg);
+          break;
         case 'play':
           userPaused = false;
           autoPlayTries = 0;
           lastPlayTryAt = 0;
-          if (mp && typeof mp.playVideo === 'function') mp.playVideo();
-          if (video && video.paused) video.play().catch(function () {});
+          clearFade();
+          if (fadeEnabled && !desiredMuted && desiredVol > 0 && video && video.paused) {
+            try {
+              video.volume = 0;
+              video.muted = false;
+              if (mp && typeof mp.setVolume === 'function') mp.setVolume(0);
+              if (mp && typeof mp.unMute === 'function') mp.unMute();
+            } catch (e) {}
+            if (mp && typeof mp.playVideo === 'function') mp.playVideo();
+            video.play().then(function () {
+              startFade(video, mp, 0, desiredVol, 360, function () {
+                lastAppliedVol = desiredVol;
+                lastAppliedMuted = false;
+              });
+            }).catch(function () {});
+          } else {
+            lastAppliedVol = -1;
+            applyVolume(video, mp);
+            if (mp && typeof mp.playVideo === 'function') mp.playVideo();
+            if (video && video.paused) video.play().catch(function () {});
+          }
           break;
         case 'pause':
           userPaused = true;
-          if (mp && typeof mp.pauseVideo === 'function') mp.pauseVideo();
-          if (video && !video.paused) video.pause();
+          clearFade();
+          if (fadeEnabled && !desiredMuted && desiredVol > 0 && video && !video.paused) {
+            const startV = Math.round(Math.max(0, Math.min(1, video.volume)) * 100);
+            startFade(video, mp, startV > 0 ? startV : desiredVol, 0, 260, function () {
+              try {
+                if (mp && typeof mp.pauseVideo === 'function') mp.pauseVideo();
+                if (video && !video.paused) video.pause();
+              } catch (e) {}
+              lastAppliedVol = -1;
+            });
+          } else {
+            if (mp && typeof mp.pauseVideo === 'function') mp.pauseVideo();
+            if (video && !video.paused) video.pause();
+          }
           break;
         case 'seekTo': {
           const sec = Math.max(0, Number(arg) || 0);
@@ -803,22 +958,26 @@ const YT_WEB_BRIDGE_JS: &str = r#"
           break;
         }
         case 'setVolume':
+          clearFade();
           desiredVol = Math.max(0, Math.min(100, Number(arg) || 0));
           lastAppliedVol = -1;
           applyVolume(video, mp);
           break;
         case 'mute':
+          clearFade();
           desiredMuted = true;
           lastAppliedMuted = null;
           applyVolume(video, mp);
           break;
         case 'unMute':
+          clearFade();
           desiredMuted = false;
           lastAppliedMuted = null;
           applyVolume(video, mp);
           break;
       case 'stop':
           userPaused = true;
+          clearFade();
           clearSpaFallback();
           if (mp && typeof mp.stopVideo === 'function') mp.stopVideo();
           if (video) video.pause();
@@ -827,14 +986,16 @@ const YT_WEB_BRIDGE_JS: &str = r#"
     } catch (e) {}
   };
 
-  window.__rpYtLoad = function (vid, start, vol, muted, fallbackUrl) {
+  window.__rpYtLoad = function (vid, start, vol, muted, fallbackUrl, fade) {
     try {
+      clearFade();
       clearSpaFallback();
       const targetVid = String(vid || '').trim();
       if (!targetVid) return;
       const startSec = Math.max(0, Math.floor(Number(start) || 0));
       desiredVol = Math.max(0, Math.min(100, Number(vol) || 0));
       desiredMuted = !!muted;
+      if (fade !== undefined && fade !== null) fadeEnabled = !!fade;
       userPaused = false;
 
       const video = document.querySelector('video.html5-main-video');
@@ -1029,6 +1190,7 @@ const YT_WEB_BRIDGE_JS: &str = r#"
       }
 
       if (adShowing) {
+        clearFade();
         clearSpaFallback();
       }
 
@@ -1286,26 +1448,30 @@ pub fn load_video(
     volume: u8,
     muted: bool,
     page: u32,
+    enable_fade: bool,
 ) -> Result<(), String> {
+    let fade_flag = if enable_fade { 1 } else { 0 };
     let is_bili = source == "bilibili" || crate::bilibili::is_bvid(video_id);
     if is_bili {
         let page_num = page.max(1);
         let url_str = if page_num > 1 {
             format!(
-                "https://www.bilibili.com/video/{}/?p={}#rpvol={}&rpmute={}&rpstart={}",
+                "https://www.bilibili.com/video/{}/?p={}#rpvol={}&rpmute={}&rpstart={}&rpfade={}",
                 urlencoding::encode(video_id),
                 page_num,
                 volume.min(100),
                 if muted { 1 } else { 0 },
-                start_seconds
+                start_seconds,
+                fade_flag
             )
         } else {
             format!(
-                "https://www.bilibili.com/video/{}/#rpvol={}&rpmute={}&rpstart={}",
+                "https://www.bilibili.com/video/{}/#rpvol={}&rpmute={}&rpstart={}&rpfade={}",
                 urlencoding::encode(video_id),
                 volume.min(100),
                 if muted { 1 } else { 0 },
-                start_seconds
+                start_seconds,
+                fade_flag
             )
         };
         let win = build_hidden_window(app, &url_str)?;
@@ -1335,7 +1501,8 @@ pub fn load_video(
         if same_bili_ep {
             let mute_cmd = if muted { "mute" } else { "unMute" };
             let script = format!(
-                "if (window.__rpYtCmd) {{ window.__rpYtCmd('setVolume', {}); window.__rpYtCmd('{}'); window.__rpYtCmd('seekTo', {}); window.__rpYtCmd('play'); }}",
+                "if (window.__rpYtCmd) {{ window.__rpYtCmd('setFade', {}); window.__rpYtCmd('setVolume', {}); window.__rpYtCmd('{}'); window.__rpYtCmd('seekTo', {}); window.__rpYtCmd('play'); }}",
+                fade_flag,
                 volume.min(100),
                 mute_cmd,
                 start_seconds
@@ -1366,11 +1533,12 @@ pub fn load_video(
     }
 
     let url_str = format!(
-        "https://www.youtube.com/watch?v={}#rpvol={}&rpmute={}&rpstart={}",
+        "https://www.youtube.com/watch?v={}#rpvol={}&rpmute={}&rpstart={}&rpfade={}",
         urlencoding::encode(video_id),
         volume.min(100),
         if muted { 1 } else { 0 },
-        start_seconds
+        start_seconds,
+        fade_flag
     );
     let win = build_hidden_window(app, &url_str)?;
     if !win.is_visible().unwrap_or(false)
@@ -1386,12 +1554,13 @@ pub fn load_video(
         .unwrap_or(false);
     if on_watch {
         let script = format!(
-            "if (window.__rpYtLoad) {{ window.__rpYtLoad({}, {}, {}, {}, {}); }} else {{ location.replace({}); }}",
+            "if (window.__rpYtLoad) {{ window.__rpYtLoad({}, {}, {}, {}, {}, {}); }} else {{ location.replace({}); }}",
             serde_json::to_string(video_id).unwrap_or_else(|_| "\"\"".to_string()),
             start_seconds,
             volume.min(100),
             if muted { "true" } else { "false" },
             serde_json::to_string(&url_str).unwrap_or_else(|_| "\"\"".to_string()),
+            if enable_fade { "true" } else { "false" },
             serde_json::to_string(&url_str).unwrap_or_else(|_| "\"\"".to_string()),
         );
         win.eval(&script)

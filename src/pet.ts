@@ -1094,6 +1094,10 @@ async function bootstrap(): Promise<void> {
       void ipc.logFrontendDiag('pet', msg);
     },
   });
+  engine.setAudioProcessing({
+    enableLoudnessNorm: state.settings.enableLoudnessNorm !== false,
+    enableAudioFade: state.settings.enableAudioFade !== false,
+  });
 
   pushSnapshot(true);
 
@@ -1204,6 +1208,18 @@ async function bootstrap(): Promise<void> {
     pet.setTrayIcon(activeTrayIcon);
     pet.setTheme(activeTheme);
     pet.setPreviewTheme(null);
+    engine?.setAudioProcessing({
+      enableLoudnessNorm: state.settings.enableLoudnessNorm !== false,
+      enableAudioFade: state.settings.enableAudioFade !== false,
+    });
+  });
+  await listen<{ enableLoudnessNorm: boolean; enableAudioFade: boolean }>('settings:audio-changed', (ev) => {
+    state.settings.enableLoudnessNorm = ev.payload.enableLoudnessNorm !== false;
+    state.settings.enableAudioFade = ev.payload.enableAudioFade !== false;
+    engine?.setAudioProcessing({
+      enableLoudnessNorm: state.settings.enableLoudnessNorm,
+      enableAudioFade: state.settings.enableAudioFade,
+    });
   });
   await listen<string>('pet:style-changed', (ev) => {
     activePetStyle = ev.payload === 'full' ? 'full' : 'mini';

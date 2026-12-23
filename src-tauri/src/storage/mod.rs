@@ -229,4 +229,28 @@ mod tests {
         assert!(loaded.progress_map.is_empty());
         assert!(loaded.collection_progress.is_empty());
     }
+
+    #[test]
+    fn audio_settings_default_true_and_persist_false() {
+        let legacy_json = r#"{"settings":{"theme":"dark"}}"#;
+        let parsed: PersistedState = serde_json::from_str(legacy_json).expect("legacy json");
+        assert!(parsed.settings.enable_loudness_norm);
+        assert!(parsed.settings.enable_audio_fade);
+
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("radio_player_audio_cfg_{}.json", nonce));
+        let mut st = PersistedState::default();
+        assert!(st.settings.enable_loudness_norm);
+        assert!(st.settings.enable_audio_fade);
+        st.settings.enable_loudness_norm = false;
+        st.settings.enable_audio_fade = false;
+        save_state_atomic(&path, &st).unwrap();
+        let loaded = load_state_from_path(&path);
+        let _ = fs::remove_file(&path);
+        assert!(!loaded.settings.enable_loudness_norm);
+        assert!(!loaded.settings.enable_audio_fade);
+    }
 }
