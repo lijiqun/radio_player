@@ -870,6 +870,9 @@ pub async fn tray_menu_action(
         "play_pause" => {
             let _ = app.emit("player:media-command", "toggle");
         }
+        "next_episode" => {
+            let _ = app.emit("player:media-command", "next_episode");
+        }
         "next_track" => {
             let _ = app.emit("player:media-command", "next");
         }

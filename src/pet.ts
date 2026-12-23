@@ -70,6 +70,79 @@ let muted = false;
 let lastProgressSavedAt = 0;
 let restoreChecked = false;
 let activePlaySeq = 0;
+let episodeShuffleBag: number[] = [];
+
+function isEpisodeShuffleOn(): boolean {
+  return !!state.settings.episodeShuffle;
+}
+
+function episodeProgressKey(videoId: string, page: number): string {
+  const id = (videoId || '').trim();
+  const p = Math.max(1, Math.floor(page || 1));
+  return `${id}#p${p}`;
+}
+
+function getSavedEpisodeProgress(videoId: string, page: number, duration = 0): number {
+  const id = (videoId || '').trim();
+  if (!id) return 0;
+  const p = Math.max(1, Math.floor(page || 1));
+  const epKey = episodeProgressKey(id, p);
+  let saved = state.progressMap[epKey] || 0;
+  if (saved < 3 && p === 1) {
+    saved = state.progressMap[id] || 0;
+  }
+  if (saved < 3) return 0;
+  if (duration > 0 && saved >= duration - 3) return 0;
+  return Math.floor(saved);
+}
+
+function saveEpisodeProgressFor(videoId: string, page: number, sec: number): void {
+  const id = (videoId || '').trim();
+  const s = Math.floor(sec || 0);
+  if (!id || s < 3) return;
+  const epKey = episodeProgressKey(id, page);
+  state.progressMap[epKey] = s;
+  void ipc.saveProgress(epKey, s);
+}
+
+function clearEpisodeProgressFor(videoId: string, page: number): void {
+  const id = (videoId || '').trim();
+  if (!id) return;
+  const p = Math.max(1, Math.floor(page || 1));
+  const epKey = episodeProgressKey(id, p);
+  delete state.progressMap[epKey];
+  void ipc.saveProgress(epKey, 0);
+  if (p === 1 && state.progressMap[id] !== undefined) {
+    delete state.progressMap[id];
+    void ipc.saveProgress(id, 0);
+  }
+}
+
+function effectiveCurrentTime(): number {
+  if (currentStatus !== 'loading' && engine) {
+    const t = engine.getCurrentTime();
+    if (Number.isFinite(t) && t >= 0) return t;
+  }
+  return currentTime;
+}
+
+function pickNextShuffleEpisodeIndex(curIdx: number): number {
+  const len = currentEpisodes.length;
+  if (len <= 1) return 0;
+  episodeShuffleBag = episodeShuffleBag.filter((i) => i >= 0 && i < len && i !== curIdx);
+  if (!episodeShuffleBag.length) {
+    const pool: number[] = [];
+    for (let i = 0; i < len; i++) {
+      if (i !== curIdx) pool.push(i);
+    }
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    episodeShuffleBag = pool;
+  }
+  return episodeShuffleBag.pop() ?? 0;
+}
 
 function applyTheme(id: string): void {
   document.documentElement.dataset.ytjTheme = id || 'dark';
@@ -185,18 +258,22 @@ function saveCollectionProgressFor(
 
 function saveCurrentPlaybackPosition(): void {
   if (!currentItem) return;
+  const pos = effectiveCurrentTime();
   if (isCollectionActive()) {
     const ep = findActiveEpisode();
+    const epVid = activeEpisodeVideoId || currentItem.videoId;
+    const epPage = activeEpisodePage || 1;
+    saveEpisodeProgressFor(epVid, epPage, pos);
     saveCollectionProgressFor(
       currentItem.videoId,
       currentCollectionKey,
-      activeEpisodeVideoId || currentItem.videoId,
-      activeEpisodePage || 1,
+      epVid,
+      epPage,
       ep?.title || '',
-      currentTime
+      pos
     );
   } else {
-    saveProgressFor(currentItem.videoId, currentTime);
+    saveProgressFor(currentItem.videoId, pos);
   }
 }
 
@@ -224,11 +301,23 @@ function notifyToast(msg: string, level: 'info' | 'success' | 'error' = 'info'):
   }
 }
 
-function playEpisode(ep: Episode, startSec = 0): void {
+function playEpisode(
+  ep: Episode,
+  startSec?: number,
+  opts?: { savePrev?: boolean }
+): void {
   if (!currentItem || !ep?.videoId) return;
-  const cleanStart = Math.max(0, Math.floor(startSec || 0));
+  const targetPage = Math.max(1, ep.page || 1);
+  const sameEp = activeEpisodeVideoId === ep.videoId && activeEpisodePage === targetPage;
+  if (opts?.savePrev !== false && !sameEp && activeEpisodeVideoId) {
+    saveCurrentPlaybackPosition();
+  }
+  const cleanStart =
+    typeof startSec === 'number'
+      ? Math.max(0, Math.floor(startSec || 0))
+      : getSavedEpisodeProgress(ep.videoId, targetPage, ep.duration || 0);
   activeEpisodeVideoId = ep.videoId;
-  activeEpisodePage = Math.max(1, ep.page || 1);
+  activeEpisodePage = targetPage;
   currentTime = cleanStart;
   currentDuration = ep.duration || 0;
   lastProgressRatio = -1;
@@ -256,6 +345,7 @@ async function startPlayTrack(item: Track): Promise<void> {
   if (currentItem && currentItem.videoId !== item.videoId) {
     saveCurrentPlaybackPosition();
   }
+  episodeShuffleBag = [];
 
   const src = resolveTrackSource(item);
   const explicitPage = item.page && item.page > 1 ? Math.floor(item.page) : 0;
@@ -268,11 +358,12 @@ async function startPlayTrack(item: Track): Promise<void> {
 
   if (explicitPage > 0) {
     targetPage = explicitPage;
-    startSec = 0;
+    startSec = getSavedEpisodeProgress(item.videoId, explicitPage);
   } else if (savedCol) {
     targetVid = savedCol.videoId || item.videoId;
     targetPage = Math.max(1, savedCol.page || 1);
-    startSec = savedCol.seconds >= 3 ? savedCol.seconds : 0;
+    const epSaved = getSavedEpisodeProgress(targetVid, targetPage);
+    startSec = epSaved >= 3 ? epSaved : savedCol.seconds >= 3 ? savedCol.seconds : 0;
   } else if (singleSavedSec >= 3) {
     startSec = singleSavedSec;
   }
@@ -303,6 +394,7 @@ async function startPlayTrack(item: Track): Promise<void> {
     if (seq !== activePlaySeq || currentItem?.videoId !== item.videoId) return;
     currentChapters = detail.chapters || [];
     currentEpisodes = detail.episodes || [];
+    episodeShuffleBag = [];
     currentCollectionKind = detail.collectionKind || '';
     currentCollectionKey = detail.collectionKey || '';
     currentCollectionTitle = detail.collectionTitle || '';
@@ -346,18 +438,31 @@ async function startPlayTrack(item: Track): Promise<void> {
         const matchedIdx = findEpisodeIndex(seasonSaved.videoId, Math.max(1, seasonSaved.page || 1));
         if (matchedIdx >= 0) {
           const ep = currentEpisodes[matchedIdx];
-          const s = seasonSaved.seconds >= 3 ? seasonSaved.seconds : 0;
-          playEpisode(ep, s);
+          const epSaved = getSavedEpisodeProgress(ep.videoId, ep.page, ep.duration || 0);
+          const s = epSaved >= 3 ? epSaved : seasonSaved.seconds >= 3 ? seasonSaved.seconds : 0;
+          playEpisode(ep, s, { savePrev: false });
           return;
         }
       }
     }
 
-    // 合集模式下修正单集总时长显示
+    // 合集模式下修正单集总时长显示，并在未提前命中时补恢复该分集断点
     if (currentEpisodes.length >= 2) {
       const curEp = findActiveEpisode();
       if (curEp && curEp.duration > 0 && currentDuration <= 0) {
         currentDuration = curEp.duration;
+      }
+      if (!explicitPage && !savedCol && effectiveCurrentTime() < 3) {
+        const epSaved = getSavedEpisodeProgress(
+          activeEpisodeVideoId || item.videoId,
+          activeEpisodePage,
+          curEp?.duration || currentDuration || 0
+        );
+        if (epSaved >= 3) {
+          currentTime = epSaved;
+          restoreChecked = true;
+          engine?.seekTo(epSaved);
+        }
       }
     }
 
@@ -424,12 +529,23 @@ function backfillDurationInMemory(videoId: string, durStr: string): void {
   }
 }
 
+function handleNextEpisode(): void {
+  if (!currentItem || currentEpisodes.length < 2) return;
+  const curIdx = findEpisodeIndex(activeEpisodeVideoId, activeEpisodePage);
+  const nextIdx = isEpisodeShuffleOn()
+    ? pickNextShuffleEpisodeIndex(curIdx)
+    : curIdx >= 0
+      ? (curIdx + 1) % currentEpisodes.length
+      : 0;
+  playEpisode(currentEpisodes[nextIdx]);
+}
+
 function handleNextTrack(fromEnded: boolean): void {
   if (fromEnded && state.settings.playMode === 'one' && currentItem) {
     if (isCollectionActive()) {
       const ep = findActiveEpisode();
       if (ep) {
-        playEpisode(ep, 0);
+        playEpisode(ep, 0, { savePrev: false });
         return;
       }
     }
@@ -438,15 +554,20 @@ function handleNextTrack(fromEnded: boolean): void {
     return;
   }
 
-  // 合集/分P 优先步进下一集
+  // 合集/分P 优先步进下一集（开启随机播放时在选集列表内随机切换）
   if (currentEpisodes.length >= 2) {
     const curIdx = findEpisodeIndex(activeEpisodeVideoId, activeEpisodePage);
+    if (isEpisodeShuffleOn()) {
+      const nextIdx = pickNextShuffleEpisodeIndex(curIdx);
+      playEpisode(currentEpisodes[nextIdx], undefined, { savePrev: !fromEnded });
+      return;
+    }
     if (curIdx >= 0 && curIdx + 1 < currentEpisodes.length) {
-      playEpisode(currentEpisodes[curIdx + 1], 0);
+      playEpisode(currentEpisodes[curIdx + 1], undefined, { savePrev: !fromEnded });
       return;
     }
     if (fromEnded && state.settings.playMode === 'all' && state.queue.length <= 1) {
-      playEpisode(currentEpisodes[0], 0);
+      playEpisode(currentEpisodes[0], 0, { savePrev: false });
       return;
     }
     if (fromEnded && currentItem) {
@@ -504,7 +625,7 @@ function handlePrevTrack(): void {
   if (currentEpisodes.length >= 2) {
     const curIdx = findEpisodeIndex(activeEpisodeVideoId, activeEpisodePage);
     if (curIdx > 0) {
-      playEpisode(currentEpisodes[curIdx - 1], 0);
+      playEpisode(currentEpisodes[curIdx - 1]);
       return;
     }
   }
@@ -860,10 +981,11 @@ async function bootstrap(): Promise<void> {
       if (state.settings.playMode === 'one') {
         const oldEp = findActiveEpisode();
         if (oldEp) {
-          playEpisode(oldEp, 0);
+          playEpisode(oldEp, 0, { savePrev: false });
           return;
         }
       }
+      clearEpisodeProgressFor(activeEpisodeVideoId, activeEpisodePage);
       activeEpisodePage = Math.max(1, pg);
       currentTime = 0;
       const ep = findActiveEpisode();
@@ -879,7 +1001,13 @@ async function bootstrap(): Promise<void> {
       pushSnapshot(true);
     },
     onEnded: () => {
-      if (currentItem && !isCollectionActive()) clearProgressFor(currentItem.videoId);
+      if (currentItem) {
+        if (isCollectionActive()) {
+          clearEpisodeProgressFor(activeEpisodeVideoId || currentItem.videoId, activeEpisodePage);
+        } else {
+          clearProgressFor(currentItem.videoId);
+        }
+      }
       handleNextTrack(true);
     },
     onError: (msg) => {
@@ -901,8 +1029,18 @@ async function bootstrap(): Promise<void> {
   });
   await listen<{ videoId: string; page: number }>('player:select-episode', (ev) => {
     if (!currentItem || !currentEpisodes.length) return;
-    const idx = findEpisodeIndex(ev.payload.videoId, Math.max(1, ev.payload.page || 1));
-    if (idx >= 0) playEpisode(currentEpisodes[idx], 0);
+    const targetPage = Math.max(1, ev.payload.page || 1);
+    const idx = findEpisodeIndex(ev.payload.videoId, targetPage);
+    if (idx < 0) return;
+    const ep = currentEpisodes[idx];
+    const isSame = activeEpisodeVideoId === ep.videoId && activeEpisodePage === Math.max(1, ep.page || 1);
+    if (isSame) {
+      if (currentStatus === 'paused' || currentStatus === 'idle') {
+        engine?.resume();
+      }
+      return;
+    }
+    playEpisode(ep);
   });
   await listen<string>('player:media-command', (ev) => {
     switch (ev.payload) {
@@ -918,6 +1056,9 @@ async function bootstrap(): Promise<void> {
       case 'next':
         handleNextTrack(false);
         break;
+      case 'next_episode':
+        handleNextEpisode();
+        break;
       case 'prev':
         handlePrevTrack();
         break;
@@ -927,8 +1068,20 @@ async function bootstrap(): Promise<void> {
     }
   });
   await listen<{ seconds: number }>('player:seek-to', (ev) => {
-    engine?.seekTo(ev.payload.seconds);
-    currentTime = ev.payload.seconds;
+    const sec = Math.max(0, ev.payload.seconds);
+    engine?.seekTo(sec);
+    currentTime = sec;
+    if (currentItem) {
+      if (sec < 3) {
+        if (isCollectionActive()) {
+          clearEpisodeProgressFor(activeEpisodeVideoId || currentItem.videoId, activeEpisodePage);
+        } else {
+          clearProgressFor(currentItem.videoId);
+        }
+      } else {
+        saveCurrentPlaybackPosition();
+      }
+    }
     syncVisualState();
     pushSnapshot(true);
   });
@@ -964,6 +1117,7 @@ async function bootstrap(): Promise<void> {
   });
   await listen<PersistedState>('state:reloaded', (ev) => {
     state = ev.payload;
+    episodeShuffleBag = [];
     activeTheme = state.settings.theme || 'dark';
     activePetStyle = state.settings.petStyle === 'full' ? 'full' : 'mini';
     activeTrayIcon =
@@ -989,6 +1143,10 @@ async function bootstrap(): Promise<void> {
   });
   await listen<string>('settings:playmode-changed', (ev) => {
     state.settings.playMode = ev.payload as PersistedState['settings']['playMode'];
+  });
+  await listen<boolean>('settings:episode-shuffle-changed', (ev) => {
+    state.settings.episodeShuffle = !!ev.payload;
+    episodeShuffleBag = [];
   });
 
   // 主题实时预览与正式切换（毫秒级同步柴音音官方换肤真图）

@@ -6,8 +6,8 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 /// 逐个独立注册全局热键，避免单个组合被其他软件占用时连累其余热键失效：
 /// - Alt+P：显隐桌宠
 /// - Ctrl+Alt+Space：播放 / 暂停
-/// - Ctrl+Alt+N：下一曲
-/// （已按用户要求移除 Alt+M，避免与 AGY 冲突）
+/// - Ctrl+Alt+N：切换选集列表下一集
+/// （已按用户要求移除 Alt+M 与下一首快捷键）
 pub fn register_global_shortcuts(app: &AppHandle) -> Result<(), String> {
     let sc_pet = Shortcut::new(Some(Modifiers::ALT), Code::KeyP);
     let sc_toggle = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::Space);
@@ -40,8 +40,8 @@ pub fn register_global_shortcuts(app: &AppHandle) -> Result<(), String> {
 
     if let Err(e) = gs.on_shortcut(sc_next, move |handle, _shortcut, event| {
         if event.state() == ShortcutState::Pressed {
-            crate::diag::log("hotkey", "Ctrl+Alt+N next");
-            let _ = handle.emit("player:media-command", "next");
+            crate::diag::log("hotkey", "Ctrl+Alt+N next_episode");
+            let _ = handle.emit("player:media-command", "next_episode");
         }
     }) {
         let msg = format!("Ctrl+Alt+N: {}", e);

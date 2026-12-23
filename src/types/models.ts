@@ -94,6 +94,7 @@ export interface AppSettings {
   trayIcon?: TrayIconId;
   showTrayIcon?: boolean;
   petStyle?: PetStyle;
+  episodeShuffle?: boolean;
 }
 
 export interface PersistedState {
@@ -166,6 +167,7 @@ export function createDefaultPersistedState(): PersistedState {
       trayIcon: '10',
       showTrayIcon: false,
       petStyle: 'mini',
+      episodeShuffle: false,
     },
     queue: [],
     qIndex: -1,

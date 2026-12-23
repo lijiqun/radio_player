@@ -173,10 +173,14 @@ function render(): void {
           <span class="tm-label">播放 / 暂停</span>
           <span class="tm-kbd">Ctrl+Alt+Space</span>
         </button>
+        <button class="tm-item" type="button" data-action="next_episode" role="menuitem">
+          <span class="tm-ico">${ICON_NEXT}</span>
+          <span class="tm-label">选集下一集</span>
+          <span class="tm-kbd">Ctrl+Alt+N</span>
+        </button>
         <button class="tm-item" type="button" data-action="next_track" role="menuitem">
           <span class="tm-ico">${ICON_NEXT}</span>
           <span class="tm-label">下一曲</span>
-          <span class="tm-kbd">Ctrl+Alt+N</span>
         </button>
       </div>
 

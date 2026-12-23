@@ -169,6 +169,8 @@ pub struct AppSettings {
     pub show_tray_icon: bool,
     #[serde(default = "default_pet_style")]
     pub pet_style: String,
+    #[serde(default)]
+    pub episode_shuffle: bool,
 }
 
 impl Default for AppSettings {
@@ -191,6 +193,7 @@ impl Default for AppSettings {
             tray_icon: default_tray_icon(),
             show_tray_icon: false,
             pet_style: default_pet_style(),
+            episode_shuffle: false,
         }
     }
 }

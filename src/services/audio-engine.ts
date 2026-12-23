@@ -66,21 +66,19 @@ export class DualAudioEngine {
       if (dur > 0) {
         this.cb.onMeta(this.currentVideoId, '', '', dur);
       }
-      if (this.pendingStartSeconds >= 3) {
-        const target = dur > 0 ? Math.min(this.pendingStartSeconds, Math.max(0, dur - 1)) : this.pendingStartSeconds;
-        try {
-          this.audio.currentTime = target;
-        } catch {
-          // ignore
-        }
-        this.pendingStartSeconds = 0;
-      }
+      this.tryApplyPendingStart();
       this.applyAudioVolume();
+    });
+
+    this.audio.addEventListener('canplay', () => {
+      if (this.mode !== 'bili-audio') return;
+      this.tryApplyPendingStart();
     });
 
     this.audio.addEventListener('playing', () => {
       if (this.mode !== 'bili-audio') return;
       this.biliPlayedOnce = true;
+      this.tryApplyPendingStart();
       if (this.status !== 'playing') {
         this.setStatus('playing');
       }
@@ -102,10 +100,11 @@ export class DualAudioEngine {
 
     this.audio.addEventListener('timeupdate', () => {
       if (this.mode !== 'bili-audio') return;
+      const cur = Number.isFinite(this.audio.currentTime) ? this.audio.currentTime : 0;
+      if (this.pendingStartSeconds >= 3 && cur < 2) return;
       const now = Date.now();
       if (now - this.lastTimeEmitAt < 500) return;
       this.lastTimeEmitAt = now;
-      const cur = Number.isFinite(this.audio.currentTime) ? this.audio.currentTime : 0;
       const dur = Number.isFinite(this.audio.duration) && this.audio.duration > 0 ? this.audio.duration : 0;
       this.cb.onProgress(cur, dur);
     });
@@ -220,6 +219,24 @@ export class DualAudioEngine {
     this.audio.muted = this.muted;
   }
 
+  private tryApplyPendingStart(): void {
+    if (this.mode !== 'bili-audio' || this.pendingStartSeconds < 3) return;
+    const dur = Number.isFinite(this.audio.duration) && this.audio.duration > 0 ? this.audio.duration : 0;
+    const target = dur > 0 ? Math.min(this.pendingStartSeconds, Math.max(0, dur - 1)) : this.pendingStartSeconds;
+    try {
+      const cur = Number.isFinite(this.audio.currentTime) ? this.audio.currentTime : 0;
+      if (Math.abs(cur - target) > 2.5) {
+        this.audio.currentTime = target;
+      }
+      const after = Number.isFinite(this.audio.currentTime) ? this.audio.currentTime : 0;
+      if (Math.abs(after - target) <= 2.5 || this.audio.readyState >= 2) {
+        this.pendingStartSeconds = 0;
+      }
+    } catch {
+      // seekable 尚未就绪时保留 pendingStartSeconds，待 canplay/playing 重试
+    }
+  }
+
   private resetNativeAudio(): void {
     try {
       this.audio.pause();
@@ -304,6 +321,7 @@ export class DualAudioEngine {
     this.loginNotifiedFor = '';
     this.adNotifiedFor = '';
     this.lastTimeEmitAt = 0;
+    this.mode = 'none';
     this.resetNativeAudio();
     this.setStatus('loading');
 

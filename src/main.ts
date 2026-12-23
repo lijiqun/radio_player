@@ -113,6 +113,7 @@ function refreshAllViews(): void {
   dock.render(snapshot);
   dock.syncFavState(isFav(snapshot.item?.videoId));
   dock.syncThemeTitle(state.settings.theme);
+  dock.syncEpisodeShuffle(!!state.settings.episodeShuffle);
   queuePanel.render(
     state.queue,
     state.qIndex,
@@ -301,7 +302,7 @@ function bindLocalShortcuts(): void {
       void emit('player:media-command', 'toggle');
     } else if (e.ctrlKey && e.code === 'ArrowRight') {
       e.preventDefault();
-      void emit('player:media-command', 'next');
+      void emit('player:media-command', 'next_episode');
     } else if (e.code === 'ArrowRight') {
       e.preventDefault();
       void emit('player:seek-by', { delta: 5 });
@@ -355,6 +356,13 @@ async function bootstrap(): Promise<void> {
         return;
       }
       toggleFavoriteItem(snapshot.item);
+    },
+    onToggleEpisodeShuffle: () => {
+      const next = !state.settings.episodeShuffle;
+      state.settings.episodeShuffle = next;
+      void ipc.saveSettings(state.settings);
+      void emit('settings:episode-shuffle-changed', next);
+      dock.syncEpisodeShuffle(next);
     },
     onLayoutChanged: scheduleResize,
   });
@@ -433,6 +441,7 @@ async function bootstrap(): Promise<void> {
       try {
         state = await ipc.importBackup(json);
         applyTheme(state.settings.theme);
+        void emit('settings:episode-shuffle-changed', !!state.settings.episodeShuffle);
         syncListsToPet();
         refreshAllViews();
         showToast('备份导入成功', 'success');

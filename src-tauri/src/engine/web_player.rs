@@ -262,6 +262,7 @@ const YT_WEB_BRIDGE_JS: &str = r#"
           lastPlayTryAt = 0;
           lastEndedFor = '';
           lastPushedSig = '';
+          parseHash();
         } else if (lastPg === 0) {
           lastPg = pg;
         }

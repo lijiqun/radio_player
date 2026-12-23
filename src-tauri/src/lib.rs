@@ -170,7 +170,7 @@ pub fn run() {
                 diag::log("setup", "tray hidden by default (show_tray_icon=false)");
             }
 
-            // 6. 注册全局热键（Alt+P / Ctrl+Alt+Space / Ctrl+Alt+N）
+            // 6. 注册全局热键（Alt+P / Ctrl+Alt+Space / Ctrl+Alt+N -> 选集下一集）
             match system::hotkey::register_global_shortcuts(app.handle()) {
                 Ok(()) => diag::log("setup", "global shortcuts registered"),
                 Err(e) => diag::log("setup", &format!("global shortcuts failed: {}", e)),
