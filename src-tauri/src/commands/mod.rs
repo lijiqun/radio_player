@@ -1288,6 +1288,27 @@ pub async fn remove_local_track(
 }
 
 #[tauri::command]
+pub async fn remove_local_tracks(
+    state: State<'_, AppState>,
+    video_ids: Vec<String>,
+) -> Result<Vec<Track>, String> {
+    let targets: std::collections::HashSet<String> = video_ids
+        .into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let mut guard = state.persisted.lock().await;
+    if !targets.is_empty() {
+        let before = guard.local_library.len();
+        guard.local_library.retain(|t| !targets.contains(&t.video_id));
+        if guard.local_library.len() != before {
+            storage::save_state_atomic(&state.state_path, &guard)?;
+        }
+    }
+    Ok(guard.local_library.clone())
+}
+
+#[tauri::command]
 pub async fn check_local_missing(state: State<'_, AppState>) -> Result<Vec<String>, String> {
     let lib = state.persisted.lock().await.local_library.clone();
     tokio::task::spawn_blocking(move || crate::sources::local::check_missing_ids(&lib))
@@ -1395,15 +1416,48 @@ fn build_podcast_overview(
 }
 
 #[tauri::command]
+pub async fn clear_local_library(state: State<'_, AppState>) -> Result<usize, String> {
+    let mut guard = state.persisted.lock().await;
+    let count = guard.local_library.len();
+    if count > 0 {
+        guard.local_library.clear();
+        storage::save_state_atomic(&state.state_path, &guard)?;
+    }
+    Ok(count)
+}
+
+#[tauri::command]
 pub async fn get_podcast_overview(
     state: State<'_, AppState>,
 ) -> Result<crate::models::PodcastOverview, String> {
-    let feeds = state.persisted.lock().await.podcast_feeds.clone();
     let dir = state.app_data_dir.clone();
-    let cache = tokio::task::spawn_blocking(move || crate::sources::podcast::load_cache(&dir))
-        .await
-        .unwrap_or_default();
-    Ok(build_podcast_overview(&feeds, &cache))
+    let (cache, repaired) = tokio::task::spawn_blocking(move || {
+        let mut c = crate::sources::podcast::load_cache(&dir);
+        let changed = crate::sources::podcast::repair_cache(&mut c);
+        if changed {
+            let _ = crate::sources::podcast::save_cache_atomic(&dir, &c);
+        }
+        (c, changed)
+    })
+    .await
+    .unwrap_or_default();
+
+    let mut guard = state.persisted.lock().await;
+    if repaired {
+        let mut state_dirty = false;
+        for f in &mut guard.podcast_feeds {
+            if let Some(list) = cache.feeds.get(&f.id) {
+                if f.item_count != list.len() {
+                    f.item_count = list.len();
+                    state_dirty = true;
+                }
+            }
+        }
+        if state_dirty {
+            let _ = storage::save_state_atomic(&state.state_path, &guard);
+        }
+    }
+    Ok(build_podcast_overview(&guard.podcast_feeds, &cache))
 }
 
 #[tauri::command]
@@ -1414,7 +1468,10 @@ pub async fn get_podcast_feed_episodes(
     let dir = state.app_data_dir.clone();
     let fid = feed_id.trim().to_string();
     let items = tokio::task::spawn_blocking(move || {
-        let cache = crate::sources::podcast::load_cache(&dir);
+        let mut cache = crate::sources::podcast::load_cache(&dir);
+        if crate::sources::podcast::repair_cache(&mut cache) {
+            let _ = crate::sources::podcast::save_cache_atomic(&dir, &cache);
+        }
         cache.feeds.get(&fid).cloned().unwrap_or_default()
     })
     .await
@@ -1602,6 +1659,58 @@ pub async fn refresh_podcasts(
 }
 
 #[tauri::command]
+pub async fn clear_podcast_cache(
+    state: State<'_, AppState>,
+) -> Result<crate::models::PodcastOverview, String> {
+    let feeds = {
+        let mut guard = state.persisted.lock().await;
+        for f in &mut guard.podcast_feeds {
+            f.item_count = 0;
+            f.latest_pub_ts = 0;
+            f.etag = None;
+            f.last_modified = None;
+            f.last_fetched_at = 0;
+        }
+        storage::save_state_atomic(&state.state_path, &guard)?;
+        guard.podcast_feeds.clone()
+    };
+
+    let dir = state.app_data_dir.clone();
+    let empty_cache = crate::sources::podcast::PodcastCache::default();
+    let cache_to_save = empty_cache.clone();
+    tokio::task::spawn_blocking(move || {
+        crate::sources::podcast::save_cache_atomic(&dir, &cache_to_save)
+    })
+    .await
+    .map_err(|e| format!("清空播客缓存失败: {}", e))??;
+
+    Ok(build_podcast_overview(&feeds, &empty_cache))
+}
+
+#[tauri::command]
+pub async fn clear_podcast_feeds(
+    state: State<'_, AppState>,
+) -> Result<crate::models::PodcastOverview, String> {
+    {
+        let mut guard = state.persisted.lock().await;
+        guard.podcast_feeds.clear();
+        storage::save_state_atomic(&state.state_path, &guard)?;
+    }
+
+    let dir = state.app_data_dir.clone();
+    tokio::task::spawn_blocking(move || {
+        crate::sources::podcast::save_cache_atomic(&dir, &crate::sources::podcast::PodcastCache::default())
+    })
+    .await
+    .map_err(|e| format!("清空播客缓存失败: {}", e))??;
+
+    Ok(crate::models::PodcastOverview {
+        feeds: Vec::new(),
+        recent_items: Vec::new(),
+    })
+}
+
+#[tauri::command]
 pub async fn remove_podcast_feed(
     state: State<'_, AppState>,
     feed_id: String,
@@ -1720,6 +1829,9 @@ pub async fn resolve_podcast_audio(
     let url = audio_url.trim().to_string();
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         return Err("播客音频地址无效".to_string());
+    }
+    if crate::sources::podcast::is_image_url(&url) {
+        return Err("该条目的媒体链接是图片而非音频流，请刷新订阅源后重试".to_string());
     }
     let fallback_proxy = {
         let guard = state.persisted.lock().await;

@@ -19,6 +19,7 @@ export interface FavoritesPanelHandlers {
   onToggleFavorite: (item: Track) => void;
   onAddToQueue: (item: Track) => void;
   onRemoveHistory: (item: Track) => void;
+  onClearFavorites: () => void;
   onClearHistory: () => void;
   getRowState: (videoId: string) => RowState;
   isFav: (videoId: string) => boolean;
@@ -55,7 +56,7 @@ export class FavoritesPanel {
           <button class="rp-fav-tab" data-tab="recent" type="button">${ICON_HISTORY}<span>最近 (0)</span></button>
         </div>
         <span class="rp-spacer"></span>
-        <button class="rp-btn rp-hclear" type="button" title="清空最近播放历史" style="display:none">${ICON_TRASH}</button>
+        <button class="rp-btn rp-hclear" type="button" title="清空全部收藏">${ICON_TRASH}</button>
         <button class="rp-btn rp-fclose" type="button" title="关闭">${ICON_X}</button>
       </div>
       <div class="rp-list-searchwrap" style="display:none">
@@ -81,7 +82,13 @@ export class FavoritesPanel {
   private bindEvents(): void {
     this.favTabBtn.addEventListener('click', () => this.switchTab('fav'));
     this.recentTabBtn.addEventListener('click', () => this.switchTab('recent'));
-    this.clearBtn.addEventListener('click', () => this.handlers.onClearHistory());
+    this.clearBtn.addEventListener('click', () => {
+      if (this.activeTab === 'fav') {
+        this.handlers.onClearFavorites();
+      } else {
+        this.handlers.onClearHistory();
+      }
+    });
     this.el.querySelector('.rp-fclose')!.addEventListener('click', () => this.handlers.onClose());
 
     this.searchInputEl.addEventListener('input', () => {
@@ -100,6 +107,7 @@ export class FavoritesPanel {
       }
       this.searchQuery = nextQ;
       this.renderCurrentList();
+      this.listEl.scrollTop = 0;
       this.handlers.onLayoutChanged?.();
     });
 
@@ -115,6 +123,7 @@ export class FavoritesPanel {
           e.stopPropagation();
           this.resetFilter();
           this.renderCurrentList();
+          this.listEl.scrollTop = 0;
           this.handlers.onLayoutChanged?.();
         } else {
           this.searchInputEl.blur();
@@ -125,6 +134,7 @@ export class FavoritesPanel {
     this.searchClearBtn.addEventListener('click', () => {
       this.resetFilter();
       this.renderCurrentList();
+      this.listEl.scrollTop = 0;
       this.handlers.onLayoutChanged?.();
       this.searchInputEl.focus();
     });
@@ -135,6 +145,7 @@ export class FavoritesPanel {
     this.activeTab = next;
     this.resetFilter();
     this.renderCurrentList();
+    this.listEl.scrollTop = 0;
     this.handlers.onLayoutChanged?.();
   }
 
@@ -168,10 +179,11 @@ export class FavoritesPanel {
 
     this.favTabBtn.classList.toggle('rp-active', this.activeTab === 'fav');
     this.recentTabBtn.classList.toggle('rp-active', this.activeTab === 'recent');
-    this.clearBtn.style.display = this.activeTab === 'recent' && histCount > 0 ? '' : 'none';
-
     const baseList = this.activeTab === 'fav' ? this.lastFavorites : this.lastHistory;
     const hasItems = baseList.length > 0;
+    this.clearBtn.style.display = '';
+    this.clearBtn.title = this.activeTab === 'fav' ? '清空全部收藏' : '清空最近播放历史';
+    this.clearBtn.disabled = !hasItems;
     this.searchWrapEl.style.display = hasItems ? 'flex' : 'none';
 
     const q = this.searchQuery.trim();

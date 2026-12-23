@@ -2,6 +2,27 @@
 
 All notable changes to **柴音音 (`radio_player`)** are documented in this file.
 
+## [1.4.1] - 2026-12-23
+
+### Fixed
+- **修复 RSSHub YouTube 列表等订阅源误把封面图当作音频流播放报错**：
+  - `src-tauri/src/sources/podcast.rs` 解析 RSS/Atom `<enclosure>` 时新增 MIME 与图片扩展名过滤（`is_playable_enclosure` / `is_image_url`），避免 RSSHub 等第三方 YouTube/B站 RSS 源因附带 `image/jpeg` 封面图而被误判为 `source: "podcast"` 并触发音频流播放失败。
+  - 扩展 YouTube 视频 ID 提取规则（支持 `live/`、`embed/`、`i.ytimg.com/vi/`），`guess_kind` 识别 RSSHub `/youtube/` 路径。
+  - 启动加载 `state.json` 及读取 `podcast_cache.json` 时自动自愈存量误判记录（含队列/收藏/最近历史/单集缓存），并修正代理路由：优先采用上游有效音视频 `Content-Type`，拒绝 `image/*` 与 `text/html`（返回 415）并补充诊断日志。
+  - RSS 刷新超时放宽至 18s、并发限制调整为 3、瞬态网络/解码错误增加 1 次轻量重试。
+
+### Added
+- **播客「全部订阅」行内删除按钮**：订阅列表中每行右侧新增垃圾桶删除按钮（带二次确认与完整 URL 悬停提示），无需再点进节目详情才能取消订阅。
+- **全列表清空功能补齐**：
+  - 新增 `clear_local_library`、`clear_podcast_cache`、`clear_podcast_feeds`、`remove_local_tracks` 后端命令及对应前端交互。
+  - 为**收藏弹窗-收藏 Tab**、**搜索结果/作者作品排序条**、**本地曲库工具栏**、**播客-最近更新（清空单集缓存）**及**播客-全部订阅（清空全部订阅）**补齐清空按钮，并与队列弹窗统一空态禁用状态。
+- **应用内主题风格确认弹层**：
+  - 新增 `src/components/confirm-dialog.ts`，将全部删除与清空确认替换为当前卡片内主题色弹层（支持 Esc/Enter 键捕获与遮罩取消），彻底解决原生 `window.confirm` 弹在屏幕中央并导致主面板失焦隐藏的问题。
+- **本地曲库按文件夹分组管理**：
+  - 本地 Tab 升级为 **`按文件夹` / `全部曲目`** 双视角；导入文件夹自动按直接父目录分组展示（同名叶文件夹自动补上一级目录名消歧），支持点击进入文件夹详情、单文件夹全播、批量移除文件夹（不删原文件）及跨文件夹筛选。
+- **列表切换滚动条复位**：
+  - 切换播客/单集、SubTab、本地文件夹、搜索/筛选词及清空结果后自动重置列表滚动位置至顶部。
+
 ## [1.4.0] - 2026-12-23
 
 ### Added

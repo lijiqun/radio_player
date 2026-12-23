@@ -79,11 +79,13 @@ export const ipc = {
   pickLocalFolder: () => invoke<LocalImportResult>('pick_local_folder'),
   importLocalPaths: (paths: string[]) => invoke<LocalImportResult>('import_local_paths', { paths }),
   removeLocalTrack: (videoId: string) => invoke<Track[]>('remove_local_track', { videoId }),
+  removeLocalTracks: (videoIds: string[]) => invoke<Track[]>('remove_local_tracks', { videoIds }),
   checkLocalMissing: () => invoke<string[]>('check_local_missing'),
   pruneLocalMissing: () => invoke<LocalImportResult>('prune_local_missing'),
   resolveLocalAudio: (localPath: string) =>
     invoke<DirectAudioStream>('resolve_local_audio', { localPath }),
   revealLocalFile: (localPath: string) => invoke<void>('reveal_local_file', { localPath }),
+  clearLocalLibrary: () => invoke<number>('clear_local_library'),
   getPodcastOverview: () => invoke<PodcastOverview>('get_podcast_overview'),
   getPodcastFeedEpisodes: (feedId: string) =>
     invoke<PodcastEpisodeItem[]>('get_podcast_feed_episodes', { feedId }),
@@ -93,6 +95,8 @@ export const ipc = {
     invoke<PodcastOverview>('subscribe_podcast_input', { input }),
   refreshPodcasts: (feedId: string | null, force: boolean) =>
     invoke<PodcastRefreshResult>('refresh_podcasts', { feedId, force }),
+  clearPodcastCache: () => invoke<PodcastOverview>('clear_podcast_cache'),
+  clearPodcastFeeds: () => invoke<PodcastOverview>('clear_podcast_feeds'),
   removePodcastFeed: (feedId: string) =>
     invoke<PodcastOverview>('remove_podcast_feed', { feedId }),
   pickOpmlFile: () => invoke<OpmlCandidate[]>('pick_opml_file'),

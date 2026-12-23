@@ -34,6 +34,7 @@ export class QueuePanel {
   el: HTMLElement;
   private titleEl: HTMLElement;
   private modeBtn: HTMLButtonElement;
+  private clearBtn: HTMLButtonElement;
   private searchWrapEl: HTMLElement;
   private searchInputEl: HTMLInputElement;
   private searchClearBtn: HTMLButtonElement;
@@ -71,6 +72,7 @@ export class QueuePanel {
     `;
     this.titleEl = this.el.querySelector('.rp-qtitle')!;
     this.modeBtn = this.el.querySelector('.rp-qmode')!;
+    this.clearBtn = this.el.querySelector('.rp-qclear')!;
     this.searchWrapEl = this.el.querySelector('.rp-list-searchwrap')!;
     this.searchInputEl = this.el.querySelector('.rp-list-q')!;
     this.searchClearBtn = this.el.querySelector('.rp-list-qclear')!;
@@ -82,7 +84,7 @@ export class QueuePanel {
 
   private bindEvents(): void {
     this.modeBtn.addEventListener('click', () => this.handlers.onCycleMode());
-    this.el.querySelector('.rp-qclear')!.addEventListener('click', () => this.handlers.onClearAll());
+    this.clearBtn.addEventListener('click', () => this.handlers.onClearAll());
     this.el.querySelector('.rp-qclose')!.addEventListener('click', () => this.handlers.onClose());
 
     this.searchInputEl.addEventListener('input', () => {
@@ -100,6 +102,7 @@ export class QueuePanel {
       }
       this.searchQuery = nextQ;
       this.renderCurrentList();
+      this.listEl.scrollTop = 0;
       this.handlers.onLayoutChanged?.();
     });
 
@@ -115,6 +118,7 @@ export class QueuePanel {
           e.stopPropagation();
           this.resetFilter();
           this.renderCurrentList();
+          this.listEl.scrollTop = 0;
           this.handlers.onLayoutChanged?.();
         } else {
           this.searchInputEl.blur();
@@ -125,6 +129,7 @@ export class QueuePanel {
     this.searchClearBtn.addEventListener('click', () => {
       this.resetFilter();
       this.renderCurrentList();
+      this.listEl.scrollTop = 0;
       this.handlers.onLayoutChanged?.();
       this.searchInputEl.focus();
     });
@@ -166,6 +171,7 @@ export class QueuePanel {
     this.modeBtn.innerHTML = meta.icon;
     this.modeBtn.title = `播放模式：${meta.label}（点击切换）`;
     this.titleEl.innerHTML = `${ICON_LIST}队列 (${queue.length})`;
+    this.clearBtn.disabled = queue.length === 0;
     this.searchWrapEl.style.display = queue.length > 0 ? 'flex' : 'none';
 
     const q = this.searchQuery.trim();

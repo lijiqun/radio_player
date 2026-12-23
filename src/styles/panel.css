@@ -51,6 +51,8 @@ body {
 .rp-popup-slot > .rp-card > .rp-ep-searchwrap,
 .rp-popup-slot > .rp-card > .rp-list-searchwrap,
 .rp-popup-slot > .rp-card > .rp-local-toolbar,
+.rp-popup-slot > .rp-card > .rp-local-subtabs,
+.rp-popup-slot > .rp-card > .rp-local-dirbar,
 .rp-popup-slot > .rp-card > .rp-sortbar,
 .rp-popup-slot > .rp-card > .rp-swatchgrid {
   flex: 0 0 auto;
@@ -764,6 +766,58 @@ body {
   padding: 4px 8px;
 }
 
+.rp-local-clear {
+  margin-left: auto;
+  width: 26px;
+  height: 26px;
+}
+
+.rp-local-subtabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  margin: 4px 12px 2px;
+  padding: 2px;
+  background: var(--ytj-bg-chip);
+  border: 1px solid var(--ytj-border);
+  border-radius: 6px;
+}
+
+.rp-local-dirbar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 12px 2px;
+}
+
+.rp-local-dirtitle {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rp-folder-ico {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ytj-bg-chip);
+  color: var(--ytj-accent-tx);
+  border: 1px solid var(--ytj-border);
+}
+
+.rp-folder-ico svg {
+  width: 14px;
+  height: 14px;
+}
+
 .rp-local-btn svg {
   width: 12px;
   height: 12px;
@@ -802,6 +856,23 @@ body {
 }
 
 .rp-pod-refresh {
+  width: 26px;
+  height: 26px;
+}
+
+.rp-pod-subrow {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0 12px 4px;
+}
+
+.rp-pod-subrow .rp-pod-subtabs {
+  flex: 1 1 auto;
+  margin: 0;
+}
+
+.rp-pod-clear {
   width: 26px;
   height: 26px;
 }
@@ -864,6 +935,8 @@ body {
 
 .rp-card.rp-settings-open .rp-src-tabs,
 .rp-card.rp-settings-open .rp-local-toolbar,
+.rp-card.rp-settings-open .rp-local-subtabs,
+.rp-card.rp-settings-open .rp-local-dirbar,
 .rp-card.rp-settings-open .rp-local-searchwrap,
 .rp-card.rp-settings-open .rp-local-list,
 .rp-card.rp-settings-open .rp-podcast-pane {
@@ -1066,7 +1139,12 @@ body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 140px;
+  max-width: 112px;
+}
+
+.rp-sort-clear {
+  width: 22px;
+  height: 22px;
 }
 
 /* 列表区与缩略图 */
@@ -1610,6 +1688,93 @@ body {
 
 .rp-orb.rp-cur {
   outline-color: var(--ytj-accent);
+}
+
+/* 应用内主题风格确认弹层（严丝合缝贴合当前面板卡片，绝不触发窗口失焦隐藏） */
+.rp-card.rp-confirm-open {
+  min-height: 148px;
+}
+
+.rp-confirm-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  background: rgba(0, 0, 0, 0.45);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+}
+
+.rp-confirm-box {
+  width: 100%;
+  max-width: 286px;
+  padding: 13px 14px 12px;
+  border-radius: calc(var(--ytj-radius) - 2px);
+  background: var(--ytj-surface);
+  border: var(--ytj-panel-border);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+  color: var(--ytj-fg);
+}
+
+.rp-confirm-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ytj-fg);
+  margin-bottom: 6px;
+}
+
+.rp-confirm-msg {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ytj-fg-soft);
+  word-break: break-word;
+  margin-bottom: 12px;
+}
+
+.rp-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.rp-confirm-btn {
+  border: 1px solid var(--ytj-border-strong);
+  border-radius: var(--ytj-btn-radius);
+  padding: 5px 12px;
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.12s, opacity 0.12s;
+}
+
+.rp-confirm-cancel {
+  background: var(--ytj-bg-chip);
+  color: var(--ytj-fg-soft);
+}
+
+.rp-confirm-cancel:hover {
+  background: var(--ytj-bg-chip-hover);
+  color: var(--ytj-fg);
+}
+
+.rp-confirm-ok {
+  background: var(--ytj-accent);
+  border-color: transparent;
+  color: #fff;
+  font-weight: 600;
+}
+
+.rp-confirm-ok:hover {
+  opacity: 0.9;
+}
+
+.rp-confirm-ok.rp-danger {
+  background: var(--ytj-toast-err-bg);
+  border-color: transparent;
+  color: #fff;
 }
 
 /* 三色轻量 Toast */

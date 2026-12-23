@@ -13,6 +13,8 @@ import {
   ICON_X,
 } from '../utils/icons';
 import { appendTrackHighlightedText, searchTracks } from '../utils/track-search';
+import { groupLocalTracksByFolder } from '../utils/local-folders';
+import { showConfirm } from './confirm-dialog';
 import { PodcastPane } from './podcast-pane';
 import { showToast } from './toast';
 
@@ -61,6 +63,8 @@ export interface SearchPanelHandlers {
   onPickLocalFolder: () => Promise<void>;
   onPlayAllLocal: (items: Track[]) => void;
   onRemoveLocalTrack: (videoId: string) => Promise<void>;
+  onRemoveLocalTracks: (videoIds: string[]) => Promise<void>;
+  onClearLocalLibrary: () => Promise<void>;
   onPruneLocalMissing: () => Promise<void>;
   onRevealLocalFile: (localPath: string) => Promise<void>;
   onCheckLocalMissing: () => Promise<string[]>;
@@ -85,6 +89,13 @@ export class SearchPanel {
   private localToolbarEl: HTMLElement;
   private localPruneBtn: HTMLButtonElement;
   private localPlayAllBtn: HTMLButtonElement;
+  private localClearBtn: HTMLButtonElement;
+  private localSubtabsEl: HTMLElement;
+  private localFoldersTabBtn: HTMLButtonElement;
+  private localAllTabBtn: HTMLButtonElement;
+  private localDirBarEl: HTMLElement;
+  private localDirTitleEl: HTMLElement;
+  private localDirDelBtn: HTMLButtonElement;
   private localSearchWrapEl: HTMLElement;
   private localSearchInputEl: HTMLInputElement;
   private localSearchClearBtn: HTMLButtonElement;
@@ -105,6 +116,8 @@ export class SearchPanel {
   private localSearchQuery = '';
   private localFiltered: Track[] = [];
   private localMissingIds = new Set<string>();
+  private localSubTab: 'folders' | 'all' = 'folders';
+  private activeLocalDirKey: string | null = null;
   private artistMode = false;
   private artistAuthor = '';
   private searchSort: SearchSort = 'rel';
@@ -144,6 +157,7 @@ export class SearchPanel {
       <div class="rp-sortbar">
         <div class="rp-sort-seg"></div>
         <span class="rp-sort-ctx"></span>
+        <button class="rp-itembtn rp-sort-clear" type="button" title="清空搜索结果">${ICON_TRASH}</button>
       </div>
       <div class="rp-list rp-results"></div>
       <div class="rp-local-toolbar" style="display:none">
@@ -151,6 +165,16 @@ export class SearchPanel {
         <button class="rp-mini-btn rp-local-btn rp-local-pick-dir" type="button">${ICON_FOLDER}<span>导入目录</span></button>
         <button class="rp-mini-btn rp-local-btn rp-local-play-all" type="button" title="按当前列表全部播放">${ICON_PLAY}<span>全播</span></button>
         <button class="rp-mini-btn rp-local-btn rp-local-prune" type="button" title="清理已移动或删除的失效条目" style="display:none">${ICON_TRASH}<span>清理</span></button>
+        <button class="rp-btn rp-local-clear" type="button" title="清空本地曲库">${ICON_TRASH}</button>
+      </div>
+      <div class="rp-local-subtabs" style="display:none">
+        <button class="rp-pod-subtab rp-active" data-ltab="folders" type="button">按文件夹 (0)</button>
+        <button class="rp-pod-subtab" data-ltab="all" type="button">全部曲目 (0)</button>
+      </div>
+      <div class="rp-local-dirbar" style="display:none">
+        <button class="rp-mini-btn rp-local-dirback" type="button">← 返回</button>
+        <span class="rp-local-dirtitle"></span>
+        <button class="rp-itembtn rp-local-dirdel" type="button" title="移除该文件夹">${ICON_TRASH}</button>
       </div>
       <div class="rp-list-searchwrap rp-local-searchwrap" style="display:none">
         <input class="rp-list-q rp-local-q" type="text" placeholder="筛选本地曲目：歌名 / 歌手 / 拼音" autocomplete="off" spellcheck="false" />
@@ -236,6 +260,13 @@ export class SearchPanel {
     this.localToolbarEl = this.el.querySelector('.rp-local-toolbar')!;
     this.localPruneBtn = this.el.querySelector('.rp-local-prune')!;
     this.localPlayAllBtn = this.el.querySelector('.rp-local-play-all')!;
+    this.localClearBtn = this.el.querySelector('.rp-local-clear')!;
+    this.localSubtabsEl = this.el.querySelector('.rp-local-subtabs')!;
+    this.localFoldersTabBtn = this.el.querySelector('[data-ltab="folders"]')!;
+    this.localAllTabBtn = this.el.querySelector('[data-ltab="all"]')!;
+    this.localDirBarEl = this.el.querySelector('.rp-local-dirbar')!;
+    this.localDirTitleEl = this.el.querySelector('.rp-local-dirtitle')!;
+    this.localDirDelBtn = this.el.querySelector('.rp-local-dirdel')!;
     this.localSearchWrapEl = this.el.querySelector('.rp-local-searchwrap')!;
     this.localSearchInputEl = this.el.querySelector('.rp-local-q')!;
     this.localSearchClearBtn = this.el.querySelector('.rp-local-qclear')!;
@@ -278,6 +309,8 @@ export class SearchPanel {
     this.localListEl.style.display = isLocal ? '' : 'none';
     this.podcastPaneEl.style.display = isPodcast ? '' : 'none';
     if (!isLocal) {
+      this.localSubtabsEl.style.display = 'none';
+      this.localDirBarEl.style.display = 'none';
       this.localSearchWrapEl.style.display = 'none';
     }
 
@@ -306,6 +339,7 @@ export class SearchPanel {
         this.syncSourceUI();
         if (next === 'local') {
           this.renderLocalLibrary();
+          this.localListEl.scrollTop = 0;
           void this.handlers.onCheckLocalMissing().then((ids) => this.setLocalMissingIds(ids));
           this.handlers.onLayoutChanged();
           return;
@@ -316,6 +350,7 @@ export class SearchPanel {
           return;
         }
         const q = this.qEl.value.trim();
+        this.listEl.scrollTop = 0;
         if (q) {
           void this.doSearch();
         } else {
@@ -342,9 +377,83 @@ export class SearchPanel {
     this.localPruneBtn.addEventListener('click', () => {
       void this.handlers.onPruneLocalMissing();
     });
+    this.localClearBtn.addEventListener('click', async () => {
+      const library = this.handlers.getLocalLibrary();
+      if (!library.length) return;
+      const ok = await showConfirm({
+        title: '清空本地曲库',
+        message: `确定清空本地曲库（共 ${library.length} 首）吗？不会删除硬盘原文件。`,
+        confirmText: '清空',
+      });
+      if (!ok) return;
+      this.localSearchQuery = '';
+      this.localSearchInputEl.value = '';
+      this.activeLocalDirKey = null;
+      await this.handlers.onClearLocalLibrary();
+      this.localListEl.scrollTop = 0;
+    });
+    this.localFoldersTabBtn.addEventListener('click', () => {
+      if (this.localSubTab === 'folders' && !this.activeLocalDirKey) return;
+      this.localSubTab = 'folders';
+      this.activeLocalDirKey = null;
+      this.localSearchQuery = '';
+      this.localSearchInputEl.value = '';
+      this.renderLocalLibrary();
+      this.localListEl.scrollTop = 0;
+      this.handlers.onLayoutChanged();
+    });
+    this.localAllTabBtn.addEventListener('click', () => {
+      if (this.localSubTab === 'all' && !this.activeLocalDirKey) return;
+      this.localSubTab = 'all';
+      this.activeLocalDirKey = null;
+      this.localSearchQuery = '';
+      this.localSearchInputEl.value = '';
+      this.renderLocalLibrary();
+      this.localListEl.scrollTop = 0;
+      this.handlers.onLayoutChanged();
+    });
+    this.el.querySelector('.rp-local-dirback')!.addEventListener('click', () => {
+      this.activeLocalDirKey = null;
+      this.localSearchQuery = '';
+      this.localSearchInputEl.value = '';
+      this.renderLocalLibrary();
+      this.localListEl.scrollTop = 0;
+      this.handlers.onLayoutChanged();
+    });
+    this.localDirDelBtn.addEventListener('click', async () => {
+      if (!this.activeLocalDirKey) return;
+      const groups = groupLocalTracksByFolder(this.handlers.getLocalLibrary());
+      const cur = groups.find((g) => g.key === this.activeLocalDirKey);
+      if (!cur) return;
+      const ok = await showConfirm({
+        title: '移除文件夹',
+        message: `确定从曲库移除「${cur.name}」（共 ${cur.tracks.length} 首）吗？不会删除硬盘原文件。`,
+        confirmText: '移除',
+      });
+      if (!ok) return;
+      this.activeLocalDirKey = null;
+      this.localSearchQuery = '';
+      this.localSearchInputEl.value = '';
+      await this.handlers.onRemoveLocalTracks(cur.tracks.map((t) => t.videoId));
+      this.localListEl.scrollTop = 0;
+    });
+    this.el.querySelector('.rp-sort-clear')!.addEventListener('click', () => {
+      this.qEl.value = '';
+      this.qClearBtn.classList.remove('rp-show');
+      this.artistMode = false;
+      this.artistAuthor = '';
+      this.searchOriginal = [];
+      this.searchRendered = [];
+      this.hasMore = false;
+      this.renderSortBar();
+      this.renderHistory();
+      this.listEl.scrollTop = 0;
+      this.handlers.onLayoutChanged();
+    });
     this.localSearchInputEl.addEventListener('input', () => {
       this.localSearchQuery = this.localSearchInputEl.value;
       this.renderLocalLibrary();
+      this.localListEl.scrollTop = 0;
       this.handlers.onLayoutChanged();
     });
     this.localSearchInputEl.addEventListener('keydown', (e) => {
@@ -358,6 +467,7 @@ export class SearchPanel {
         this.localSearchQuery = '';
         this.localSearchInputEl.value = '';
         this.renderLocalLibrary();
+        this.localListEl.scrollTop = 0;
         this.handlers.onLayoutChanged();
       }
     });
@@ -365,6 +475,7 @@ export class SearchPanel {
       this.localSearchQuery = '';
       this.localSearchInputEl.value = '';
       this.renderLocalLibrary();
+      this.localListEl.scrollTop = 0;
       this.handlers.onLayoutChanged();
       this.localSearchInputEl.focus();
     });
@@ -890,13 +1001,39 @@ export class SearchPanel {
   renderLocalLibrary(): void {
     const library = this.handlers.getLocalLibrary();
     const isLocalTab = this.handlers.getSource() === 'local';
-    this.localSearchWrapEl.style.display = isLocalTab && library.length > 0 ? 'flex' : 'none';
+    const groups = groupLocalTracksByFolder(library);
+    const folderNameById = new Map<string, string>();
+    for (const g of groups) {
+      for (const t of g.tracks) {
+        folderNameById.set(t.videoId, g.name);
+      }
+    }
+
+    let activeGroup = this.activeLocalDirKey
+      ? groups.find((g) => g.key === this.activeLocalDirKey) || null
+      : null;
+    if (!activeGroup) {
+      this.activeLocalDirKey = null;
+    }
+
     this.localPlayAllBtn.disabled = library.length === 0;
+    this.localClearBtn.disabled = library.length === 0;
 
     const missingCount = library.filter((t) => this.localMissingIds.has(t.videoId)).length;
     this.localPruneBtn.style.display = missingCount > 0 ? 'inline-flex' : 'none';
     const pruneSpan = this.localPruneBtn.querySelector('span');
     if (pruneSpan) pruneSpan.textContent = `清理(${missingCount})`;
+
+    this.localFoldersTabBtn.textContent = `按文件夹 (${groups.length})`;
+    this.localAllTabBtn.textContent = `全部曲目 (${library.length})`;
+    this.localFoldersTabBtn.classList.toggle('rp-active', this.localSubTab === 'folders');
+    this.localAllTabBtn.classList.toggle('rp-active', this.localSubTab === 'all');
+
+    const showFolderOverview = isLocalTab && library.length > 0 && this.localSubTab === 'folders' && !activeGroup;
+    const showDirBar = isLocalTab && !!activeGroup;
+    this.localSubtabsEl.style.display = isLocalTab && library.length > 0 && !activeGroup ? 'grid' : 'none';
+    this.localDirBarEl.style.display = showDirBar ? 'flex' : 'none';
+    this.localSearchWrapEl.style.display = isLocalTab && library.length > 0 ? 'flex' : 'none';
 
     const q = this.localSearchQuery.trim();
     this.localSearchClearBtn.classList.toggle('rp-show', !!q);
@@ -912,9 +1049,121 @@ export class SearchPanel {
       return;
     }
 
-    const results = searchTracks(library, q);
+    if (showFolderOverview) {
+      this.localSearchInputEl.placeholder = '筛选文件夹：名称 / 路径 / 曲目';
+      const ql = q.toLowerCase();
+      const matchedGroups = q
+        ? groups.filter((g) => {
+            if (
+              g.name.toLowerCase().includes(ql) ||
+              g.dirPath.toLowerCase().includes(ql)
+            ) {
+              return true;
+            }
+            return searchTracks(g.tracks, q).length > 0;
+          })
+        : groups;
+
+      this.localFiltered = matchedGroups.flatMap((g) => g.tracks);
+      this.localMatchStatEl.textContent = q ? `${matchedGroups.length}/${groups.length}` : '';
+
+      if (!matchedGroups.length) {
+        const empty = document.createElement('div');
+        empty.className = 'rp-status';
+        empty.textContent = '未找到匹配的文件夹或曲目';
+        this.localListEl.appendChild(empty);
+        return;
+      }
+
+      const frag = document.createDocumentFragment();
+      for (const g of matchedGroups) {
+        const missCnt = g.tracks.filter((t) => this.localMissingIds.has(t.videoId)).length;
+        const row = document.createElement('div');
+        row.className = 'rp-item rp-folder-row';
+        row.title = g.dirPath || g.name;
+
+        const ico = document.createElement('span');
+        ico.className = 'rp-folder-ico';
+        ico.innerHTML = ICON_FOLDER;
+
+        const main = document.createElement('div');
+        main.className = 'rp-itemmain';
+        const title = document.createElement('div');
+        title.className = 'rp-itemtitle';
+        title.textContent = g.name;
+        const sub = document.createElement('div');
+        sub.className = 'rp-itemsub';
+        const parts = [`${g.tracks.length} 首`];
+        if (missCnt > 0) parts.push(`失效 ${missCnt} 首`);
+        sub.textContent = parts.join(' · ');
+        main.appendChild(title);
+        main.appendChild(sub);
+
+        const playBtn = document.createElement('button');
+        playBtn.className = 'rp-itembtn';
+        playBtn.type = 'button';
+        playBtn.innerHTML = ICON_PLAY;
+        playBtn.title = '播放该文件夹';
+        playBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const valid = g.tracks.filter((t) => !this.localMissingIds.has(t.videoId));
+          if (!valid.length) {
+            showToast('该文件夹没有可播放的音频', 'info');
+            return;
+          }
+          this.handlers.onPlayAllLocal(valid);
+        });
+
+        const delBtn = document.createElement('button');
+        delBtn.className = 'rp-itembtn';
+        delBtn.type = 'button';
+        delBtn.innerHTML = ICON_TRASH;
+        delBtn.title = '移除该文件夹';
+        delBtn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          const ok = await showConfirm({
+            title: '移除文件夹',
+            message: `确定从曲库移除「${g.name}」（共 ${g.tracks.length} 首）吗？不会删除硬盘原文件。`,
+            confirmText: '移除',
+          });
+          if (!ok) return;
+          await this.handlers.onRemoveLocalTracks(g.tracks.map((t) => t.videoId));
+        });
+
+        row.appendChild(ico);
+        row.appendChild(main);
+        row.appendChild(playBtn);
+        row.appendChild(delBtn);
+        row.addEventListener('click', () => {
+          this.activeLocalDirKey = g.key;
+          this.localSearchQuery = '';
+          this.localSearchInputEl.value = '';
+          this.renderLocalLibrary();
+          this.localListEl.scrollTop = 0;
+          this.handlers.onLayoutChanged();
+        });
+        frag.appendChild(row);
+      }
+      this.localListEl.appendChild(frag);
+      return;
+    }
+
+    let sourceList: Track[];
+    let showFolderInSub = false;
+    if (activeGroup) {
+      this.localDirTitleEl.textContent = `${activeGroup.name} (${activeGroup.tracks.length})`;
+      this.localDirTitleEl.title = activeGroup.dirPath || activeGroup.name;
+      this.localSearchInputEl.placeholder = '筛选当前文件夹：歌名 / 歌手 / 拼音';
+      sourceList = activeGroup.tracks;
+    } else {
+      this.localSearchInputEl.placeholder = '筛选本地曲目：歌名 / 歌手 / 拼音';
+      sourceList = library;
+      showFolderInSub = groups.length > 1;
+    }
+
+    const results = searchTracks(sourceList, q);
     this.localFiltered = results.map((r) => r.track);
-    this.localMatchStatEl.textContent = q ? `${results.length}/${library.length}` : '';
+    this.localMatchStatEl.textContent = q ? `${results.length}/${sourceList.length}` : '';
 
     if (!results.length) {
       const empty = document.createElement('div');
@@ -947,17 +1196,20 @@ export class SearchPanel {
 
       const sub = document.createElement('div');
       sub.className = 'rp-itemsub';
+      const folderTag = showFolderInSub ? folderNameById.get(it.videoId) || '' : '';
       if (missing) {
         const badge = document.createElement('span');
         badge.className = 'rp-badge-missing';
         badge.textContent = '已失效';
         sub.appendChild(badge);
+        if (folderTag) sub.appendChild(document.createTextNode(` · ${folderTag}`));
         if (it.channel) sub.appendChild(document.createTextNode(` · ${it.channel}`));
       } else {
         const parts: string[] = [];
         if (st === 'loading') parts.push('加载中…');
         else if (st === 'playing') parts.push('正在播放');
         else if (st === 'queued') parts.push('已在队列');
+        if (folderTag) parts.push(folderTag);
         if (it.channel) parts.push(it.channel);
         if (it.duration) parts.push(it.duration);
         sub.textContent = parts.join(' · ');
@@ -1059,6 +1311,7 @@ export class SearchPanel {
     this.hasMore = false;
     this.renderSortBar();
     this.renderSkeleton();
+    this.listEl.scrollTop = 0;
     this.goBtn.disabled = true;
 
     try {
@@ -1120,6 +1373,7 @@ export class SearchPanel {
     this.hasMore = false;
     this.renderSortBar();
     this.renderSkeleton();
+    this.listEl.scrollTop = 0;
 
     loader()
       .then((items) => {
@@ -1159,10 +1413,16 @@ export class SearchPanel {
     clearBtn.className = 'rp-itembtn';
     clearBtn.innerHTML = ICON_TRASH;
     clearBtn.title = '清空搜索历史';
-    clearBtn.addEventListener('click', () => {
-      if (!window.confirm('确定清空全部搜索历史吗？')) return;
+    clearBtn.addEventListener('click', async () => {
+      const ok = await showConfirm({
+        title: '清空搜索历史',
+        message: '确定清空全部搜索历史吗？',
+        confirmText: '清空',
+      });
+      if (!ok) return;
       this.handlers.onSaveHistory([]);
       this.renderHistory();
+      this.listEl.scrollTop = 0;
       this.handlers.onLayoutChanged();
     });
     hh.appendChild(label);

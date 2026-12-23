@@ -142,6 +142,43 @@ pub fn set_last_session(state: &mut PersistedState, item: Option<Track>, ts: u64
     state.last_session = item.map(|i| LastSession { item: i, ts });
 }
 
+pub fn repair_persisted_state(state: &mut PersistedState) -> bool {
+    let mut dirty = false;
+    for t in &mut state.queue {
+        if crate::sources::podcast::repair_track(t) {
+            dirty = true;
+        }
+    }
+    for t in &mut state.favorites {
+        if crate::sources::podcast::repair_track(t) {
+            dirty = true;
+        }
+    }
+    for t in &mut state.recent_history {
+        if crate::sources::podcast::repair_track(t) {
+            dirty = true;
+        }
+    }
+    if let Some(ref mut ls) = state.last_session {
+        if crate::sources::podcast::repair_track(&mut ls.item) {
+            dirty = true;
+        }
+    }
+    for f in &mut state.podcast_feeds {
+        if f.kind == "rss" {
+            let guessed = crate::sources::podcast::guess_kind(&f.feed_url, "");
+            if guessed != "rss" {
+                f.kind = guessed.to_string();
+                f.etag = None;
+                f.last_modified = None;
+                f.last_fetched_at = 0;
+                dirty = true;
+            }
+        }
+    }
+    dirty
+}
+
 pub fn apply_duration_to_lists(state: &mut PersistedState, video_id: &str, duration: &str) -> bool {
     let mut dirty = false;
     for t in &mut state.queue {

@@ -1,6 +1,7 @@
 import './styles/themes.css';
 import './styles/panel.css';
 import { listen, emit } from '@tauri-apps/api/event';
+import { dismissConfirm, showConfirm } from './components/confirm-dialog';
 import { PlayerDock } from './components/dock';
 import { EpisodesPanel } from './components/episodes-panel';
 import { FavoritesPanel } from './components/favorites-panel';
@@ -247,6 +248,7 @@ function setPopup(next: ActivePopup, skipResize = false): void {
 }
 
 function resetPanelOverlaysSilent(): void {
+  dismissConfirm();
   skinPanel.clearPreview();
   dock.collapseChapters();
   searchPanel.closeOverlays();
@@ -545,7 +547,12 @@ async function bootstrap(): Promise<void> {
       }
     },
     onClearProgress: async () => {
-      if (!window.confirm('清空所有曲目与合集的断点续播进度吗？')) return;
+      const ok = await showConfirm({
+        title: '清空播放进度',
+        message: '清空所有曲目与合集的断点续播进度吗？',
+        confirmText: '清空',
+      });
+      if (!ok) return;
       const n = await ipc.clearAllProgress();
       state.progressMap = {};
       state.collectionProgress = {};
@@ -601,6 +608,28 @@ async function bootstrap(): Promise<void> {
       state.localLibrary = await ipc.removeLocalTrack(videoId);
       searchPanel.renderLocalLibrary();
       scheduleResize();
+    },
+    onRemoveLocalTracks: async (videoIds) => {
+      try {
+        state.localLibrary = await ipc.removeLocalTracks(videoIds);
+        searchPanel.renderLocalLibrary();
+        scheduleResize();
+        showToast('已移除该文件夹', 'info');
+      } catch (e) {
+        showToast(`移除文件夹失败：${String(e)}`, 'error');
+      }
+    },
+    onClearLocalLibrary: async () => {
+      try {
+        await ipc.clearLocalLibrary();
+        state.localLibrary = [];
+        searchPanel.setLocalMissingIds([]);
+        searchPanel.renderLocalLibrary();
+        scheduleResize();
+        showToast('已清空本地曲库', 'info');
+      } catch (e) {
+        showToast(`清空本地曲库失败：${String(e)}`, 'error');
+      }
     },
     onPruneLocalMissing: async () => {
       const res = await ipc.pruneLocalMissing();
@@ -669,9 +698,14 @@ async function bootstrap(): Promise<void> {
       refreshAllViews();
     },
     onToggleFav: (item) => toggleFavoriteItem(item),
-    onClearAll: () => {
+    onClearAll: async () => {
       if (!state.queue.length) return;
-      if (!window.confirm(`确定清空播放队列（共 ${state.queue.length} 首）吗？`)) return;
+      const ok = await showConfirm({
+        title: '清空队列',
+        message: `确定清空播放队列（共 ${state.queue.length} 首）吗？`,
+        confirmText: '清空',
+      });
+      if (!ok) return;
       state.queue = [];
       state.qIndex = -1;
       queuePanel.resetFilter();
@@ -729,9 +763,30 @@ async function bootstrap(): Promise<void> {
       refreshAllViews();
       scheduleResize();
     },
-    onClearHistory: () => {
+    onClearFavorites: async () => {
+      if (!state.favorites.length) return;
+      const ok = await showConfirm({
+        title: '清空全部收藏',
+        message: `确定清空全部收藏（共 ${state.favorites.length} 首）吗？`,
+        confirmText: '清空',
+      });
+      if (!ok) return;
+      state.favorites = [];
+      favPanel.resetFilter();
+      void ipc.saveFavorites([]);
+      syncListsToPet();
+      refreshAllViews();
+      scheduleResize();
+      showToast('已清空全部收藏', 'info');
+    },
+    onClearHistory: async () => {
       if (!(state.recentHistory || []).length) return;
-      if (!window.confirm(`确定清空最近播放历史（共 ${state.recentHistory.length} 首）吗？`)) return;
+      const ok = await showConfirm({
+        title: '清空最近播放历史',
+        message: `确定清空最近播放历史（共 ${state.recentHistory.length} 首）吗？`,
+        confirmText: '清空',
+      });
+      if (!ok) return;
       state.recentHistory = [];
       favPanel.resetFilter();
       void ipc.saveRecentHistory([]);

@@ -16,8 +16,9 @@ pub const MAX_EPISODES_PER_FEED: usize = 100;
 pub const RECENT_TIMELINE_LIMIT: usize = 50;
 pub const REFRESH_COOLDOWN_SECS: u64 = 1800;
 
-static RE_YT_ID: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?:[?&]v=|youtu\.be/|shorts/)([\w-]{11})").unwrap());
+static RE_YT_ID: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?:[?&]v=|youtu\.be/|shorts/|live/|embed/|i\.ytimg\.com/vi/)([\w-]{11})").unwrap()
+});
 static RE_BVID: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"(BV[0-9A-Za-z]{10})").unwrap());
 static RE_HTML_TAG: Lazy<Regex> = Lazy::new(|| Regex::new(r"<[^>]+>").unwrap());
@@ -303,9 +304,56 @@ fn child_attr(node: Node<'_, '_>, local_name: &str, attr: &str) -> String {
         .unwrap_or_default()
 }
 
-fn guess_kind(feed_url: &str, xml_hint: &str) -> &'static str {
+pub fn is_image_url(url: &str) -> bool {
+    let base = url
+        .trim()
+        .split('#')
+        .next()
+        .unwrap_or("")
+        .split('?')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    [
+        ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".svg", ".avif", ".ico",
+    ]
+    .iter()
+    .any(|ext| base.ends_with(ext))
+}
+
+pub fn is_playable_enclosure(url: &str, mime_type: &str) -> bool {
+    let u = url.trim();
+    if u.is_empty() {
+        return false;
+    }
+    let mt = mime_type
+        .trim()
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    if !mt.is_empty() {
+        if mt.starts_with("audio/") || mt.starts_with("video/") || mt == "application/ogg" {
+            return true;
+        }
+        if mt.starts_with("image/") || mt.starts_with("text/") || mt == "application/pdf" {
+            return false;
+        }
+    }
+    !is_image_url(u)
+}
+
+pub fn extract_yt_id(raw: &str) -> Option<String> {
+    RE_YT_ID.captures(raw).map(|c| c[1].to_string())
+}
+
+pub fn guess_kind(feed_url: &str, xml_hint: &str) -> &'static str {
     let u = feed_url.to_ascii_lowercase();
-    if u.contains("youtube.com/feeds/videos.xml") || xml_hint.contains("yt:videoId") {
+    if u.contains("youtube.com/feeds/videos.xml")
+        || u.contains("/youtube/")
+        || xml_hint.contains("yt:videoId")
+    {
         return "youtube";
     }
     if u.contains("bilibili") || u.contains("/bili/") {
@@ -377,40 +425,76 @@ pub fn parse_feed_xml(
                 .and_then(|n| n.attribute("href"))
                 .unwrap_or("")
                 .to_string();
-            let enc_url = entry
-                .children()
-                .find(|n| {
-                    n.is_element()
-                        && n.tag_name().name() == "link"
-                        && n.attribute("rel") == Some("enclosure")
-                })
-                .and_then(|n| n.attribute("href"))
-                .unwrap_or("")
-                .to_string();
+            let mut enc_url = String::new();
+            let mut img_enc_url = String::new();
+            for link in entry.children().filter(|n| {
+                n.is_element()
+                    && n.tag_name().name() == "link"
+                    && n.attribute("rel") == Some("enclosure")
+            }) {
+                let href = link.attribute("href").unwrap_or("").trim();
+                let ltype = link.attribute("type").unwrap_or("");
+                if href.is_empty() {
+                    continue;
+                }
+                if is_playable_enclosure(href, ltype) {
+                    if enc_url.is_empty() {
+                        enc_url = href.to_string();
+                    }
+                } else if (ltype.to_ascii_lowercase().starts_with("image/") || is_image_url(href))
+                    && img_enc_url.is_empty()
+                {
+                    img_enc_url = href.to_string();
+                }
+            }
             let summary = {
                 let s = child_text(entry, "content");
                 if !s.is_empty() { s } else { child_text(entry, "summary") }
+            };
+            let entry_id = child_text(entry, "id");
+            let ep_thumb = if !img_enc_url.is_empty() {
+                img_enc_url.clone()
+            } else {
+                thumb.clone()
             };
             let yt_vid = {
                 let explicit = child_text(entry, "videoId");
                 if !explicit.is_empty() {
                     explicit
-                } else if is_youtube_url(&link_href) {
-                    RE_YT_ID
-                        .captures(&link_href)
-                        .map(|c| c[1].to_string())
+                } else if is_youtube_url(&link_href) || feed_kind == "youtube" {
+                    extract_yt_id(&link_href)
+                        .or_else(|| extract_yt_id(&entry_id))
+                        .or_else(|| extract_yt_id(&img_enc_url))
                         .unwrap_or_default()
                 } else {
-                    String::new()
+                    extract_yt_id(&img_enc_url).unwrap_or_default()
                 }
             };
             let bvid = RE_BVID
                 .captures(&link_href)
+                .or_else(|| RE_BVID.captures(&entry_id))
                 .or_else(|| RE_BVID.captures(&summary))
                 .map(|c| format!("BV{}", &c[1][2..]))
                 .unwrap_or_default();
 
-            if !yt_vid.is_empty() {
+            if !enc_url.is_empty() {
+                list.push(PodcastEpisodeItem {
+                    video_id: format!("pod:{}", fnv1a_hex(&enc_url)),
+                    title: e_title,
+                    feed_id: feed_id.clone(),
+                    feed_title: title.clone(),
+                    channel: e_author,
+                    duration: String::new(),
+                    duration_secs: 0,
+                    pub_text: relative_pub_text(pub_ts),
+                    pub_ts,
+                    source: "podcast".to_string(),
+                    audio_url: enc_url,
+                    feed_url: feed_url.to_string(),
+                    thumb: ep_thumb,
+                    chapters: extract_chapters_from_text(&summary),
+                });
+            } else if !yt_vid.is_empty() {
                 feed_kind = "youtube".to_string();
                 list.push(PodcastEpisodeItem {
                     video_id: yt_vid,
@@ -425,7 +509,7 @@ pub fn parse_feed_xml(
                     source: "youtube".to_string(),
                     audio_url: String::new(),
                     feed_url: feed_url.to_string(),
-                    thumb: thumb.clone(),
+                    thumb: ep_thumb,
                     chapters: extract_chapters_from_text(&summary),
                 });
             } else if !bvid.is_empty() {
@@ -443,24 +527,7 @@ pub fn parse_feed_xml(
                     source: "bilibili".to_string(),
                     audio_url: String::new(),
                     feed_url: feed_url.to_string(),
-                    thumb: thumb.clone(),
-                    chapters: extract_chapters_from_text(&summary),
-                });
-            } else if !enc_url.is_empty() {
-                list.push(PodcastEpisodeItem {
-                    video_id: format!("pod:{}", fnv1a_hex(&enc_url)),
-                    title: e_title,
-                    feed_id: feed_id.clone(),
-                    feed_title: title.clone(),
-                    channel: e_author,
-                    duration: String::new(),
-                    duration_secs: 0,
-                    pub_text: relative_pub_text(pub_ts),
-                    pub_ts,
-                    source: "podcast".to_string(),
-                    audio_url: enc_url,
-                    feed_url: feed_url.to_string(),
-                    thumb: thumb.clone(),
+                    thumb: ep_thumb,
                     chapters: extract_chapters_from_text(&summary),
                 });
             }
@@ -521,22 +588,49 @@ pub fn parse_feed_xml(
                     if !d.is_empty() { d } else { child_text(item, "summary") }
                 }
             };
+            let mut playable_enc_url = String::new();
+            let mut image_enc_url = String::new();
+            for enc in item
+                .children()
+                .filter(|n| n.is_element() && n.tag_name().name() == "enclosure")
+            {
+                let url = enc.attribute("url").unwrap_or("").trim();
+                let enc_type = enc.attribute("type").unwrap_or("");
+                if url.is_empty() {
+                    continue;
+                }
+                if is_playable_enclosure(url, enc_type) {
+                    if playable_enc_url.is_empty() {
+                        playable_enc_url = url.to_string();
+                    }
+                } else if (enc_type.to_ascii_lowercase().starts_with("image/") || is_image_url(url))
+                    && image_enc_url.is_empty()
+                {
+                    image_enc_url = url.to_string();
+                }
+            }
             let ep_thumb = {
                 let it = child_attr(item, "image", "href");
-                if !it.is_empty() { it } else { thumb.clone() }
+                if !it.is_empty() {
+                    it
+                } else if !image_enc_url.is_empty() {
+                    image_enc_url.clone()
+                } else {
+                    thumb.clone()
+                }
             };
-            let enc_url = item
-                .children()
-                .find(|n| n.is_element() && n.tag_name().name() == "enclosure")
-                .and_then(|n| n.attribute("url"))
-                .map(|s| s.trim().to_string())
-                .unwrap_or_default();
             let dur_secs = parse_duration_str(&child_text(item, "duration"));
 
-            let yt_vid = RE_YT_ID
-                .captures(&i_link)
-                .or_else(|| RE_YT_ID.captures(&i_guid))
-                .map(|c| c[1].to_string())
+            let yt_vid = extract_yt_id(&i_link)
+                .or_else(|| extract_yt_id(&i_guid))
+                .or_else(|| extract_yt_id(&image_enc_url))
+                .or_else(|| {
+                    if feed_kind == "youtube" {
+                        extract_yt_id(&desc)
+                    } else {
+                        None
+                    }
+                })
                 .unwrap_or_default();
             let bvid = RE_BVID
                 .captures(&i_link)
@@ -551,8 +645,12 @@ pub fn parse_feed_xml(
                 .map(|c| format!("BV{}", &c[1][2..]))
                 .unwrap_or_default();
 
-            if !enc_url.is_empty() {
-                let id_basis = if !i_guid.is_empty() { &i_guid } else { &enc_url };
+            if !playable_enc_url.is_empty() {
+                let id_basis = if !i_guid.is_empty() {
+                    &i_guid
+                } else {
+                    &playable_enc_url
+                };
                 list.push(PodcastEpisodeItem {
                     video_id: format!("pod:{}", fnv1a_hex(id_basis)),
                     title: i_title,
@@ -564,7 +662,7 @@ pub fn parse_feed_xml(
                     pub_text: relative_pub_text(pub_ts),
                     pub_ts,
                     source: "podcast".to_string(),
-                    audio_url: enc_url,
+                    audio_url: playable_enc_url,
                     feed_url: feed_url.to_string(),
                     thumb: ep_thumb,
                     chapters: extract_chapters_from_text(&desc),
@@ -707,7 +805,7 @@ async fn send_fetch_once(
     etag: Option<&str>,
     last_modified: Option<&str>,
 ) -> Result<FetchResult, String> {
-    let client = build_http_client(proxy, 10)?;
+    let client = build_http_client(proxy, 18)?;
     let mut req = client
         .get(url)
         .header("Accept", "application/rss+xml, application/atom+xml, application/xml, text/xml, text/html;q=0.9, */*;q=0.8");
@@ -746,28 +844,52 @@ async fn send_fetch_once(
     })
 }
 
+fn is_transient_fetch_error(err: &str) -> bool {
+    let low = err.to_ascii_lowercase();
+    low.contains("error sending request")
+        || low.contains("error decoding response body")
+        || low.contains("timed out")
+        || low.contains("timeout")
+        || low.contains("connection reset")
+        || low.contains("broken pipe")
+}
+
 pub async fn fetch_text_smart(
     url: &str,
     fallback_proxy: Option<&str>,
     etag: Option<&str>,
     last_modified: Option<&str>,
 ) -> Result<FetchResult, String> {
-    if is_youtube_url(url) {
-        send_fetch_once(url, fallback_proxy, etag, last_modified).await
+    let prefer_proxy = is_youtube_url(url);
+    let first_err = if prefer_proxy {
+        match send_fetch_once(url, fallback_proxy, etag, last_modified).await {
+            Ok(res) => return Ok(res),
+            Err(e) => e,
+        }
     } else {
         match send_fetch_once(url, None, etag, last_modified).await {
-            Ok(res) => Ok(res),
+            Ok(res) => return Ok(res),
             Err(direct_err) => {
                 if let Some(p) = fallback_proxy {
-                    send_fetch_once(url, Some(p), etag, last_modified)
-                        .await
-                        .map_err(|_| direct_err)
+                    match send_fetch_once(url, Some(p), etag, last_modified).await {
+                        Ok(res) => return Ok(res),
+                        Err(_) => direct_err,
+                    }
                 } else {
-                    Err(direct_err)
+                    direct_err
                 }
             }
         }
+    };
+
+    if is_transient_fetch_error(&first_err) {
+        tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+        let retry_proxy = if prefer_proxy { fallback_proxy } else { None };
+        if let Ok(res) = send_fetch_once(url, retry_proxy, etag, last_modified).await {
+            return Ok(res);
+        }
     }
+    Err(first_err)
 }
 
 pub fn discover_rss_url_from_html(html: &str, base_url: &str) -> Option<String> {
@@ -1031,13 +1153,91 @@ pub async fn fetch_and_parse_feed(
     }
 }
 
+pub fn repair_episode_item(item: &mut PodcastEpisodeItem) -> Option<bool> {
+    if item.source == "podcast" && is_image_url(&item.audio_url) {
+        if let Some(yt_vid) = extract_yt_id(&item.audio_url) {
+            if item.thumb.is_empty() {
+                item.thumb = item.audio_url.clone();
+            }
+            item.video_id = yt_vid;
+            item.source = "youtube".to_string();
+            item.audio_url.clear();
+            return Some(true);
+        }
+        if let Some(cap) = RE_BVID.captures(&item.audio_url) {
+            if item.thumb.is_empty() {
+                item.thumb = item.audio_url.clone();
+            }
+            item.video_id = format!("BV{}", &cap[1][2..]);
+            item.source = "bilibili".to_string();
+            item.audio_url.clear();
+            return Some(true);
+        }
+        return None;
+    }
+    Some(false)
+}
+
+pub fn repair_cache(cache: &mut PodcastCache) -> bool {
+    let mut changed = false;
+    for list in cache.feeds.values_mut() {
+        let mut kept = Vec::with_capacity(list.len());
+        for mut item in list.drain(..) {
+            match repair_episode_item(&mut item) {
+                Some(repaired) => {
+                    if repaired {
+                        changed = true;
+                    }
+                    kept.push(item);
+                }
+                None => {
+                    changed = true;
+                }
+            }
+        }
+        *list = kept;
+    }
+    changed
+}
+
+pub fn repair_track(track: &mut crate::models::Track) -> bool {
+    if track.source != "podcast" {
+        return false;
+    }
+    let Some(audio_url) = track.audio_url.clone() else {
+        return false;
+    };
+    if !is_image_url(&audio_url) {
+        return false;
+    }
+    if let Some(yt_vid) = extract_yt_id(&audio_url) {
+        if track.thumb.is_empty() {
+            track.thumb = audio_url;
+        }
+        track.video_id = yt_vid;
+        track.source = "youtube".to_string();
+        track.audio_url = None;
+        return true;
+    }
+    if let Some(cap) = RE_BVID.captures(&audio_url) {
+        if track.thumb.is_empty() {
+            track.thumb = audio_url;
+        }
+        track.video_id = format!("BV{}", &cap[1][2..]);
+        track.source = "bilibili".to_string();
+        track.audio_url = None;
+        return true;
+    }
+    false
+}
+
 pub async fn refresh_feeds_concurrent(
     feeds: Vec<PodcastFeed>,
     fallback_proxy: Option<String>,
     force: bool,
 ) -> Vec<(String, Result<Option<(PodcastFeed, Vec<PodcastEpisodeItem>)>, String>)> {
     let now = unix_now_secs();
-    let sem = Arc::new(Semaphore::new(4));
+    let sem = Arc::new(Semaphore::new(3));
     let mut handles = Vec::new();
     for f in feeds {
         if !force && f.last_fetched_at > 0 && now.saturating_sub(f.last_fetched_at) < REFRESH_COOLDOWN_SECS {
@@ -1158,6 +1358,130 @@ mod tests {
         assert!(list[1].selected);
         assert_eq!(list[1].kind, "youtube");
         assert!(!list[2].selected);
+    }
+
+    #[test]
+    fn rsshub_youtube_playlist_with_image_enclosure_maps_to_youtube() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+        <rss version="2.0"><channel><title>示例 YouTube 播放列表</title>
+          <item>
+            <title>示例视频标题</title>
+            <link>https://www.youtube.com/watch?v=dQw4w9WgXcQ</link>
+            <guid isPermaLink="false">dQw4w9WgXcQ</guid>
+            <pubDate>Tue, 22 Dec 2026 12:00:00 +0800</pubDate>
+            <enclosure url="https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg" type="image/jpeg"/>
+          </item>
+        </channel></rss>"#;
+        let (feed, items) = parse_feed_xml(
+            xml,
+            "https://rsshub.example.com/youtube/playlist/PLexample123",
+            "",
+        )
+        .unwrap();
+        assert_eq!(feed.kind, "youtube");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].source, "youtube");
+        assert_eq!(items[0].video_id, "dQw4w9WgXcQ");
+        assert_eq!(items[0].audio_url, "");
+        assert_eq!(
+            items[0].thumb,
+            "https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg"
+        );
+    }
+
+    #[test]
+    fn rss_with_image_and_audio_enclosures_picks_audio() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+        <rss version="2.0"><channel><title>双附件播客</title>
+          <item>
+            <title>EP02</title>
+            <guid>ep-02</guid>
+            <pubDate>Wed, 23 Dec 2026 08:00:00 +0800</pubDate>
+            <enclosure url="https://cdn.example.com/cover.jpg" type="image/jpeg"/>
+            <enclosure url="https://cdn.example.com/ep02.m4a" type="audio/mp4"/>
+          </item>
+        </channel></rss>"#;
+        let (feed, items) = parse_feed_xml(xml, "https://example.com/feed.xml", "").unwrap();
+        assert_eq!(feed.kind, "rss");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].source, "podcast");
+        assert_eq!(items[0].audio_url, "https://cdn.example.com/ep02.m4a");
+        assert_eq!(items[0].thumb, "https://cdn.example.com/cover.jpg");
+    }
+
+    #[test]
+    fn repair_corrupted_youtube_podcast_cache_and_track() {
+        let mut cache = PodcastCache::default();
+        cache.feeds.insert(
+            "feed:yt_demo".to_string(),
+            vec![
+                PodcastEpisodeItem {
+                    video_id: "pod:f21b7e5b20c5d1e8".to_string(),
+                    title: "示例视频标题".to_string(),
+                    feed_id: "feed:yt_demo".to_string(),
+                    feed_title: "示例 YouTube 播放列表".to_string(),
+                    channel: "示例频道".to_string(),
+                    duration: String::new(),
+                    duration_secs: 0,
+                    pub_text: String::new(),
+                    pub_ts: 1,
+                    source: "podcast".to_string(),
+                    audio_url: "https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg".to_string(),
+                    feed_url: "https://rsshub.example.com/youtube/playlist/PLexample123".to_string(),
+                    thumb: String::new(),
+                    chapters: vec![],
+                },
+                PodcastEpisodeItem {
+                    video_id: "pod:pureimage".to_string(),
+                    title: "纯图条目".to_string(),
+                    feed_id: "feed:yt_demo".to_string(),
+                    feed_title: "测试".to_string(),
+                    channel: "测试".to_string(),
+                    duration: String::new(),
+                    duration_secs: 0,
+                    pub_text: String::new(),
+                    pub_ts: 0,
+                    source: "podcast".to_string(),
+                    audio_url: "https://example.com/only-pic.png?w=600".to_string(),
+                    feed_url: "https://example.com/feed.xml".to_string(),
+                    thumb: String::new(),
+                    chapters: vec![],
+                },
+            ],
+        );
+        assert!(repair_cache(&mut cache));
+        let fixed = &cache.feeds["feed:yt_demo"];
+        assert_eq!(fixed.len(), 1);
+        assert_eq!(fixed[0].source, "youtube");
+        assert_eq!(fixed[0].video_id, "dQw4w9WgXcQ");
+        assert_eq!(fixed[0].audio_url, "");
+        assert_eq!(
+            fixed[0].thumb,
+            "https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg"
+        );
+
+        let mut tr = crate::models::Track {
+            video_id: "pod:f21b7e5b20c5d1e8".to_string(),
+            title: "示例视频标题".to_string(),
+            channel: "示例频道".to_string(),
+            duration: String::new(),
+            vc: 0,
+            pub_text: String::new(),
+            source: "podcast".to_string(),
+            thumb: String::new(),
+            page: None,
+            local_path: None,
+            audio_url: Some("https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg".to_string()),
+            feed_url: Some("https://rsshub.example.com/youtube/playlist/PLexample123".to_string()),
+        };
+        assert!(repair_track(&mut tr));
+        assert_eq!(tr.source, "youtube");
+        assert_eq!(tr.video_id, "dQw4w9WgXcQ");
+        assert_eq!(tr.audio_url, None);
+        assert_eq!(
+            tr.thumb,
+            "https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg"
+        );
     }
 
     #[test]

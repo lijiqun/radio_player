@@ -335,10 +335,19 @@ async fn pipe_upstream(
         .and_then(|v| v.to_str().ok())
         .map(|s| s.to_string());
 
-    let mime = if fallback_mime.trim().is_empty() {
+    let ct_base = ct_opt
+        .as_deref()
+        .map(|s| s.split(';').next().unwrap_or("").trim().to_ascii_lowercase())
+        .unwrap_or_default();
+    let upstream_is_media = ct_base.starts_with("audio/")
+        || ct_base.starts_with("video/")
+        || ct_base == "application/ogg";
+    let mime = if upstream_is_media {
         ct_opt.as_deref().unwrap_or("audio/mpeg")
-    } else {
+    } else if !fallback_mime.trim().is_empty() {
         fallback_mime
+    } else {
+        ct_opt.as_deref().unwrap_or("audio/mpeg")
     };
 
     let mut resp_headers = format!(
@@ -432,7 +441,7 @@ async fn handle_connection(
                 return write_not_found(&mut writer, b"podcast token not found or expired").await;
             };
             let mut chosen: Option<reqwest::Response> = None;
-            if let Ok(resp) = send_upstream_once(
+            match send_upstream_once(
                 registry.direct_client(),
                 &entry.url,
                 is_head,
@@ -441,14 +450,30 @@ async fn handle_connection(
             )
             .await
             {
-                if resp.status().is_success() {
+                Ok(resp) if resp.status().is_success() => {
                     chosen = Some(resp);
+                }
+                Ok(resp) => {
+                    crate::diag::log(
+                        "audio_proxy",
+                        &format!(
+                            "podcast direct non-2xx status={} url={}",
+                            resp.status().as_u16(),
+                            entry.url
+                        ),
+                    );
+                }
+                Err(e) => {
+                    crate::diag::log(
+                        "audio_proxy",
+                        &format!("podcast direct error={} url={}", e, entry.url),
+                    );
                 }
             }
             if chosen.is_none() {
                 if let Some(ref p) = entry.fallback_proxy {
                     if let Ok(pc) = build_stream_http_client(Some(p)) {
-                        if let Ok(resp) = send_upstream_once(
+                        match send_upstream_once(
                             &pc,
                             &entry.url,
                             is_head,
@@ -457,8 +482,24 @@ async fn handle_connection(
                         )
                         .await
                         {
-                            if resp.status().is_success() {
+                            Ok(resp) if resp.status().is_success() => {
                                 chosen = Some(resp);
+                            }
+                            Ok(resp) => {
+                                crate::diag::log(
+                                    "audio_proxy",
+                                    &format!(
+                                        "podcast proxy non-2xx status={} url={}",
+                                        resp.status().as_u16(),
+                                        entry.url
+                                    ),
+                                );
+                            }
+                            Err(e) => {
+                                crate::diag::log(
+                                    "audio_proxy",
+                                    &format!("podcast proxy error={} url={}", e, entry.url),
+                                );
                             }
                         }
                     }
@@ -469,6 +510,24 @@ async fn handle_connection(
                 writer.write_all(header.as_bytes()).await?;
                 return Ok(());
             };
+            let upstream_ct = upstream
+                .headers()
+                .get("content-type")
+                .and_then(|v| v.to_str().ok())
+                .map(|s| s.trim().to_ascii_lowercase())
+                .unwrap_or_default();
+            if upstream_ct.starts_with("image/") || upstream_ct.starts_with("text/html") {
+                crate::diag::log(
+                    "audio_proxy",
+                    &format!(
+                        "podcast rejected non-media content-type={} url={}",
+                        upstream_ct, entry.url
+                    ),
+                );
+                let header = "HTTP/1.1 415 Unsupported Media Type\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                writer.write_all(header.as_bytes()).await?;
+                return Ok(());
+            }
             pipe_upstream(&mut writer, upstream, &entry.mime_type, is_head).await
         }
         "/bili" => {

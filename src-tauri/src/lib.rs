@@ -131,7 +131,11 @@ pub fn run() {
             diag::init(&app_data_dir);
 
             let state_path = storage::state_file_path(&app_data_dir);
-            let persisted = storage::load_state_from_path(&state_path);
+            let mut persisted = storage::load_state_from_path(&state_path);
+            if storage::repair_persisted_state(&mut persisted) {
+                let _ = storage::save_state_atomic(&state_path, &persisted);
+                diag::log("setup", "repaired legacy podcast entries in state.json");
+            }
 
             let pet_x = persisted.settings.pet_x;
             let pet_y = persisted.settings.pet_y;
@@ -339,15 +343,19 @@ pub fn run() {
             commands::pick_local_folder,
             commands::import_local_paths,
             commands::remove_local_track,
+            commands::remove_local_tracks,
             commands::check_local_missing,
             commands::prune_local_missing,
             commands::resolve_local_audio,
             commands::reveal_local_file,
+            commands::clear_local_library,
             commands::get_podcast_overview,
             commands::get_podcast_feed_episodes,
             commands::resolve_xiaoyuzhou_episode,
             commands::subscribe_podcast_input,
             commands::refresh_podcasts,
+            commands::clear_podcast_cache,
+            commands::clear_podcast_feeds,
             commands::remove_podcast_feed,
             commands::pick_opml_file,
             commands::import_opml_feeds,
