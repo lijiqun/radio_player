@@ -22,6 +22,10 @@ import {
   type Track,
 } from './types/models';
 import { resolveTrackSource } from './utils/format';
+import {
+  computeNextQueueIndexAfterMove,
+  computeNextQueueIndexAfterRemove,
+} from './utils/track-search';
 
 type ActivePopup = 'none' | 'search' | 'favorites' | 'queue' | 'episodes' | 'skin';
 
@@ -115,6 +119,7 @@ function syncListsToPet(): void {
     queue: state.queue,
     qIndex: state.qIndex,
     favorites: state.favorites,
+    recentHistory: state.recentHistory || [],
   });
 }
 
@@ -136,7 +141,7 @@ function refreshAllViews(): void {
     }
     episodesPanel.render(snapshot, getEpisodePlayMode(), false);
   }
-  favPanel.render(state.favorites);
+  favPanel.render(state.favorites, state.recentHistory || []);
   searchPanel.syncRowStates();
 }
 
@@ -213,7 +218,7 @@ function setPopup(next: ActivePopup, skipResize = false): void {
   if (next === 'search') {
     popupSlot.appendChild(searchPanel.el);
   } else if (next === 'favorites') {
-    favPanel.render(state.favorites);
+    favPanel.render(state.favorites, state.recentHistory || []);
     popupSlot.appendChild(favPanel.el);
     void backfillDurations();
   } else if (next === 'queue') {
@@ -243,6 +248,8 @@ function resetPanelOverlaysSilent(): void {
   dock.collapseChapters();
   searchPanel.closeOverlays();
   episodesPanel.resetSearch();
+  favPanel.resetFilter();
+  queuePanel.resetFilter();
   if (activePopup !== 'none') {
     setPopup('none', true);
   }
@@ -304,6 +311,9 @@ async function backfillDurations(): Promise<void> {
   state.favorites.forEach((t) => {
     if (!t.duration) missing.add(t.videoId);
   });
+  (state.recentHistory || []).forEach((t) => {
+    if (!t.duration) missing.add(t.videoId);
+  });
   if (!missing.size) return;
 
   backfillRunning = true;
@@ -317,6 +327,9 @@ async function backfillDurations(): Promise<void> {
         if (t.videoId === id) t.duration = dur;
       });
       state.favorites.forEach((t) => {
+        if (t.videoId === id) t.duration = dur;
+      });
+      (state.recentHistory || []).forEach((t) => {
         if (t.videoId === id) t.duration = dur;
       });
     });
@@ -449,6 +462,7 @@ async function bootstrap(): Promise<void> {
       enableSmtc: !!state.settings.enableSmtc,
       enableLoudnessNorm: state.settings.enableLoudnessNorm !== false,
       enableAudioFade: state.settings.enableAudioFade !== false,
+      enablePetEasterEggs: state.settings.enablePetEasterEggs !== false,
     }),
     onSaveSettingsPartial: (partial) => {
       Object.assign(state.settings, partial);
@@ -515,8 +529,27 @@ async function bootstrap(): Promise<void> {
       refreshAllViews();
     },
     onRemoveIndex: (idx) => {
+      if (idx < 0 || idx >= state.queue.length) return;
       state.queue.splice(idx, 1);
-      if (state.qIndex >= state.queue.length) state.qIndex = state.queue.length - 1;
+      state.qIndex = computeNextQueueIndexAfterRemove(state.qIndex, idx, state.queue.length);
+      void ipc.saveQueue(state.queue, state.qIndex);
+      syncListsToPet();
+      refreshAllViews();
+      scheduleResize();
+    },
+    onMoveIndex: (fromIdx, toIdx) => {
+      if (
+        fromIdx === toIdx ||
+        fromIdx < 0 ||
+        toIdx < 0 ||
+        fromIdx >= state.queue.length ||
+        toIdx >= state.queue.length
+      ) {
+        return;
+      }
+      const [moved] = state.queue.splice(fromIdx, 1);
+      state.queue.splice(toIdx, 0, moved);
+      state.qIndex = computeNextQueueIndexAfterMove(state.qIndex, fromIdx, toIdx);
       void ipc.saveQueue(state.queue, state.qIndex);
       syncListsToPet();
       refreshAllViews();
@@ -527,9 +560,11 @@ async function bootstrap(): Promise<void> {
       if (!window.confirm(`确定清空播放队列（共 ${state.queue.length} 首）吗？`)) return;
       state.queue = [];
       state.qIndex = -1;
+      queuePanel.resetFilter();
       void ipc.saveQueue(state.queue, state.qIndex);
       syncListsToPet();
       refreshAllViews();
+      scheduleResize();
     },
     onCycleMode: () => {
       const order: PlayMode[] = ['seq', 'all', 'one'];
@@ -539,6 +574,7 @@ async function bootstrap(): Promise<void> {
       void emit('settings:playmode-changed', next);
       refreshAllViews();
     },
+    onLayoutChanged: scheduleResize,
   });
 
   episodesPanel = new EpisodesPanel({
@@ -563,8 +599,35 @@ async function bootstrap(): Promise<void> {
   favPanel = new FavoritesPanel({
     onClose: () => setPopup('none'),
     onPlay: (item) => playAndPromote(item),
-    onRemove: (item) => toggleFavoriteItem(item),
+    onRemoveFavorite: (item) => {
+      toggleFavoriteItem(item);
+      scheduleResize();
+    },
+    onToggleFavorite: (item) => toggleFavoriteItem(item),
+    onAddToQueue: (item) => addToQueue(item),
+    onRemoveHistory: (item) => {
+      const keySrc = resolveTrackSource(item);
+      state.recentHistory = (state.recentHistory || []).filter(
+        (x) => !(resolveTrackSource(x) === keySrc && x.videoId === item.videoId)
+      );
+      void ipc.saveRecentHistory(state.recentHistory);
+      syncListsToPet();
+      refreshAllViews();
+      scheduleResize();
+    },
+    onClearHistory: () => {
+      if (!(state.recentHistory || []).length) return;
+      if (!window.confirm(`确定清空最近播放历史（共 ${state.recentHistory.length} 首）吗？`)) return;
+      state.recentHistory = [];
+      favPanel.resetFilter();
+      void ipc.saveRecentHistory([]);
+      syncListsToPet();
+      refreshAllViews();
+      scheduleResize();
+    },
     getRowState,
+    isFav,
+    onLayoutChanged: scheduleResize,
   });
 
   skinPanel = new SkinPanel({
@@ -642,10 +705,18 @@ async function bootstrap(): Promise<void> {
       }
     }
   });
-  await listen<{ queue: Track[]; qIndex: number; favorites: Track[] }>('lists:updated', (ev) => {
+  await listen<{
+    queue: Track[];
+    qIndex: number;
+    favorites: Track[];
+    recentHistory?: Track[];
+  }>('lists:updated', (ev) => {
     state.queue = ev.payload.queue;
     state.qIndex = ev.payload.qIndex;
     state.favorites = ev.payload.favorites;
+    if (Array.isArray(ev.payload.recentHistory)) {
+      state.recentHistory = ev.payload.recentHistory;
+    }
     refreshAllViews();
   });
   await listen<string>('theme:changed', (ev) => {

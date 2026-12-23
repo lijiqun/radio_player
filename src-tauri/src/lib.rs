@@ -289,6 +289,7 @@ pub fn run() {
             commands::test_proxy,
             commands::save_queue,
             commands::save_favorites,
+            commands::save_recent_history,
             commands::save_progress,
             commands::save_collection_progress,
             commands::clear_all_progress,

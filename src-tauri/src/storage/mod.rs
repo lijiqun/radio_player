@@ -89,6 +89,27 @@ pub fn set_favorites(state: &mut PersistedState, favorites: Vec<Track>) {
         .collect();
 }
 
+pub const RECENT_HISTORY_LIMIT: usize = 80;
+
+pub fn set_recent_history(state: &mut PersistedState, history: Vec<Track>) {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for t in history {
+        let id = t.video_id.trim();
+        if id.is_empty() {
+            continue;
+        }
+        let key = format!("{}:{}", t.source.to_lowercase(), id);
+        if seen.insert(key) {
+            out.push(t);
+            if out.len() >= RECENT_HISTORY_LIMIT {
+                break;
+            }
+        }
+    }
+    state.recent_history = out;
+}
+
 pub fn set_search_history(state: &mut PersistedState, history: Vec<String>) {
     state.search_history = history
         .into_iter()
@@ -115,6 +136,12 @@ pub fn apply_duration_to_lists(state: &mut PersistedState, video_id: &str, durat
         }
     }
     for t in &mut state.favorites {
+        if t.video_id == video_id && t.duration != duration {
+            t.duration = duration.to_string();
+            dirty = true;
+        }
+    }
+    for t in &mut state.recent_history {
         if t.video_id == video_id && t.duration != duration {
             t.duration = duration.to_string();
             dirty = true;
@@ -252,5 +279,55 @@ mod tests {
         let _ = fs::remove_file(&path);
         assert!(!loaded.settings.enable_loudness_norm);
         assert!(!loaded.settings.enable_audio_fade);
+    }
+
+    #[test]
+    fn recent_history_dedup_limit_and_duration_backfill() {
+        let legacy_json = r#"{"settings":{"theme":"dark"}}"#;
+        let parsed: PersistedState = serde_json::from_str(legacy_json).expect("legacy json");
+        assert!(parsed.settings.enable_pet_easter_eggs);
+        assert!(parsed.recent_history.is_empty());
+
+        let mut st = PersistedState::default();
+        let make_track = |id: &str, src: &str| Track {
+            video_id: id.to_string(),
+            title: format!("Title {}", id),
+            channel: "Artist".to_string(),
+            duration: String::new(),
+            vc: 0,
+            pub_text: String::new(),
+            source: src.to_string(),
+            thumb: String::new(),
+            page: None,
+        };
+
+        let mut items = vec![
+            make_track("BV1dup000001", "bilibili"),
+            make_track("BV1dup000001", "Bilibili"),
+            make_track("yt123456789", "youtube"),
+        ];
+        for i in 0..90 {
+            items.push(make_track(&format!("BV1idx{:06}", i), "bilibili"));
+        }
+        set_recent_history(&mut st, items);
+        assert_eq!(st.recent_history.len(), RECENT_HISTORY_LIMIT);
+        assert_eq!(st.recent_history[0].video_id, "BV1dup000001");
+        assert_eq!(st.recent_history[1].video_id, "yt123456789");
+
+        assert!(apply_duration_to_lists(&mut st, "BV1dup000001", "4:12"));
+        assert_eq!(st.recent_history[0].duration, "4:12");
+
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("radio_player_recent_{}.json", nonce));
+        st.settings.enable_pet_easter_eggs = false;
+        save_state_atomic(&path, &st).unwrap();
+        let loaded = load_state_from_path(&path);
+        let _ = fs::remove_file(&path);
+        assert_eq!(loaded.recent_history.len(), RECENT_HISTORY_LIMIT);
+        assert_eq!(loaded.recent_history[0].duration, "4:12");
+        assert!(!loaded.settings.enable_pet_easter_eggs);
     }
 }

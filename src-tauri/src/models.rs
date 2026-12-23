@@ -185,6 +185,8 @@ pub struct AppSettings {
     pub enable_loudness_norm: bool,
     #[serde(default = "default_true")]
     pub enable_audio_fade: bool,
+    #[serde(default = "default_true")]
+    pub enable_pet_easter_eggs: bool,
 }
 
 impl Default for AppSettings {
@@ -212,6 +214,7 @@ impl Default for AppSettings {
             enable_smtc: false,
             enable_loudness_norm: true,
             enable_audio_fade: true,
+            enable_pet_easter_eggs: true,
         }
     }
 }
@@ -227,6 +230,8 @@ pub struct PersistedState {
     pub q_index: i32,
     #[serde(default)]
     pub favorites: Vec<Track>,
+    #[serde(default)]
+    pub recent_history: Vec<Track>,
     #[serde(default)]
     pub progress_map: HashMap<String, u64>,
     #[serde(default)]
@@ -248,6 +253,7 @@ impl Default for PersistedState {
             queue: Vec::new(),
             q_index: -1,
             favorites: Vec::new(),
+            recent_history: Vec::new(),
             progress_map: HashMap::new(),
             collection_progress: HashMap::new(),
             search_history: Vec::new(),

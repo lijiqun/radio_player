@@ -615,6 +615,16 @@ pub async fn save_favorites(state: State<'_, AppState>, favorites: Vec<Track>) -
 }
 
 #[tauri::command]
+pub async fn save_recent_history(
+    state: State<'_, AppState>,
+    history: Vec<Track>,
+) -> Result<(), String> {
+    let mut guard = state.persisted.lock().await;
+    storage::set_recent_history(&mut guard, history);
+    storage::save_state_atomic(&state.state_path, &guard)
+}
+
+#[tauri::command]
 pub async fn save_progress(
     state: State<'_, AppState>,
     video_id: String,
@@ -673,6 +683,7 @@ pub async fn save_settings(
     let prev_enable_smtc;
     let prev_enable_loudness_norm;
     let prev_enable_audio_fade;
+    let prev_enable_pet_easter_eggs;
     let merged = {
         let mut guard = state.persisted.lock().await;
         prev_theme = guard.settings.theme.clone();
@@ -680,6 +691,7 @@ pub async fn save_settings(
         prev_enable_smtc = guard.settings.enable_smtc;
         prev_enable_loudness_norm = guard.settings.enable_loudness_norm;
         prev_enable_audio_fade = guard.settings.enable_audio_fade;
+        prev_enable_pet_easter_eggs = guard.settings.enable_pet_easter_eggs;
         let mut next = settings;
         // 保留由托盘菜单/后端窗口管理的字段，防止主面板保存主题/代理/播放模式时覆盖
         next.show_tray_icon = guard.settings.show_tray_icon;
@@ -721,6 +733,9 @@ pub async fn save_settings(
                 "enableAudioFade": merged.enable_audio_fade,
             }),
         );
+    }
+    if merged.enable_pet_easter_eggs != prev_enable_pet_easter_eggs {
+        let _ = app.emit("settings:pet-easter-changed", merged.enable_pet_easter_eggs);
     }
     Ok(())
 }

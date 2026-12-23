@@ -37,6 +37,7 @@ export const ipc = {
   saveQueue: (queue: Track[], qIndex: number) =>
     invoke<void>('save_queue', { queue, qIndex }),
   saveFavorites: (favorites: Track[]) => invoke<void>('save_favorites', { favorites }),
+  saveRecentHistory: (history: Track[]) => invoke<void>('save_recent_history', { history }),
   saveProgress: (videoId: string, seconds: number) =>
     invoke<void>('save_progress', { videoId, seconds: Math.round(seconds) }),
   saveCollectionProgress: (key: string, progress: CollectionProgress | null) =>

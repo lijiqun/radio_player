@@ -125,7 +125,7 @@ const SKIN_EYE_MAP: Record<string, SkinEyeSpec> = {
   'ebony-gold': { lx: 85, ly: 81.5, rx: 132, ry: 85, furTop: '#EBA457', furBot: '#E8A355' },
 };
 
-const OPEN_EYE_ACTIONS = new Set(['act-yarn', 'act-tilt', 'act-butterfly']);
+const OPEN_EYE_ACTIONS = new Set(['act-yarn', 'act-tilt', 'act-butterfly', 'act-cheer']);
 
 const PLAY_ACTIONS = [
   { name: 'act-yarn', durationMs: 3600 },
@@ -133,7 +133,24 @@ const PLAY_ACTIONS = [
   { name: 'act-bounce', durationMs: 2200 },
   { name: 'act-butterfly', durationMs: 3400 },
   { name: 'act-snuggle', durationMs: 2800 },
+  { name: 'act-yawn', durationMs: 3000 },
+  { name: 'act-cheer', durationMs: 2600 },
 ] as const;
+
+type TimePeriod = 'normal' | 'morning' | 'noon' | 'night';
+
+const TIME_BADGE_GLYPHS: Record<Exclude<TimePeriod, 'normal'>, string> = {
+  morning: '☀',
+  noon: '☕',
+  night: '☾',
+};
+
+function resolveTimePeriod(hour: number): TimePeriod {
+  if (hour >= 6 && hour <= 9) return 'morning';
+  if (hour >= 12 && hour <= 13) return 'noon';
+  if (hour >= 23 || hour <= 4) return 'night';
+  return 'normal';
+}
 
 function resolveSkinRig(themeId: string): SkinRig {
   return SKIN_RIG_MAP[themeId] || SKIN_RIG_MAP.dark;
@@ -205,6 +222,7 @@ export function buildChibaPetMarkup(): string {
 function buildFullRigMarkup(): string {
   return `
         <div class="chiba-backdrop" aria-hidden="true"></div>
+        <div class="pet-time-badge" aria-hidden="true"><span class="pet-time-glyph"></span></div>
         <!-- 1. 待机打盹态（3 层） -->
         <div class="rig-state rig-idle">
           <img class="rig-layer idle-main" src="${idleMainImg}" alt="柴音音打盹" draggable="false" />
@@ -296,6 +314,11 @@ function buildFullRigMarkup(): string {
               <span class="prop-fx-notes">
                 <span class="prop-note prop-note-a">♪</span>
                 <span class="prop-note prop-note-b">♫</span>
+              </span>
+              <span class="prop-yawn-bubble">zZ</span>
+              <span class="prop-cheer-paws">
+                <span class="prop-cheer-paw prop-cheer-l">🐾</span>
+                <span class="prop-cheer-paw prop-cheer-r">🐾</span>
               </span>
             </div>
           </div>
@@ -423,6 +446,13 @@ export class ChibaPet {
   private trayIconId: PetTrayIconId = '10';
   private themeId = 'dark';
   private previewThemeId: string | null = null;
+  private easterEggsEnabled = true;
+  private timePeriod: TimePeriod = 'normal';
+  private timeCheckTimer: number | null = null;
+  private timeBadgeEl: HTMLElement | null = null;
+  private timeGlyphEl: HTMLElement | null = null;
+  private lastHeadRubAt = 0;
+  private headRubTimer: number | null = null;
 
   constructor(container: HTMLElement) {
     container.innerHTML = buildChibaPetMarkup();
@@ -452,6 +482,8 @@ export class ChibaPet {
       this.ringFg = this.fullRigHost.querySelector('#pet-ring-fg');
       this.ringDot = this.fullRigHost.querySelector('#pet-ring-dot');
       this.edgeBar = this.fullRigHost.querySelector('#edge-prog-bar');
+      this.timeBadgeEl = this.fullRigHost.querySelector('.pet-time-badge');
+      this.timeGlyphEl = this.fullRigHost.querySelector('.pet-time-glyph');
       this.fullRigMounted = true;
       this.setProgress(this.lastProgress);
     } else if (this.petStyle === 'mini' && this.fullRigMounted) {
@@ -467,6 +499,8 @@ export class ChibaPet {
       this.ringFg = null;
       this.ringDot = null;
       this.edgeBar = null;
+      this.timeBadgeEl = null;
+      this.timeGlyphEl = null;
       this.fullRigMounted = false;
     }
   }
@@ -514,8 +548,54 @@ export class ChibaPet {
     this.stage.dataset.preview = isPreviewing ? '1' : '0';
     this.stage.dataset.display = isPreviewing ? 'playing' : this.state;
     this.stage.dataset.playState = isPreviewing ? 'playing' : this.playbackStatus;
+    this.syncTimePeriod();
     this.syncBlinkLoop();
     this.syncActionLoop();
+  }
+
+  private syncTimePeriod(): void {
+    const active =
+      this.petStyle === 'full' &&
+      this.easterEggsEnabled &&
+      this.state !== 'edge-peek' &&
+      !this.previewThemeId;
+    if (!active) {
+      this.timePeriod = 'normal';
+      this.stage.dataset.timePeriod = 'normal';
+      if (this.timeGlyphEl) this.timeGlyphEl.textContent = '';
+      if (this.timeBadgeEl) this.timeBadgeEl.style.display = 'none';
+      if (this.timeCheckTimer !== null) {
+        window.clearInterval(this.timeCheckTimer);
+        this.timeCheckTimer = null;
+      }
+      return;
+    }
+
+    const period = resolveTimePeriod(new Date().getHours());
+    this.timePeriod = period;
+    this.stage.dataset.timePeriod = period;
+    if (this.timeGlyphEl && this.timeBadgeEl) {
+      if (period === 'normal') {
+        this.timeGlyphEl.textContent = '';
+        this.timeBadgeEl.style.display = 'none';
+      } else {
+        this.timeGlyphEl.textContent = TIME_BADGE_GLYPHS[period];
+        this.timeBadgeEl.style.display = '';
+      }
+    }
+
+    if (this.timeCheckTimer === null) {
+      this.timeCheckTimer = window.setInterval(() => {
+        if (this.petStyle === 'full' && this.easterEggsEnabled) {
+          this.syncTimePeriod();
+        }
+      }, 600_000);
+    }
+  }
+
+  setEasterEggsEnabled(enabled: boolean): void {
+    this.easterEggsEnabled = !!enabled;
+    this.syncTimePeriod();
   }
 
   private canRunPlayAction(): boolean {
@@ -659,7 +739,10 @@ export class ChibaPet {
       this.actionTimer = null;
       if (!this.canRunPlayAction()) return;
       let nextIdx: number;
-      if (initial && this.lastActionIdx === -1) {
+      if (this.timePeriod === 'night' && this.easterEggsEnabled && Math.random() < 0.35) {
+        nextIdx = PLAY_ACTIONS.findIndex((a) => a.name === 'act-yawn');
+        if (nextIdx < 0) nextIdx = 0;
+      } else if (initial && this.lastActionIdx === -1) {
         nextIdx = Math.random() < 0.65 ? 0 : Math.floor(Math.random() * PLAY_ACTIONS.length);
       } else {
         const candidates = PLAY_ACTIONS.map((_, i) => i).filter((i) => i !== this.lastActionIdx);
@@ -821,6 +904,42 @@ export class ChibaPet {
       if (this.pokeFxEl) this.pokeFxEl.textContent = '';
       this.pokeTimer = null;
     }, 780);
+  }
+
+  /** 摸头互动：仅大柴犬形态且开启彩蛋时触发，带 2.8s 冷却 */
+  triggerHeadRub(): boolean {
+    if (this.petStyle !== 'full' || !this.easterEggsEnabled || this.state === 'edge-peek') {
+      return false;
+    }
+    const now = Date.now();
+    if (now - this.lastHeadRubAt < 2800) return false;
+    this.lastHeadRubAt = now;
+
+    if (this.canRunPlayAction()) {
+      this.setEyesOpen(false);
+    }
+    this.stage.classList.remove('rp-head-rub');
+    void this.stage.offsetWidth;
+    this.stage.classList.add('rp-head-rub');
+
+    if (this.pokeFxEl) {
+      const rubSymbols = ['♥', '♡', '✦'] as const;
+      const sym = rubSymbols[Math.floor(Math.random() * rubSymbols.length)];
+      this.pokeFxEl.textContent = '';
+      const pop = document.createElement('span');
+      pop.className = 'pet-poke-pop';
+      pop.textContent = sym;
+      pop.style.color = sym === '✦' ? '#ffe082' : '#ff7eb3';
+      this.pokeFxEl.appendChild(pop);
+    }
+
+    if (this.headRubTimer !== null) window.clearTimeout(this.headRubTimer);
+    this.headRubTimer = window.setTimeout(() => {
+      this.stage.classList.remove('rp-head-rub');
+      if (this.pokeFxEl && this.pokeTimer === null) this.pokeFxEl.textContent = '';
+      this.headRubTimer = null;
+    }, 950);
+    return true;
   }
 
   /** 克制细腻的果冻轻压回弹（保留参数签名兼容调用方） */

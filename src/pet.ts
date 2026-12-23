@@ -73,8 +73,32 @@ let restoreChecked = false;
 let activePlaySeq = 0;
 let episodeShuffleKey = '';
 let episodePlayedIndices = new Set<number>();
+let lastRecordedHistoryKey = '';
 
 const EPISODE_PROGRESS_MIN_DURATION_SEC = 600;
+const RECENT_HISTORY_LIMIT = 80;
+
+function recordRecentHistory(item: Track, page?: number): void {
+  if (!item?.videoId) return;
+  const src = resolveTrackSource(item);
+  const entry: Track = {
+    ...item,
+    source: src,
+    page: page && page > 1 ? Math.floor(page) : undefined,
+  };
+  const key = `${src}:${item.videoId}`;
+  const list = Array.isArray(state.recentHistory) ? state.recentHistory.slice() : [];
+  const filtered = list.filter((x) => `${resolveTrackSource(x)}:${x.videoId}` !== key);
+  filtered.unshift(entry);
+  state.recentHistory = filtered.slice(0, RECENT_HISTORY_LIMIT);
+  void ipc.saveRecentHistory(state.recentHistory);
+  void emit('lists:updated', {
+    queue: state.queue,
+    qIndex: state.qIndex,
+    favorites: state.favorites,
+    recentHistory: state.recentHistory,
+  });
+}
 
 function shouldRememberEpisodeProgress(duration: number): boolean {
   return duration > EPISODE_PROGRESS_MIN_DURATION_SEC;
@@ -397,6 +421,7 @@ async function startPlayTrack(item: Track): Promise<void> {
   }
   episodeShuffleKey = '';
   episodePlayedIndices.clear();
+  lastRecordedHistoryKey = '';
 
   const src = resolveTrackSource(item);
   const explicitPage = item.page && item.page > 1 ? Math.floor(item.page) : 0;
@@ -566,15 +591,25 @@ function backfillMetaInMemory(videoId: string, title: string, channel: string, t
   };
   apply(state.queue);
   apply(state.favorites);
+  if (Array.isArray(state.recentHistory)) {
+    apply(state.recentHistory);
+  }
   if (dirty) {
     void ipc.saveQueue(state.queue, state.qIndex);
     void ipc.saveFavorites(state.favorites);
-    void emit('lists:updated', { queue: state.queue, qIndex: state.qIndex, favorites: state.favorites });
+    void ipc.saveRecentHistory(state.recentHistory || []);
+    void emit('lists:updated', {
+      queue: state.queue,
+      qIndex: state.qIndex,
+      favorites: state.favorites,
+      recentHistory: state.recentHistory || [],
+    });
   }
 }
 
 function backfillDurationInMemory(videoId: string, durStr: string): void {
   let dirty = false;
+  let histDirty = false;
   for (const t of state.queue) {
     if (t.videoId === videoId && t.duration !== durStr) {
       t.duration = durStr;
@@ -587,10 +622,26 @@ function backfillDurationInMemory(videoId: string, durStr: string): void {
       dirty = true;
     }
   }
-  if (dirty) {
-    void ipc.saveQueue(state.queue, state.qIndex);
-    void ipc.saveFavorites(state.favorites);
-    void emit('lists:updated', { queue: state.queue, qIndex: state.qIndex, favorites: state.favorites });
+  for (const t of state.recentHistory || []) {
+    if (t.videoId === videoId && t.duration !== durStr) {
+      t.duration = durStr;
+      histDirty = true;
+    }
+  }
+  if (dirty || histDirty) {
+    if (dirty) {
+      void ipc.saveQueue(state.queue, state.qIndex);
+      void ipc.saveFavorites(state.favorites);
+    }
+    if (histDirty) {
+      void ipc.saveRecentHistory(state.recentHistory || []);
+    }
+    void emit('lists:updated', {
+      queue: state.queue,
+      qIndex: state.qIndex,
+      favorites: state.favorites,
+      recentHistory: state.recentHistory || [],
+    });
   }
 }
 
@@ -736,6 +787,7 @@ function handleClosePlayback(): void {
   currentEpisodes = [];
   episodeShuffleKey = '';
   episodePlayedIndices.clear();
+  lastRecordedHistoryKey = '';
   activeEpisodeVideoId = '';
   activeEpisodePage = 1;
   currentCollectionKind = '';
@@ -760,6 +812,19 @@ function bindPetInteractions(container: HTMLElement): void {
   let dragRafId: number | null = null;
   let hoverTimer: number | null = null;
   let hideHudTimer: number | null = null;
+  let rubLastX: number | null = null;
+  let rubLastDir = 0;
+  let rubAccumX = 0;
+  let rubDirFlips = 0;
+  let rubWindowStart = 0;
+
+  const resetHeadRub = () => {
+    rubLastX = null;
+    rubLastDir = 0;
+    rubAccumX = 0;
+    rubDirFlips = 0;
+    rubWindowStart = 0;
+  };
 
   const cancelDragRaf = () => {
     if (dragRafId !== null) {
@@ -859,6 +924,7 @@ function bindPetInteractions(container: HTMLElement): void {
 
   container.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
+    resetHeadRub();
     if (hoverTimer !== null) {
       window.clearTimeout(hoverTimer);
       hoverTimer = null;
@@ -881,7 +947,38 @@ function bindPetInteractions(container: HTMLElement): void {
   });
 
   container.addEventListener('pointermove', (e) => {
-    if (!pointerDown) return;
+    if (!pointerDown) {
+      if (activePetStyle === 'full' && !isEdgeDocked && state.settings.enablePetEasterEggs !== false) {
+        const rect = container.getBoundingClientRect();
+        const relY = e.clientY - rect.top;
+        if (relY >= 0 && relY <= rect.height * 0.54) {
+          const now = Date.now();
+          if (rubWindowStart === 0 || now - rubWindowStart > 600) {
+            rubWindowStart = now;
+            rubAccumX = 0;
+            rubDirFlips = 0;
+            rubLastDir = 0;
+            rubLastX = e.clientX;
+          } else if (rubLastX !== null) {
+            const dx = e.clientX - rubLastX;
+            rubLastX = e.clientX;
+            if (Math.abs(dx) >= 3) {
+              const dir = dx > 0 ? 1 : -1;
+              if (rubLastDir !== 0 && dir !== rubLastDir) rubDirFlips += 1;
+              rubLastDir = dir;
+              rubAccumX += Math.abs(dx);
+              if (rubAccumX >= 42 && rubDirFlips >= 1) {
+                resetHeadRub();
+                pet.triggerHeadRub();
+              }
+            }
+          }
+        } else {
+          resetHeadRub();
+        }
+      }
+      return;
+    }
     if (activePointerId !== null && e.pointerId !== activePointerId) return;
 
     if (!moved) {
@@ -955,6 +1052,7 @@ function bindPetInteractions(container: HTMLElement): void {
   });
 
   container.addEventListener('mouseleave', () => {
+    resetHeadRub();
     if (hoverTimer !== null) {
       window.clearTimeout(hoverTimer);
       hoverTimer = null;
@@ -1000,11 +1098,19 @@ async function bootstrap(): Promise<void> {
   pet.setPetStyle(activePetStyle);
   pet.setTrayIcon(activeTrayIcon);
   pet.setTheme(activeTheme);
+  pet.setEasterEggsEnabled(state.settings.enablePetEasterEggs !== false);
   syncVisualState();
 
   engine = new DualAudioEngine({
     onStatus: (st) => {
       currentStatus = st;
+      if (st === 'playing' && currentItem) {
+        const playKey = `${resolveTrackSource(currentItem)}:${currentItem.videoId}#p${activeEpisodePage || 1}`;
+        if (playKey !== lastRecordedHistoryKey) {
+          lastRecordedHistoryKey = playKey;
+          recordRecentHistory(currentItem, isCollectionActive() ? activeEpisodePage : undefined);
+        }
+      }
       if (st === 'paused' && currentItem && currentTime > 0) {
         saveCurrentPlaybackPosition();
       }
@@ -1188,15 +1294,24 @@ async function bootstrap(): Promise<void> {
   });
 
   // 同步面板修改的队列/收藏/设置
-  await listen<{ queue: Track[]; qIndex: number; favorites: Track[] }>('lists:sync-from-panel', (ev) => {
+  await listen<{
+    queue: Track[];
+    qIndex: number;
+    favorites: Track[];
+    recentHistory?: Track[];
+  }>('lists:sync-from-panel', (ev) => {
     state.queue = ev.payload.queue;
     state.qIndex = ev.payload.qIndex;
     state.favorites = ev.payload.favorites;
+    if (Array.isArray(ev.payload.recentHistory)) {
+      state.recentHistory = ev.payload.recentHistory;
+    }
   });
   await listen<PersistedState>('state:reloaded', (ev) => {
     state = ev.payload;
     episodeShuffleKey = '';
     episodePlayedIndices.clear();
+    lastRecordedHistoryKey = '';
     activeTheme = state.settings.theme || 'dark';
     activePetStyle = state.settings.petStyle === 'full' ? 'full' : 'mini';
     activeTrayIcon =
@@ -1207,11 +1322,16 @@ async function bootstrap(): Promise<void> {
     pet.setPetStyle(activePetStyle);
     pet.setTrayIcon(activeTrayIcon);
     pet.setTheme(activeTheme);
+    pet.setEasterEggsEnabled(state.settings.enablePetEasterEggs !== false);
     pet.setPreviewTheme(null);
     engine?.setAudioProcessing({
       enableLoudnessNorm: state.settings.enableLoudnessNorm !== false,
       enableAudioFade: state.settings.enableAudioFade !== false,
     });
+  });
+  await listen<boolean>('settings:pet-easter-changed', (ev) => {
+    state.settings.enablePetEasterEggs = !!ev.payload;
+    pet.setEasterEggsEnabled(!!ev.payload);
   });
   await listen<{ enableLoudnessNorm: boolean; enableAudioFade: boolean }>('settings:audio-changed', (ev) => {
     state.settings.enableLoudnessNorm = ev.payload.enableLoudnessNorm !== false;

@@ -48,6 +48,7 @@ body {
 .rp-popup-slot > .rp-card > .rp-phead,
 .rp-popup-slot > .rp-card > .rp-searchwrap,
 .rp-popup-slot > .rp-card > .rp-ep-searchwrap,
+.rp-popup-slot > .rp-card > .rp-list-searchwrap,
 .rp-popup-slot > .rp-card > .rp-sortbar,
 .rp-popup-slot > .rp-card > .rp-swatchgrid {
   flex: 0 0 auto;
@@ -1021,6 +1022,119 @@ body {
 .rp-itembtn:hover {
   background: var(--ytj-btn-hover-bg);
   color: var(--ytj-btn-hover-fg);
+}
+
+.rp-itembtn:disabled {
+  opacity: 0.25;
+  cursor: default;
+  pointer-events: none;
+}
+
+.rp-move-btn {
+  width: 20px;
+  height: 24px;
+  opacity: 0.42;
+}
+
+.rp-item:hover .rp-move-btn:not(:disabled) {
+  opacity: 0.92;
+}
+
+.rp-item.rp-dragging {
+  opacity: 0.45;
+}
+
+.rp-item.rp-drag-over {
+  box-shadow: inset 0 2px 0 var(--ytj-accent);
+}
+
+/* 收藏 / 最近双 Tab 与通用列表过滤框 */
+.rp-fav-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background: var(--ytj-bg-chip);
+  border: 1px solid var(--ytj-border);
+  border-radius: 7px;
+  padding: 2px;
+  flex: 0 0 auto;
+}
+
+.rp-fav-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--ytj-muted);
+  font-size: 12.5px;
+  line-height: 1;
+  padding: 5px 10px;
+  border-radius: 5px;
+  cursor: pointer;
+  font-family: inherit;
+  white-space: nowrap;
+  transition: background 0.12s, color 0.12s;
+}
+
+.rp-fav-tab:hover {
+  color: var(--ytj-fg);
+}
+
+.rp-fav-tab.rp-active {
+  background: var(--ytj-accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+.rp-list-searchwrap {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 7px 10px 3px;
+  padding: 0 6px 0 9px;
+  height: 28px;
+  border: 1px solid var(--ytj-border-strong);
+  border-radius: var(--ytj-btn-radius);
+  background: var(--ytj-bg-input);
+}
+
+.rp-list-searchwrap:focus-within {
+  border-color: var(--ytj-accent);
+}
+
+.rp-list-q {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ytj-fg);
+  font-size: 12.5px;
+  outline: 0;
+  font-family: inherit;
+}
+
+.rp-list-match-stat {
+  display: none;
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--ytj-accent-tx);
+  font-family: var(--ytj-num-font);
+  font-variant-numeric: tabular-nums;
+}
+
+.rp-list-match-stat.rp-show {
+  display: inline-block;
+}
+
+.rp-list-qclear {
+  display: none;
+  width: 20px;
+  height: 20px;
+}
+
+.rp-list-qclear.rp-show {
+  display: inline-flex;
 }
 
 .rp-addbtn.rp-added {

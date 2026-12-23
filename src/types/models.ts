@@ -100,6 +100,7 @@ export interface AppSettings {
   enableSmtc?: boolean;
   enableLoudnessNorm?: boolean;
   enableAudioFade?: boolean;
+  enablePetEasterEggs?: boolean;
 }
 
 export interface PersistedState {
@@ -107,6 +108,7 @@ export interface PersistedState {
   queue: Track[];
   qIndex: number;
   favorites: Track[];
+  recentHistory: Track[];
   progressMap: Record<string, number>;
   collectionProgress: Record<string, CollectionProgress>;
   searchHistory: string[];
@@ -177,10 +179,12 @@ export function createDefaultPersistedState(): PersistedState {
       enableSmtc: false,
       enableLoudnessNorm: true,
       enableAudioFade: true,
+      enablePetEasterEggs: true,
     },
     queue: [],
     qIndex: -1,
     favorites: [],
+    recentHistory: [],
     progressMap: {},
     collectionProgress: {},
     searchHistory: [],

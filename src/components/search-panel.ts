@@ -26,6 +26,7 @@ export interface SearchPanelHandlers {
     enableSmtc: boolean;
     enableLoudnessNorm: boolean;
     enableAudioFade: boolean;
+    enablePetEasterEggs: boolean;
   };
   onSaveSettingsPartial: (partial: {
     proxyMode?: ProxyMode;
@@ -34,6 +35,7 @@ export interface SearchPanelHandlers {
     enableSmtc?: boolean;
     enableLoudnessNorm?: boolean;
     enableAudioFade?: boolean;
+    enablePetEasterEggs?: boolean;
   }) => void;
   onOpenYoutubeLogin: () => Promise<void>;
   onOpenBilibiliLogin: () => Promise<void>;
@@ -138,6 +140,13 @@ export class SearchPanel {
         <div class="rp-set-row" title="切歌、播放与暂停时执行 0.5 秒平滑音量淡入淡出">
           <span class="rp-set-label">淡入淡出</span>
           <div class="rp-set-pills" data-group="fade">
+            <button class="rp-pill-btn" data-val="on">开启</button>
+            <button class="rp-pill-btn" data-val="off">关闭</button>
+          </div>
+        </div>
+        <div class="rp-set-row" title="大柴犬形态的清晨/午间/深夜时段彩蛋与摸头互动">
+          <span class="rp-set-label">大柴彩蛋</span>
+          <div class="rp-set-pills" data-group="easter">
             <button class="rp-pill-btn" data-val="on">开启</button>
             <button class="rp-pill-btn" data-val="off">关闭</button>
           </div>
@@ -325,6 +334,14 @@ export class SearchPanel {
         showToast(next ? '已开启 0.5s 淡入淡出' : '已关闭淡入淡出', 'info');
       });
     });
+    this.settingsEl.querySelectorAll<HTMLButtonElement>('[data-group="easter"] .rp-pill-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = btn.dataset.val === 'on';
+        this.handlers.onSaveSettingsPartial({ enablePetEasterEggs: next });
+        this.syncSettingsUI();
+        showToast(next ? '已开启大柴犬时段彩蛋与摸头互动' : '已关闭大柴犬彩蛋与摸头互动', 'info');
+      });
+    });
     this.proxyInputEl.addEventListener('change', () => {
       const val = this.proxyInputEl.value.trim();
       if (val) {
@@ -444,6 +461,10 @@ export class SearchPanel {
     });
     this.settingsEl.querySelectorAll<HTMLButtonElement>('[data-group="fade"] .rp-pill-btn').forEach((b) => {
       const val = cur.enableAudioFade ? 'on' : 'off';
+      b.classList.toggle('rp-active', b.dataset.val === val);
+    });
+    this.settingsEl.querySelectorAll<HTMLButtonElement>('[data-group="easter"] .rp-pill-btn').forEach((b) => {
+      const val = cur.enablePetEasterEggs ? 'on' : 'off';
       b.classList.toggle('rp-active', b.dataset.val === val);
     });
     this.proxyInputEl.value = cur.customProxy;
