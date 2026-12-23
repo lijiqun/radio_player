@@ -701,60 +701,67 @@ pub enum FetchResult {
     },
 }
 
+async fn send_fetch_once(
+    url: &str,
+    proxy: Option<&str>,
+    etag: Option<&str>,
+    last_modified: Option<&str>,
+) -> Result<FetchResult, String> {
+    let client = build_http_client(proxy, 10)?;
+    let mut req = client
+        .get(url)
+        .header("Accept", "application/rss+xml, application/atom+xml, application/xml, text/xml, text/html;q=0.9, */*;q=0.8");
+    if let Some(et) = etag {
+        if !et.is_empty() {
+            req = req.header("If-None-Match", et);
+        }
+    }
+    if let Some(lm) = last_modified {
+        if !lm.is_empty() {
+            req = req.header("If-Modified-Since", lm);
+        }
+    }
+    let resp = req.send().await.map_err(|e| e.to_string())?;
+    if resp.status().as_u16() == 304 {
+        return Ok(FetchResult::NotModified);
+    }
+    if !resp.status().is_success() {
+        return Err(format!("HTTP {}", resp.status().as_u16()));
+    }
+    let next_etag = resp
+        .headers()
+        .get("etag")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.to_string());
+    let next_lm = resp
+        .headers()
+        .get("last-modified")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.to_string());
+    let text = resp.text().await.map_err(|e| e.to_string())?;
+    Ok(FetchResult::Body {
+        text,
+        etag: next_etag,
+        last_modified: next_lm,
+    })
+}
+
 pub async fn fetch_text_smart(
     url: &str,
     fallback_proxy: Option<&str>,
     etag: Option<&str>,
     last_modified: Option<&str>,
 ) -> Result<FetchResult, String> {
-    let send_once = |proxy: Option<&str>| async move {
-        let client = build_http_client(proxy, 10)?;
-        let mut req = client
-            .get(url)
-            .header("Accept", "application/rss+xml, application/atom+xml, application/xml, text/xml, text/html;q=0.9, */*;q=0.8");
-        if let Some(et) = etag {
-            if !et.is_empty() {
-                req = req.header("If-None-Match", et);
-            }
-        }
-        if let Some(lm) = last_modified {
-            if !lm.is_empty() {
-                req = req.header("If-Modified-Since", lm);
-            }
-        }
-        let resp = req.send().await.map_err(|e| e.to_string())?;
-        if resp.status().as_u16() == 304 {
-            return Ok(FetchResult::NotModified);
-        }
-        if !resp.status().is_success() {
-            return Err(format!("HTTP {}", resp.status().as_u16()));
-        }
-        let next_etag = resp
-            .headers()
-            .get("etag")
-            .and_then(|v| v.to_str().ok())
-            .map(|s| s.to_string());
-        let next_lm = resp
-            .headers()
-            .get("last-modified")
-            .and_then(|v| v.to_str().ok())
-            .map(|s| s.to_string());
-        let text = resp.text().await.map_err(|e| e.to_string())?;
-        Ok(FetchResult::Body {
-            text,
-            etag: next_etag,
-            last_modified: next_lm,
-        })
-    };
-
     if is_youtube_url(url) {
-        send_once(fallback_proxy).await
+        send_fetch_once(url, fallback_proxy, etag, last_modified).await
     } else {
-        match send_once(None).await {
+        match send_fetch_once(url, None, etag, last_modified).await {
             Ok(res) => Ok(res),
             Err(direct_err) => {
                 if let Some(p) = fallback_proxy {
-                    send_once(Some(p)).await.map_err(|_| direct_err)
+                    send_fetch_once(url, Some(p), etag, last_modified)
+                        .await
+                        .map_err(|_| direct_err)
                 } else {
                     Err(direct_err)
                 }
