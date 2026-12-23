@@ -68,6 +68,7 @@ export interface LastSession {
 }
 
 export type PlayMode = 'seq' | 'all' | 'one';
+export type EpisodePlayMode = 'seq' | 'shuffle' | 'one';
 export type SearchSort = 'rel' | 'hot' | 'new';
 export type ArtistSort = 'hot' | 'new';
 export type EngineMode = 'auto' | 'stream' | 'iframe';
@@ -95,6 +96,7 @@ export interface AppSettings {
   showTrayIcon?: boolean;
   petStyle?: PetStyle;
   episodeShuffle?: boolean;
+  episodePlayMode?: EpisodePlayMode;
 }
 
 export interface PersistedState {
@@ -168,6 +170,7 @@ export function createDefaultPersistedState(): PersistedState {
       showTrayIcon: false,
       petStyle: 'mini',
       episodeShuffle: false,
+      episodePlayMode: 'seq',
     },
     queue: [],
     qIndex: -1,

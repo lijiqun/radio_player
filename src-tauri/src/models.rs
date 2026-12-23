@@ -131,6 +131,9 @@ fn default_tray_icon() -> String {
 fn default_pet_style() -> String {
     "mini".to_string()
 }
+fn default_episode_play_mode() -> String {
+    "seq".to_string()
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -171,6 +174,8 @@ pub struct AppSettings {
     pub pet_style: String,
     #[serde(default)]
     pub episode_shuffle: bool,
+    #[serde(default = "default_episode_play_mode")]
+    pub episode_play_mode: String,
 }
 
 impl Default for AppSettings {
@@ -194,6 +199,7 @@ impl Default for AppSettings {
             show_tray_icon: false,
             pet_style: default_pet_style(),
             episode_shuffle: false,
+            episode_play_mode: default_episode_play_mode(),
         }
     }
 }

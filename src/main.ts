@@ -2,6 +2,7 @@ import './styles/themes.css';
 import './styles/panel.css';
 import { listen, emit } from '@tauri-apps/api/event';
 import { PlayerDock } from './components/dock';
+import { EpisodesPanel } from './components/episodes-panel';
 import { FavoritesPanel } from './components/favorites-panel';
 import { QueuePanel } from './components/queue-panel';
 import { SearchPanel } from './components/search-panel';
@@ -11,6 +12,7 @@ import { ipc } from './services/ipc';
 import {
   createDefaultPersistedState,
   type ArtistSort,
+  type EpisodePlayMode,
   type MediaSource,
   type PersistedState,
   type PlaybackSnapshot,
@@ -21,7 +23,7 @@ import {
 } from './types/models';
 import { resolveTrackSource } from './utils/format';
 
-type ActivePopup = 'none' | 'search' | 'favorites' | 'queue' | 'skin';
+type ActivePopup = 'none' | 'search' | 'favorites' | 'queue' | 'episodes' | 'skin';
 
 let state: PersistedState = createDefaultPersistedState();
 let effectiveProxy: string | null = null;
@@ -81,9 +83,16 @@ let panelVisible = true;
 let dock: PlayerDock;
 let searchPanel: SearchPanel;
 let queuePanel: QueuePanel;
+let episodesPanel: EpisodesPanel;
 let favPanel: FavoritesPanel;
 let skinPanel: SkinPanel;
 let popupSlot: HTMLElement;
+
+function getEpisodePlayMode(): EpisodePlayMode {
+  const m = state.settings.episodePlayMode;
+  if (m === 'shuffle' || m === 'one' || m === 'seq') return m;
+  return state.settings.episodeShuffle ? 'shuffle' : 'seq';
+}
 
 function applyTheme(id: string): void {
   document.documentElement.dataset.ytjTheme = id || 'dark';
@@ -113,7 +122,6 @@ function refreshAllViews(): void {
   dock.render(snapshot);
   dock.syncFavState(isFav(snapshot.item?.videoId));
   dock.syncThemeTitle(state.settings.theme);
-  dock.syncEpisodeShuffle(!!state.settings.episodeShuffle);
   queuePanel.render(
     state.queue,
     state.qIndex,
@@ -121,6 +129,13 @@ function refreshAllViews(): void {
     state.settings.playMode,
     snapshot.status
   );
+  if (activePopup === 'episodes') {
+    if ((snapshot.episodes?.length || 0) < 2) {
+      setPopup('none');
+      return;
+    }
+    episodesPanel.render(snapshot, getEpisodePlayMode(), false);
+  }
   favPanel.render(state.favorites);
   searchPanel.syncRowStates();
 }
@@ -171,6 +186,9 @@ function scheduleResize(): void {
 }
 
 function setPopup(next: ActivePopup): void {
+  if (next === 'episodes' && (snapshot.episodes?.length || 0) < 2) {
+    next = 'none';
+  }
   if (activePopup === 'skin' && next !== 'skin') {
     skinPanel.clearPreview();
   }
@@ -193,6 +211,9 @@ function setPopup(next: ActivePopup): void {
     );
     popupSlot.appendChild(queuePanel.el);
     void backfillDurations();
+  } else if (next === 'episodes') {
+    episodesPanel.render(snapshot, getEpisodePlayMode(), true);
+    popupSlot.appendChild(episodesPanel.el);
   } else if (next === 'skin') {
     skinPanel.setCurrentTheme(state.settings.theme);
     popupSlot.appendChild(skinPanel.el);
@@ -357,13 +378,7 @@ async function bootstrap(): Promise<void> {
       }
       toggleFavoriteItem(snapshot.item);
     },
-    onToggleEpisodeShuffle: () => {
-      const next = !state.settings.episodeShuffle;
-      state.settings.episodeShuffle = next;
-      void ipc.saveSettings(state.settings);
-      void emit('settings:episode-shuffle-changed', next);
-      dock.syncEpisodeShuffle(next);
-    },
+    onToggleEpisodes: () => togglePopup('episodes'),
     onLayoutChanged: scheduleResize,
   });
 
@@ -441,7 +456,7 @@ async function bootstrap(): Promise<void> {
       try {
         state = await ipc.importBackup(json);
         applyTheme(state.settings.theme);
-        void emit('settings:episode-shuffle-changed', !!state.settings.episodeShuffle);
+        void emit('settings:episode-playmode-changed', getEpisodePlayMode());
         syncListsToPet();
         refreshAllViews();
         showToast('备份导入成功', 'success');
@@ -494,6 +509,25 @@ async function bootstrap(): Promise<void> {
       void ipc.saveSettings(state.settings);
       void emit('settings:playmode-changed', next);
       refreshAllViews();
+    },
+  });
+
+  episodesPanel = new EpisodesPanel({
+    onClose: () => setPopup('none'),
+    onCycleMode: () => {
+      const order: EpisodePlayMode[] = ['seq', 'shuffle', 'one'];
+      const next = order[(order.indexOf(getEpisodePlayMode()) + 1) % order.length];
+      state.settings.episodePlayMode = next;
+      state.settings.episodeShuffle = next === 'shuffle';
+      void ipc.saveSettings(state.settings);
+      void emit('settings:episode-playmode-changed', next);
+      if (activePopup === 'episodes') {
+        episodesPanel.render(snapshot, next, false);
+      }
+    },
+    onNextEpisode: () => {
+      if ((snapshot.episodes?.length || 0) < 2) return;
+      void emit('player:media-command', 'next_episode');
     },
   });
 
@@ -550,18 +584,33 @@ async function bootstrap(): Promise<void> {
     const prev = snapshot;
     snapshot = ev.payload;
     if (!panelVisible) return;
+    const epCountChanged = prev.episodes.length !== snapshot.episodes.length;
+    const epChanged =
+      prev.activeEpisodeVideoId !== snapshot.activeEpisodeVideoId ||
+      prev.activeEpisodePage !== snapshot.activeEpisodePage;
     const onlyProgressChanged =
       prev.item?.videoId === snapshot.item?.videoId &&
       prev.status === snapshot.status &&
       prev.engine === snapshot.engine &&
       prev.chapters.length === snapshot.chapters.length &&
-      prev.episodes.length === snapshot.episodes.length &&
-      prev.activeEpisodeVideoId === snapshot.activeEpisodeVideoId &&
-      prev.activeEpisodePage === snapshot.activeEpisodePage;
+      !epCountChanged &&
+      !epChanged;
     if (onlyProgressChanged) {
       dock.render(snapshot);
     } else {
       refreshAllViews();
+      if (activePopup === 'episodes') {
+        if ((snapshot.episodes?.length || 0) < 2) {
+          setPopup('none');
+        } else {
+          if (epChanged) {
+            episodesPanel.render(snapshot, getEpisodePlayMode(), true);
+          }
+          if (epCountChanged) {
+            scheduleResize();
+          }
+        }
+      }
     }
   });
   await listen<{ queue: Track[]; qIndex: number; favorites: Track[] }>('lists:updated', (ev) => {

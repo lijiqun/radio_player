@@ -1,6 +1,6 @@
 # 柴音音（radio_player）
 
-[![Version](https://img.shields.io/badge/version-v1.0.1-0b6bcb)](https://github.com/lijiqun/radio_player/releases)
+[![Version](https://img.shields.io/badge/version-v1.0.2-0b6bcb)](https://github.com/lijiqun/radio_player/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078d4)](#下载与安装windows-1011)
 [![Built with](https://img.shields.io/badge/built%20with-Tauri%20v2-24c8db)](#从源码构建)
 
@@ -13,7 +13,7 @@
 ## 功能亮点
 
 - **双音源自由切换**：默认优先 **哔哩哔哩** 纯音频直连播放（低延迟、低功耗），随时可切换至 **YouTube** 音源；支持关键词搜索、模糊联想、默认/热门/最新排序、滚动分页，以及直接粘贴 BV 号、视频 ID 或链接播放。
-- **B站合集 / 分P 选集与精准续播**：自动识别多 P 视频与视频合集，播放坞内嵌当前分集指示条、可折叠选集抽屉、「下一集」与「随机播放」开关（防连续重复）；每个分集独立记录并恢复播放断点，单曲也支持断点续播且不串键。
+- **B站合集 / 分P 独立选集浮窗与精准续播**：自动识别多 P 视频与视频合集，点击播放坞「选集」打开独立浮窗，内置**顺序播放 / 随机播放（整轮不重复）/ 单曲循环**三态模式与「下一集」按钮；仅时长大于 10 分钟的分集自动记录并恢复播放秒数，短曲分集不记录秒数。
 - **双形态萌柴桌宠**：
   - **小图标形态（默认）**：待机显示萌柴图标（3 款徽章样式可选），播放中自动切换为随皮肤联动的声波进度圆环与贴边竖条；
   - **大柴犬形态**：听歌时拥有柔和节拍律动、5 套俏皮小剧场动作（玩毛线球、歪头卖萌、开心小跳、追小蝴蝶、摇摆撒娇），并带偶尔睁眼与自然眨眼；
@@ -42,12 +42,12 @@
 
 ## 下载与安装（Windows 10/11）
 
-前往 **[GitHub Releases](https://github.com/lijiqun/radio_player/releases)** 下载最新版本 **`v1.0.1`**：
+前往 **[GitHub Releases](https://github.com/lijiqun/radio_player/releases)** 下载最新版本 **`v1.0.2`**：
 
 | 安装包 | 体积 | 说明 |
 | :--- | :--- | :--- |
-| `radio_player-v1.0.1-win-x64.exe` | 约 6.5 MB | 便携单文件版，下载后双击即可运行，无需安装 |
-| `radio_player-v1.0.1-win-x64-setup.exe` | 约 2.4 MB | 安装版（NSIS），自动创建桌面与开始菜单快捷方式 |
+| `radio_player-v1.0.2-win-x64.exe` | 约 6.5 MB | 便携单文件版，下载后双击即可运行，无需安装 |
+| `radio_player-v1.0.2-win-x64-setup.exe` | 约 2.4 MB | 安装版（NSIS），自动创建桌面与开始菜单快捷方式 |
 
 > 系统要求：Windows 10 / 11（64 位），复用系统自带 Microsoft Edge WebView2 运行时，无需额外安装运行环境。
 

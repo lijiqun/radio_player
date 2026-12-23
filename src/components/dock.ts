@@ -11,13 +11,11 @@ import {
   ICON_LIST,
   ICON_MIN,
   ICON_MUTE,
-  ICON_NEXT,
   ICON_PALETTE,
   ICON_PAUSE,
   ICON_PLAY,
   ICON_REW,
   ICON_SEARCH,
-  ICON_SHUFFLE,
   ICON_SPIN,
   ICON_VOL,
   ICON_X,
@@ -49,7 +47,7 @@ export interface DockHandlers {
   onClose: () => void;
   onShowArtist: (item: Track) => void;
   onToggleFavCurrent: () => void;
-  onToggleEpisodeShuffle: () => void;
+  onToggleEpisodes: () => void;
   onLayoutChanged: () => void;
 }
 
@@ -66,15 +64,8 @@ export class PlayerDock {
   private epNowBadgeEl: HTMLElement;
   private epNowTitleEl: HTMLElement;
   private chaptersEl: HTMLElement;
-  private episodesEl: HTMLElement;
-  private epHeadTitleEl: HTMLElement;
-  private epHeadCountEl: HTMLElement;
-  private epListEl: HTMLElement;
-  private epShuffleBtn: HTMLButtonElement;
-  private epNextBtn: HTMLButtonElement;
   private epToggleBtn: HTMLButtonElement;
   private epToggleTxEl: HTMLElement;
-  private episodeShuffle = false;
   private chBtn: HTMLButtonElement;
   private playBtn: HTMLButtonElement;
   private favBtn: HTMLButtonElement;
@@ -91,7 +82,6 @@ export class PlayerDock {
 
   private currentSnap: PlaybackSnapshot | null = null;
   private lastChaptersSig = '';
-  private lastEpisodesSig = '';
   private dragging = false;
   private volValTimer: number | null = null;
   private handlers: DockHandlers;
@@ -133,13 +123,6 @@ export class PlayerDock {
           <span class="rp-time rp-time-r rp-dur">0:00</span>
         </div>
         <div class="rp-chapters"></div>
-        <div class="rp-episodes">
-          <div class="rp-ep-head">
-            <span class="rp-ep-head-title">分P选集</span>
-            <span class="rp-ep-head-count"></span>
-          </div>
-          <div class="rp-ep-list"></div>
-        </div>
         <div class="rp-ctrlrow">
           <button class="rp-btn rp-rew" title="快退 5 秒">${ICON_REW}</button>
           <button class="rp-btn rp-play" title="播放/暂停">${ICON_PLAY}</button>
@@ -155,17 +138,10 @@ export class PlayerDock {
       </div>
       <div class="rp-dock-foot">
         <span class="rp-engine-pill"><i></i><span class="rp-engine-tx">待命</span></span>
-        <div class="rp-ep-actions">
-          <button class="rp-ep-shuffle" type="button" title="选集随机播放：关（点击开启）" aria-pressed="false">${ICON_SHUFFLE}</button>
-          <button class="rp-ep-next" type="button" title="选集下一集 (Ctrl+Alt+N)">
-            <span>下一集</span>
-            ${ICON_NEXT}
-          </button>
-          <button class="rp-ep-toggle" type="button" title="展开/收起选集列表">
-            <span class="rp-ep-toggle-tx">选集</span>
-            <span class="rp-ep-chev">${ICON_CHEVRON}</span>
-          </button>
-        </div>
+        <button class="rp-ep-toggle" type="button" title="打开/收起选集浮窗">
+          <span class="rp-ep-toggle-tx">选集</span>
+          <span class="rp-ep-chev">${ICON_CHEVRON}</span>
+        </button>
       </div>
     `;
 
@@ -180,12 +156,6 @@ export class PlayerDock {
     this.curEl = this.el.querySelector('.rp-cur')!;
     this.durEl = this.el.querySelector('.rp-dur')!;
     this.chaptersEl = this.el.querySelector('.rp-chapters')!;
-    this.episodesEl = this.el.querySelector('.rp-episodes')!;
-    this.epHeadTitleEl = this.el.querySelector('.rp-ep-head-title')!;
-    this.epHeadCountEl = this.el.querySelector('.rp-ep-head-count')!;
-    this.epListEl = this.el.querySelector('.rp-ep-list')!;
-    this.epShuffleBtn = this.el.querySelector('.rp-ep-shuffle')!;
-    this.epNextBtn = this.el.querySelector('.rp-ep-next')!;
     this.epToggleBtn = this.el.querySelector('.rp-ep-toggle')!;
     this.epToggleTxEl = this.el.querySelector('.rp-ep-toggle-tx')!;
     this.chBtn = this.el.querySelector('.rp-chbtn')!;
@@ -243,10 +213,6 @@ export class PlayerDock {
 
     this.chBtn.addEventListener('click', () => {
       const open = !this.chaptersEl.classList.contains('rp-show');
-      if (open) {
-        this.episodesEl.classList.remove('rp-show');
-        this.epToggleBtn.classList.remove('rp-active');
-      }
       this.chaptersEl.classList.toggle('rp-show', open);
       this.chBtn.classList.toggle('rp-active', open);
       if (open) this.renderChapters(true);
@@ -255,23 +221,8 @@ export class PlayerDock {
 
     const toggleEpisodes = () => {
       if ((this.currentSnap?.episodes?.length || 0) < 2) return;
-      const open = !this.episodesEl.classList.contains('rp-show');
-      if (open) {
-        this.chaptersEl.classList.remove('rp-show');
-        this.chBtn.classList.remove('rp-active');
-      }
-      this.episodesEl.classList.toggle('rp-show', open);
-      this.epToggleBtn.classList.toggle('rp-active', open);
-      if (open) {
-        this.renderEpisodes(true);
-      }
-      this.handlers.onLayoutChanged();
+      this.handlers.onToggleEpisodes();
     };
-    this.epShuffleBtn.addEventListener('click', () => this.handlers.onToggleEpisodeShuffle());
-    this.epNextBtn.addEventListener('click', () => {
-      if ((this.currentSnap?.episodes?.length || 0) < 2) return;
-      void emit('player:media-command', 'next_episode');
-    });
     this.epToggleBtn.addEventListener('click', toggleEpisodes);
     this.epNowEl.addEventListener('click', toggleEpisodes);
 
@@ -376,67 +327,11 @@ export class PlayerDock {
     return eps.findIndex((e) => e.videoId === vid);
   }
 
-  private renderEpisodes(scrollToCurrent = false): void {
-    const snap = this.currentSnap;
-    const eps = snap?.episodes || [];
-    if (!snap || eps.length < 2) return;
-
-    this.epHeadTitleEl.textContent = snap.collectionTitle || (snap.collectionKind === 'season' ? '视频合集' : '分P选集');
-    this.epHeadTitleEl.title = this.epHeadTitleEl.textContent;
-    this.epHeadCountEl.textContent = this.episodeShuffle ? `随机 · 共 ${eps.length} 集` : `共 ${eps.length} 集`;
-
-    const sig = `${snap.item?.videoId || ''}|${eps.length}|${eps[0]?.videoId || ''}|${eps[0]?.page || 1}|${eps[eps.length - 1]?.videoId || ''}`;
-    if (sig !== this.lastEpisodesSig) {
-      this.lastEpisodesSig = sig;
-      this.epListEl.textContent = '';
-      eps.forEach((ep) => {
-        const row = document.createElement('div');
-        row.className = 'rp-eprow';
-        row.dataset.vid = ep.videoId;
-        row.dataset.page = String(ep.page);
-        const idxEl = document.createElement('span');
-        idxEl.className = 'rp-epidx';
-        idxEl.textContent = `P${ep.index}`;
-        const tx = document.createElement('span');
-        tx.className = 'rp-eptitle';
-        tx.textContent = ep.title;
-        tx.title = `P${ep.index} · ${ep.title}`;
-        const durEl = document.createElement('span');
-        durEl.className = 'rp-epdur';
-        durEl.textContent = ep.duration > 0 ? fmtTime(ep.duration) : '';
-        row.appendChild(idxEl);
-        row.appendChild(tx);
-        row.appendChild(durEl);
-        row.addEventListener('click', () => {
-          void emit('player:select-episode', { videoId: ep.videoId, page: ep.page });
-        });
-        this.epListEl.appendChild(row);
-      });
-    }
-
-    const activeIdx = this.findActiveEpisodeIdx(snap);
-    const rows = this.epListEl.querySelectorAll('.rp-eprow');
-    let activeRow: Element | null = null;
-    rows.forEach((r, i) => {
-      const isCur = i === activeIdx;
-      r.classList.toggle('rp-ep-cur', isCur);
-      if (isCur) activeRow = r;
-    });
-    if (scrollToCurrent && activeRow) {
-      window.requestAnimationFrame(() => {
-        const rowEl = activeRow as HTMLElement;
-        const listRect = this.epListEl.getBoundingClientRect();
-        const rowRect = rowEl.getBoundingClientRect();
-        const delta = rowRect.top - listRect.top - (listRect.height - rowRect.height) / 2;
-        this.epListEl.scrollTop = Math.max(0, this.epListEl.scrollTop + delta);
-      });
-    }
-  }
-
-  syncActivePopup(active: 'none' | 'search' | 'favorites' | 'queue' | 'skin'): void {
+  syncActivePopup(active: 'none' | 'search' | 'favorites' | 'queue' | 'episodes' | 'skin'): void {
     this.searchBtn.classList.toggle('rp-active', active === 'search');
     this.favOpenBtn.classList.toggle('rp-active', active === 'favorites');
     this.queueOpenBtn.classList.toggle('rp-active', active === 'queue');
+    this.epToggleBtn.classList.toggle('rp-active', active === 'episodes');
     this.themeBtn.classList.toggle('rp-active', active === 'skin');
   }
 
@@ -450,48 +345,15 @@ export class PlayerDock {
     this.favBtn.title = isFav ? '取消收藏' : '收藏当前曲目';
   }
 
-  private syncEpActionTooltips(): void {
-    this.epShuffleBtn.classList.toggle('rp-active', this.episodeShuffle);
-    this.epShuffleBtn.setAttribute('aria-pressed', this.episodeShuffle ? 'true' : 'false');
-    this.epShuffleBtn.title = this.episodeShuffle
-      ? '选集随机播放：开（点击关闭）'
-      : '选集随机播放：关（点击开启）';
-
-    const snap = this.currentSnap;
-    const eps = snap?.episodes || [];
-    if (snap && eps.length >= 2) {
-      const epIdx = Math.max(0, this.findActiveEpisodeIdx(snap));
-      const isLast = epIdx >= eps.length - 1;
-      if (this.episodeShuffle) {
-        this.epNextBtn.title = '随机切换下一集 (Ctrl+Alt+N)';
-      } else if (isLast) {
-        this.epNextBtn.title = '已是最后一集，点击回到 P1 (Ctrl+Alt+N)';
-      } else {
-        this.epNextBtn.title = '选集下一集 (Ctrl+Alt+N)';
-      }
-      this.epHeadCountEl.textContent = this.episodeShuffle ? `随机 · 共 ${eps.length} 集` : `共 ${eps.length} 集`;
-    } else {
-      this.epNextBtn.title = '选集下一集 (Ctrl+Alt+N)';
-    }
-  }
-
-  syncEpisodeShuffle(enabled: boolean): void {
-    this.episodeShuffle = !!enabled;
-    this.syncEpActionTooltips();
-  }
-
   collapseChapters(): void {
     this.chaptersEl.classList.remove('rp-show');
     this.chBtn.classList.remove('rp-active');
-    this.episodesEl.classList.remove('rp-show');
-    this.epToggleBtn.classList.remove('rp-active');
   }
 
   render(snap: PlaybackSnapshot): void {
     const prevId = this.currentSnap?.item?.videoId;
     const prevHadChapters = (this.currentSnap?.chapters.length || 0) >= 2;
     const prevHadEpisodes = (this.currentSnap?.episodes?.length || 0) >= 2;
-    const prevEpKey = `${this.currentSnap?.activeEpisodeVideoId || ''}#${this.currentSnap?.activeEpisodePage || 1}`;
     this.currentSnap = snap;
 
     const hasTrack = !!snap.item;
@@ -510,8 +372,6 @@ export class PlayerDock {
       this.authorEl.textContent = '从搜索选一首开始播放';
       this.authorEl.title = '';
       this.chaptersEl.classList.remove('rp-show');
-      this.episodesEl.classList.remove('rp-show');
-      this.epToggleBtn.classList.remove('rp-active');
     }
 
     this.dotEl.classList.toggle('rp-on', snap.status === 'playing');
@@ -547,28 +407,18 @@ export class PlayerDock {
       this.renderChapters(false);
     }
 
-    // B站分P / 视频合集选集指示与折叠抽屉
+    // B站分P / 视频合集选集指示条与独立浮窗开关
     const eps = snap.episodes || [];
     const hasEpisodes = hasTrack && eps.length >= 2;
     this.epNowEl.classList.toggle('rp-show', hasEpisodes);
-    this.epShuffleBtn.classList.toggle('rp-show', hasEpisodes);
-    this.epNextBtn.classList.toggle('rp-show', hasEpisodes);
     this.epToggleBtn.classList.toggle('rp-show', hasEpisodes);
-    const curEpKey = `${snap.activeEpisodeVideoId || ''}#${snap.activeEpisodePage || 1}`;
     if (hasEpisodes) {
       const epIdx = Math.max(0, this.findActiveEpisodeIdx(snap));
       const curEp = eps[epIdx];
       this.epNowBadgeEl.textContent = `P${curEp.index}`;
       this.epNowTitleEl.textContent = curEp.title;
-      this.epNowEl.title = `当前播放：P${curEp.index} · ${curEp.title}（点击展开/收起选集）`;
+      this.epNowEl.title = `当前播放：P${curEp.index} · ${curEp.title}（点击打开/收起选集浮窗）`;
       this.epToggleTxEl.textContent = `选集 ${epIdx + 1}/${eps.length}`;
-      this.syncEpActionTooltips();
-      if (this.episodesEl.classList.contains('rp-show')) {
-        this.renderEpisodes(prevEpKey !== curEpKey);
-      }
-    } else {
-      this.episodesEl.classList.remove('rp-show');
-      this.epToggleBtn.classList.remove('rp-active');
     }
 
     // 真实状态微标（含音源来源，无虚标）
