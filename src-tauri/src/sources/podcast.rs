@@ -1220,10 +1220,10 @@ pub fn repair_track(track: &mut crate::models::Track) -> bool {
         return true;
     }
     if let Some(cap) = RE_BVID.captures(&audio_url) {
+        track.video_id = format!("BV{}", &cap[1][2..]);
         if track.thumb.is_empty() {
             track.thumb = audio_url;
         }
-        track.video_id = format!("BV{}", &cap[1][2..]);
         track.source = "bilibili".to_string();
         track.audio_url = None;
         return true;
