@@ -2,6 +2,14 @@
 
 All notable changes to **柴音音 (`radio_player`)** are documented in this file.
 
+## [1.0.4] - 2026-12-23
+
+### Added
+- **单实例互斥保护**：接入 `tauri-plugin-single-instance`，重复启动应用时自动唤起已有实例的桌宠与主面板（异步派发防 WebView2 STA 死锁），杜绝多个柴音音进程及对应 WebView2 进程组在后台叠加。
+
+### Fixed
+- **优化退出资源回收与分集落盘一致性**：退出时改用 `win.destroy()` 主动立即销毁全部窗口释放 WebView2 Controller；退出前保存分集进度与前端对齐，仅在分集时长 **> 10 分钟**（`> 600` 秒）时记录分集秒数（同步写入 `videoId#p<page>`）。
+
 ## [1.0.3] - 2026-12-23
 
 ### Added

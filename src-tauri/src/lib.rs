@@ -55,19 +55,29 @@ pub fn exit_app_cleanly(app: &tauri::AppHandle) {
                         snap.active_episode_video_id.clone()
                     };
                     let ep_page = snap.active_episode_page.max(1);
-                    let ep_title = snap
+                    let ep_match = snap
                         .episodes
                         .iter()
-                        .find(|e| e.video_id == ep_vid && e.page == ep_page)
-                        .map(|e| e.title.clone())
-                        .unwrap_or_default();
+                        .find(|e| e.video_id == ep_vid && e.page == ep_page);
+                    let ep_title = ep_match.map(|e| e.title.clone()).unwrap_or_default();
+                    let ep_dur = ep_match
+                        .map(|e| e.duration)
+                        .unwrap_or(0)
+                        .max(snap.duration.max(0.0).floor() as u64);
+                    // 与前端规则对齐：仅分集时长 > 10 分钟（> 600 秒）才记录分集秒数
+                    let remember_sec = ep_dur > 600 && sec >= 3;
+                    let saved_sec = if remember_sec { sec } else { 0 };
                     let cp = models::CollectionProgress {
-                        video_id: ep_vid,
+                        video_id: ep_vid.clone(),
                         page: ep_page,
-                        seconds: sec,
+                        seconds: saved_sec,
                         title: ep_title,
                         updated_at: window::now_ms(),
                     };
+                    if remember_sec {
+                        let ep_key = format!("{}#p{}", ep_vid, ep_page);
+                        storage::set_progress(&mut persisted, &ep_key, sec);
+                    }
                     storage::set_collection_progress(&mut persisted, &item.video_id, Some(cp));
                     let _ = storage::save_state_atomic(&st.state_path, &persisted);
                 } else if sec >= 3 {
@@ -80,7 +90,7 @@ pub fn exit_app_cleanly(app: &tauri::AppHandle) {
     let _ = engine::web_player::send_cmd(app, "stop", None);
     for label in ["auth_web", "tray_menu", "hud", "panel", "yt_web", "pet"] {
         if let Some(win) = app.get_webview_window(label) {
-            let _ = win.close();
+            let _ = win.destroy();
         }
     }
     app.exit(0);
@@ -89,6 +99,19 @@ pub fn exit_app_cleanly(app: &tauri::AppHandle) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            // 禁止在 Win32 WM_COPYDATA 回调线程同步创建 WebView2（防 STA 死锁），改用异步任务派发
+            let handle = app.clone();
+            tauri::async_runtime::spawn(async move {
+                diag::log("app", "second instance detected; focusing existing instance");
+                if let Some(pet) = handle.get_webview_window("pet") {
+                    let _ = pet.unminimize();
+                    let _ = pet.show();
+                    let _ = pet.set_always_on_top(true);
+                }
+                window::present_panel(&handle);
+            });
+        }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,

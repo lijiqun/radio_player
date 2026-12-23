@@ -1,6 +1,6 @@
 [package]
 name = "radio_player"
-version = "1.0.3"
+version = "1.0.4"
 description = "柴音音 · 多源桌面音频点唱机（哔哩哔哩 / YouTube）"
 authors = ["leequn"]
 edition = "2021"
@@ -17,6 +17,7 @@ tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-autostart = "2"
 tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "process", "sync", "time", "fs"] }
