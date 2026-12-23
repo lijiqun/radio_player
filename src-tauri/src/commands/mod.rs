@@ -670,20 +670,30 @@ pub async fn save_settings(
 ) -> Result<(), String> {
     let prev_theme;
     let prev_autostart;
-    {
+    let merged = {
         let mut guard = state.persisted.lock().await;
         prev_theme = guard.settings.theme.clone();
         prev_autostart = guard.settings.autostart;
-        storage::set_settings(&mut guard, settings.clone());
+        let mut next = settings;
+        // 保留由托盘菜单/后端窗口管理的字段，防止主面板保存主题/代理/播放模式时覆盖
+        next.show_tray_icon = guard.settings.show_tray_icon;
+        next.tray_icon = guard.settings.tray_icon.clone();
+        next.pet_style = guard.settings.pet_style.clone();
+        next.pet_x = guard.settings.pet_x;
+        next.pet_y = guard.settings.pet_y;
+        next.pet_edge_docked = guard.settings.pet_edge_docked;
+        next.autostart = guard.settings.autostart;
+        storage::set_settings(&mut guard, next.clone());
         storage::save_state_atomic(&state.state_path, &guard)?;
-    }
+        next
+    };
 
-    if settings.theme != prev_theme {
-        let _ = app.emit("theme:changed", &settings.theme);
+    if merged.theme != prev_theme {
+        let _ = app.emit("theme:changed", &merged.theme);
     }
-    if settings.autostart != prev_autostart {
-        let _ = crate::system::hotkey::apply_autostart(&app, settings.autostart);
-        crate::system::tray::sync_tray_checks(&app, settings.autostart);
+    if merged.autostart != prev_autostart {
+        let _ = crate::system::hotkey::apply_autostart(&app, merged.autostart);
+        crate::system::tray::sync_tray_checks(&app, merged.autostart);
     }
     Ok(())
 }
@@ -708,6 +718,11 @@ pub async fn import_backup(
         storage::save_state_atomic(&state.state_path, &guard)?;
     }
     crate::system::tray::sync_tray_checks(&app, parsed.settings.autostart);
+    let _ = crate::system::tray::set_tray_visible(
+        &app,
+        parsed.settings.show_tray_icon,
+        &parsed.settings.tray_icon,
+    );
     let _ = app.emit("theme:changed", &parsed.settings.theme);
     let _ = app.emit("state:reloaded", &parsed);
     Ok(parsed)
@@ -772,6 +787,7 @@ pub async fn tray_menu_action(
 ) -> Result<(), String> {
     if action != "toggle_autostart"
         && action != "toggle_pet_style"
+        && action != "toggle_tray_visible"
         && !action.starts_with("set_tray_icon:")
     {
         window::hide_tray_menu(&app);
@@ -783,6 +799,26 @@ pub async fn tray_menu_action(
         }
         "toggle_pet" => {
             window::toggle_pet_visibility(&app);
+        }
+        "toggle_tray_visible" => {
+            let (next_visible, tray_icon) = {
+                let mut guard = state.persisted.lock().await;
+                guard.settings.show_tray_icon = !guard.settings.show_tray_icon;
+                let vis = guard.settings.show_tray_icon;
+                let icon = guard.settings.tray_icon.clone();
+                let _ = storage::save_state_atomic(&state.state_path, &guard);
+                (vis, icon)
+            };
+            crate::system::tray::set_tray_visible(&app, next_visible, &tray_icon)?;
+            if !next_visible {
+                if let Some(pet) = app.get_webview_window("pet") {
+                    if !pet.is_visible().unwrap_or(true) {
+                        let _ = pet.unminimize();
+                        let _ = pet.show();
+                        let _ = pet.set_always_on_top(true);
+                    }
+                }
+            }
         }
         "toggle_pet_style" => {
             let (next_style, edge_docked) = {

@@ -37,7 +37,7 @@ pub const PANEL_WIDTH: f64 = 384.0; // 360px 卡片 + 左右各 12px 阴影留�
 pub const HUD_WIDTH: f64 = 268.0;
 pub const HUD_HEIGHT: f64 = 46.0;
 pub const TRAY_MENU_WIDTH: f64 = 308.0;
-pub const TRAY_MENU_HEIGHT: f64 = 568.0;
+pub const TRAY_MENU_HEIGHT: f64 = 604.0;
 pub const GAP: f64 = 8.0;
 pub const SECONDARY_MONITOR_UI_ZOOM: f64 = 0.83;
 
@@ -360,6 +360,7 @@ fn ensure_tray_menu_window(
     caret_x: f64,
     caret_pos: &str,
     pet_visible: bool,
+    show_tray_icon: bool,
 ) -> Option<(WebviewWindow, bool)> {
     if let Some(win) = app.get_webview_window("tray_menu") {
         return Some((win, false));
@@ -371,10 +372,11 @@ fn ensure_tray_menu_window(
         return Some((win, false));
     }
     let path = format!(
-        "tray-menu.html?caretX={:.0}&caretPos={}&petVisible={}",
+        "tray-menu.html?caretX={:.0}&caretPos={}&petVisible={}&showTray={}",
         caret_x,
         caret_pos,
-        if pet_visible { 1 } else { 0 }
+        if pet_visible { 1 } else { 0 },
+        if show_tray_icon { 1 } else { 0 }
     );
     let tray_menu_builder = apply_platform_webview_args(
         WebviewWindowBuilder::new(app, "tray_menu", WebviewUrl::App(path.into()))
@@ -499,7 +501,7 @@ pub fn anchor_panel_above_pet(app: &AppHandle, requested_height: Option<f64>) {
     };
 
     if let Some(h) = requested_height {
-        PANEL_LAST_CSS_HEIGHT.store(h.clamp(156.0, 760.0).round() as u32, Ordering::Relaxed);
+        PANEL_LAST_CSS_HEIGHT.store(h.clamp(156.0, 980.0).round() as u32, Ordering::Relaxed);
     }
 
     if let (Some(area), Ok(pet_pos), Ok(pet_size)) = (
@@ -511,7 +513,7 @@ pub fn anchor_panel_above_pet(app: &AppHandle, requested_height: Option<f64>) {
         let eff_sf = area.sf * ui_zoom;
         let base_h_css = requested_height
             .unwrap_or_else(|| PANEL_LAST_CSS_HEIGHT.load(Ordering::Relaxed) as f64)
-            .clamp(156.0, 760.0);
+            .clamp(156.0, 980.0);
         let max_h_css = ((area.h as f64 / eff_sf) - 24.0).max(160.0);
         let target_h_css = base_h_css.min(max_h_css);
 
@@ -552,7 +554,7 @@ pub fn anchor_panel_above_pet(app: &AppHandle, requested_height: Option<f64>) {
         let sf = panel.scale_factor().unwrap_or(1.0);
         let _ = panel.set_size(PhysicalSize::new(
             to_phys_ceil(PANEL_WIDTH, sf) as u32,
-            to_phys_ceil(h.clamp(156.0, 760.0), sf) as u32,
+            to_phys_ceil(h.clamp(156.0, 980.0), sf) as u32,
         ));
     }
 }
@@ -799,8 +801,18 @@ pub fn toggle_tray_menu_at(app: &AppHandle, click_x: f64, click_y: f64) {
         .and_then(|p| p.is_visible().ok())
         .unwrap_or(true);
 
-    let Some((win, _created)) = ensure_tray_menu_window(app, caret_x_in_card, caret_pos, pet_visible)
-    else {
+    let init_show_tray = app
+        .try_state::<AppState>()
+        .and_then(|st| st.persisted.try_lock().ok().map(|g| g.settings.show_tray_icon))
+        .unwrap_or(false);
+
+    let Some((win, _created)) = ensure_tray_menu_window(
+        app,
+        caret_x_in_card,
+        caret_pos,
+        pet_visible,
+        init_show_tray,
+    ) else {
         return;
     };
 
@@ -835,6 +847,7 @@ pub fn toggle_tray_menu_at(app: &AppHandle, click_x: f64, click_y: f64) {
             payload["autostart"] = serde_json::json!(guard.settings.autostart);
             payload["theme"] = serde_json::json!(guard.settings.theme);
             payload["trayIcon"] = serde_json::json!(guard.settings.tray_icon);
+            payload["showTrayIcon"] = serde_json::json!(guard.settings.show_tray_icon);
             payload["petStyle"] = serde_json::json!(guard.settings.pet_style);
         } else {
             need_async_sync = true;
@@ -851,12 +864,13 @@ pub fn toggle_tray_menu_at(app: &AppHandle, click_x: f64, click_y: f64) {
         let app_clone = app.clone();
         tauri::async_runtime::spawn(async move {
             let st = app_clone.state::<AppState>();
-            let (autostart, theme, tray_icon, pet_style) = {
+            let (autostart, theme, tray_icon, show_tray_icon, pet_style) = {
                 let guard = st.persisted.lock().await;
                 (
                     guard.settings.autostart,
                     guard.settings.theme.clone(),
                     guard.settings.tray_icon.clone(),
+                    guard.settings.show_tray_icon,
                     guard.settings.pet_style.clone(),
                 )
             };
@@ -872,6 +886,7 @@ pub fn toggle_tray_menu_at(app: &AppHandle, click_x: f64, click_y: f64) {
                     "playing": playing,
                     "theme": theme,
                     "trayIcon": tray_icon,
+                    "showTrayIcon": show_tray_icon,
                     "petStyle": pet_style,
                 }),
             );
@@ -903,6 +918,23 @@ pub fn toggle_pet_visibility(app: &AppHandle) {
             let _ = app.emit("hud:visibility-changed", false);
         }
         hide_panel(app);
+        // 防失踪护栏：若通知栏图标当前处于隐藏态，隐藏桌面宠物时自动恢复通知栏图标
+        let app_clone = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let Some(st) = app_clone.try_state::<AppState>() else {
+                return;
+            };
+            let icon_id = {
+                let mut guard = st.persisted.lock().await;
+                if guard.settings.show_tray_icon {
+                    return;
+                }
+                guard.settings.show_tray_icon = true;
+                let _ = crate::storage::save_state_atomic(&st.state_path, &guard);
+                guard.settings.tray_icon.clone()
+            };
+            let _ = crate::system::tray::set_tray_visible(&app_clone, true, &icon_id);
+        });
     } else {
         let _ = pet.unminimize();
         let _ = pet.show();

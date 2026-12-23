@@ -165,6 +165,8 @@ pub struct AppSettings {
     pub source: String,
     #[serde(default = "default_tray_icon")]
     pub tray_icon: String,
+    #[serde(default)]
+    pub show_tray_icon: bool,
     #[serde(default = "default_pet_style")]
     pub pet_style: String,
 }
@@ -187,6 +189,7 @@ impl Default for AppSettings {
             ytdlp_cookie_source: String::new(),
             source: default_settings_source(),
             tray_icon: default_tray_icon(),
+            show_tray_icon: false,
             pet_style: default_pet_style(),
         }
     }

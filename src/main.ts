@@ -124,13 +124,47 @@ function refreshAllViews(): void {
   searchPanel.syncRowStates();
 }
 
+function measureDesiredPanelHeight(app: HTMLElement): number {
+  const appCs = window.getComputedStyle(app);
+  const padY = (parseFloat(appCs.paddingTop) || 0) + (parseFloat(appCs.paddingBottom) || 0);
+  const gap = parseFloat(appCs.rowGap) || 8;
+  let total = padY + dock.el.getBoundingClientRect().height;
+
+  const card = popupSlot.firstElementChild as HTMLElement | null;
+  if (card) {
+    const cardCs = window.getComputedStyle(card);
+    const cardPadBorder =
+      (parseFloat(cardCs.paddingTop) || 0) +
+      (parseFloat(cardCs.paddingBottom) || 0) +
+      (parseFloat(cardCs.borderTopWidth) || 0) +
+      (parseFloat(cardCs.borderBottomWidth) || 0);
+    let cardContent = 0;
+    for (const child of Array.from(card.children) as HTMLElement[]) {
+      const chCs = window.getComputedStyle(child);
+      if (chCs.display === 'none') continue;
+      if (child.classList.contains('rp-list') || child.classList.contains('rp-settings')) {
+        const maxH = parseFloat(chCs.maxHeight);
+        cardContent +=
+          Number.isFinite(maxH) && maxH > 0
+            ? Math.min(child.scrollHeight, maxH)
+            : child.scrollHeight;
+      } else {
+        cardContent += child.getBoundingClientRect().height;
+      }
+    }
+    total += gap + cardPadBorder + cardContent;
+  }
+  return Math.ceil(total);
+}
+
 let resizeTimer: number | null = null;
 function scheduleResize(): void {
   if (resizeTimer !== null) window.clearTimeout(resizeTimer);
   resizeTimer = window.setTimeout(() => {
     const app = document.getElementById('panel-app');
     if (!app) return;
-    const h = Math.ceil(app.getBoundingClientRect().height);
+    window.scrollTo(0, 0);
+    const h = measureDesiredPanelHeight(app);
     if (h > 0) void ipc.resizeAndAnchorPanel(h);
   }, 24);
 }

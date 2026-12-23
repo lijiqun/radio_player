@@ -33,6 +33,8 @@ const ICON_PET_SWAP =
   '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M8 12h8"/></svg>';
 const ICON_GRID =
   '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>';
+const ICON_TRAY =
+  '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><line x1="2" y1="15" x2="22" y2="15"/><circle cx="17.5" cy="17.5" r="1" fill="currentColor" stroke="none"/></svg>';
 
 interface TrayMenuOpenPayload {
   caretX: number;
@@ -42,12 +44,14 @@ interface TrayMenuOpenPayload {
   playing?: boolean;
   theme?: string;
   trayIcon?: string;
+  showTrayIcon?: boolean;
   petStyle?: string;
 }
 
 const initParams = new URLSearchParams(window.location.search);
 let activeTheme = 'dark';
 let petVisible = initParams.get('petVisible') !== '0';
+let showTrayIcon = initParams.get('showTray') === '1';
 let autostart = false;
 let playing = false;
 let activeTrayIcon: TrayIconId = '10';
@@ -60,6 +64,7 @@ let cardEl: HTMLElement | null = null;
 let petIconEl: HTMLElement | null = null;
 let petStyleBadgeEl: HTMLElement | null = null;
 let playIconEl: HTMLElement | null = null;
+let traySwitchEl: HTMLElement | null = null;
 let switchEl: HTMLElement | null = null;
 
 function normalizeTrayIcon(id?: string): TrayIconId {
@@ -94,6 +99,11 @@ function syncDynamicUi(): void {
   if (playIconEl) {
     playIconEl.innerHTML = playing ? ICON_PAUSE : ICON_PLAY;
   }
+  if (traySwitchEl) {
+    traySwitchEl.classList.toggle('is-on', showTrayIcon);
+    const trayBtn = rootEl?.querySelector<HTMLButtonElement>('[data-action="toggle_tray_visible"]');
+    trayBtn?.setAttribute('aria-checked', showTrayIcon ? 'true' : 'false');
+  }
   if (switchEl) {
     switchEl.classList.toggle('is-on', autostart);
   }
@@ -116,6 +126,11 @@ function render(): void {
           <span class="tm-label">显示/隐藏桌面宠物</span>
           <span class="tm-kbd">Alt+P</span>
         </button>
+        <button class="tm-item" type="button" data-action="toggle_tray_visible" role="menuitemcheckbox" aria-checked="${showTrayIcon ? 'true' : 'false'}">
+          <span class="tm-ico">${ICON_TRAY}</span>
+          <span class="tm-label">显示通知栏图标</span>
+          <span class="tm-switch${showTrayIcon ? ' is-on' : ''}" id="tm-switch-tray"><span class="tm-knob"></span></span>
+        </button>
         <button class="tm-item" type="button" data-action="toggle_pet_style" role="menuitem">
           <span class="tm-ico">${ICON_PET_SWAP}</span>
           <span class="tm-label">切换宠物形态</span>
@@ -123,7 +138,7 @@ function render(): void {
         </button>
         <div class="tm-icon-row">
           <span class="tm-ico">${ICON_GRID}</span>
-          <span class="tm-label">托盘图标</span>
+          <span class="tm-label">图标样式</span>
           <div class="tm-icon-picker">
             <button class="tm-icon-opt" type="button" data-tray-icon="10" data-action="set_tray_icon:10" title="萌柴徽章（默认）">
               <img src="${icon10Img}" alt="萌柴徽章" />
@@ -208,6 +223,7 @@ function render(): void {
   petIconEl = rootEl.querySelector('#tm-ico-pet');
   petStyleBadgeEl = rootEl.querySelector('#tm-pet-style-badge');
   playIconEl = rootEl.querySelector('#tm-ico-play');
+  traySwitchEl = rootEl.querySelector('#tm-switch-tray');
   switchEl = rootEl.querySelector('#tm-switch-autostart');
 
   rootEl.querySelectorAll<HTMLButtonElement>('[data-action]').forEach((btn) => {
@@ -217,6 +233,10 @@ function render(): void {
       if (action === 'toggle_autostart') {
         autostart = !autostart;
         btn.setAttribute('aria-checked', autostart ? 'true' : 'false');
+        syncDynamicUi();
+      } else if (action === 'toggle_tray_visible') {
+        showTrayIcon = !showTrayIcon;
+        btn.setAttribute('aria-checked', showTrayIcon ? 'true' : 'false');
         syncDynamicUi();
       } else if (action === 'toggle_pet_style') {
         activePetStyle = activePetStyle === 'full' ? 'mini' : 'full';
@@ -260,6 +280,7 @@ async function bootstrap(): Promise<void> {
     }
     if (typeof p.playing === 'boolean') playing = p.playing;
     if (typeof p.trayIcon === 'string') activeTrayIcon = normalizeTrayIcon(p.trayIcon);
+    if (typeof p.showTrayIcon === 'boolean') showTrayIcon = p.showTrayIcon;
     if (typeof p.petStyle === 'string') activePetStyle = normalizePetStyle(p.petStyle);
     if (typeof p.theme === 'string' && p.theme) {
       activeTheme = p.theme;
@@ -277,6 +298,11 @@ async function bootstrap(): Promise<void> {
 
   await listen<string>('tray:icon-changed', (ev) => {
     activeTrayIcon = normalizeTrayIcon(ev.payload);
+    syncDynamicUi();
+  });
+
+  await listen<boolean>('tray:visibility-changed', (ev) => {
+    showTrayIcon = !!ev.payload;
     syncDynamicUi();
   });
 
@@ -313,6 +339,7 @@ async function bootstrap(): Promise<void> {
       activeTheme = ev.payload.settings.theme || 'dark';
       autostart = !!ev.payload.settings.autostart;
       activeTrayIcon = normalizeTrayIcon(ev.payload.settings.trayIcon);
+      showTrayIcon = !!ev.payload.settings.showTrayIcon;
       activePetStyle = normalizePetStyle(ev.payload.settings.petStyle);
       applyTheme(activeTheme);
       syncDynamicUi();
@@ -324,6 +351,7 @@ async function bootstrap(): Promise<void> {
     activeTheme = boot.state.settings.theme || 'dark';
     autostart = !!boot.state.settings.autostart;
     activeTrayIcon = normalizeTrayIcon(boot.state.settings.trayIcon);
+    showTrayIcon = !!boot.state.settings.showTrayIcon;
     activePetStyle = normalizePetStyle(boot.state.settings.petStyle);
     applyTheme(activeTheme);
   } catch {

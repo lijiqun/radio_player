@@ -92,6 +92,7 @@ export interface AppSettings {
   ytdlpCookieSource?: string;
   source: MediaSource;
   trayIcon?: TrayIconId;
+  showTrayIcon?: boolean;
   petStyle?: PetStyle;
 }
 
@@ -163,6 +164,7 @@ export function createDefaultPersistedState(): PersistedState {
       ytdlpCookieSource: 'none',
       source: 'bilibili',
       trayIcon: '10',
+      showTrayIcon: false,
       petStyle: 'mini',
     },
     queue: [],

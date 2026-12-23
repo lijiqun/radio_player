@@ -111,6 +111,7 @@ pub fn run() {
             let pet_docked = persisted.settings.pet_edge_docked;
             let pet_style = persisted.settings.pet_style.clone();
             let tray_icon = persisted.settings.tray_icon.clone();
+            let show_tray_icon = persisted.settings.show_tray_icon;
             let settings_snapshot = persisted.settings.clone();
 
             // 1.5 启动本地零依赖纯音频 Range 代理（专供 B站纯音频 DASH 流，彻底免除 B站 WebView2 渲染）
@@ -155,14 +156,18 @@ pub fn run() {
             // 4. 同步开机自启
             system::hotkey::sync_settings_autostart(app.handle(), &settings_snapshot);
 
-            // 5. 创建系统托盘（默认 10 号萌柴徽章，支持右键实时切换）
-            match system::tray::setup_tray(app.handle(), &tray_icon) {
-                Ok(()) => {
-                    diag::log("setup", "tray initialized");
+            // 5. 按用户设置初始化系统托盘（默认隐藏通知栏图标，仅保留桌面宠物；可在右键菜单随时开关）
+            if show_tray_icon {
+                match system::tray::setup_tray(app.handle(), &tray_icon) {
+                    Ok(()) => {
+                        diag::log("setup", "tray initialized");
+                    }
+                    Err(e) => {
+                        diag::log("setup", &format!("tray init failed: {}", e));
+                    }
                 }
-                Err(e) => {
-                    diag::log("setup", &format!("tray init failed: {}", e));
-                }
+            } else {
+                diag::log("setup", "tray hidden by default (show_tray_icon=false)");
             }
 
             // 6. 注册全局热键（Alt+P / Ctrl+Alt+Space / Ctrl+Alt+N）

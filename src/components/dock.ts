@@ -404,7 +404,11 @@ export class PlayerDock {
     });
     if (scrollToCurrent && activeRow) {
       window.requestAnimationFrame(() => {
-        (activeRow as HTMLElement).scrollIntoView({ block: 'center', behavior: 'auto' });
+        const rowEl = activeRow as HTMLElement;
+        const listRect = this.epListEl.getBoundingClientRect();
+        const rowRect = rowEl.getBoundingClientRect();
+        const delta = rowRect.top - listRect.top - (listRect.height - rowRect.height) / 2;
+        this.epListEl.scrollTop = Math.max(0, this.epListEl.scrollTop + delta);
       });
     }
   }

@@ -84,6 +84,26 @@ pub fn set_tray_icon(app: &AppHandle, icon_id: &str) -> Result<String, String> {
     Ok(normalized.to_string())
 }
 
+pub fn set_tray_visible(app: &AppHandle, visible: bool, icon_id: &str) -> Result<(), String> {
+    if visible {
+        if let Some(tray) = app.tray_by_id("main-tray") {
+            if let Ok(icon) = load_tray_icon(icon_id) {
+                let _ = tray.set_icon(Some(icon));
+            }
+            tray.set_visible(true)
+                .map_err(|e| format!("显示托盘图标失败: {}", e))?;
+        } else {
+            setup_tray(app, icon_id)?;
+        }
+    } else if let Some(tray) = app.tray_by_id("main-tray") {
+        tray.set_visible(false)
+            .map_err(|e| format!("隐藏托盘图标失败: {}", e))?;
+    }
+    let _ = app.emit("tray:visibility-changed", visible);
+    crate::diag::log("tray", &format!("tray visibility changed to {}", visible));
+    Ok(())
+}
+
 pub fn sync_tray_checks(app: &AppHandle, autostart: bool) {
     let _ = app.emit("tray-menu:autostart-changed", autostart);
 }
