@@ -446,6 +446,7 @@ async function bootstrap(): Promise<void> {
       customProxy: state.settings.customProxy,
       apiKey: state.settings.apiKey,
       effectiveProxy,
+      enableSmtc: !!state.settings.enableSmtc,
     }),
     onSaveSettingsPartial: (partial) => {
       Object.assign(state.settings, partial);
@@ -481,6 +482,7 @@ async function bootstrap(): Promise<void> {
       try {
         state = await ipc.importBackup(json);
         applyTheme(state.settings.theme);
+        searchPanel.syncSettingsUI();
         void emit('settings:episode-playmode-changed', getEpisodePlayMode());
         syncListsToPet();
         refreshAllViews();

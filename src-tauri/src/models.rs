@@ -176,6 +176,8 @@ pub struct AppSettings {
     pub episode_shuffle: bool,
     #[serde(default = "default_episode_play_mode")]
     pub episode_play_mode: String,
+    #[serde(default)]
+    pub enable_smtc: bool,
 }
 
 impl Default for AppSettings {
@@ -200,6 +202,7 @@ impl Default for AppSettings {
             pet_style: default_pet_style(),
             episode_shuffle: false,
             episode_play_mode: default_episode_play_mode(),
+            enable_smtc: false,
         }
     }
 }

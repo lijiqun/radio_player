@@ -140,6 +140,21 @@ const YT_WEB_BRIDGE_JS: &str = r#"
   if (window.__rpYtBridgeInstalled) return;
   window.__rpYtBridgeInstalled = true;
 
+  // 屏蔽网页端旁路写入 MediaSession，统一交由 Rust SMTC 开关托管（默认不在锁屏/音量浮层显示）
+  try {
+    if (navigator.mediaSession) {
+      try { navigator.mediaSession.metadata = null; } catch (e) {}
+      Object.defineProperty(navigator.mediaSession, 'metadata', {
+        get: function () { return null; },
+        set: function () {},
+        configurable: true,
+      });
+      if (typeof navigator.mediaSession.setPositionState === 'function') {
+        navigator.mediaSession.setPositionState = function () {};
+      }
+    }
+  } catch (e) {}
+
   // 伪装页面可见性，避免后台/离屏窗口被播放器延迟起播或自动暂停
   try {
     Object.defineProperty(document, 'hidden', { get: function () { return false; }, configurable: true });

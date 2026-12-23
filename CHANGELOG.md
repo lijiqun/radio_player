@@ -2,6 +2,14 @@
 
 All notable changes to **柴音音 (`radio_player`)** are documented in this file.
 
+## [1.0.6] - 2026-12-23
+
+### Added
+- **锁屏 / 系统媒体卡片开关（默认关闭）**：新增 `enableSmtc` 配置（默认 `false`），桌面设置面板新增「锁屏媒体：隐藏 / 显示」切换，即时生效、无需重启；关闭后 Windows 锁屏与任务栏音量浮层不再显示当前播放内容，全局快捷键（`Ctrl+Alt+Space` / `Ctrl+Alt+N` / `Alt+P`）不受影响。
+
+### Changed
+- **统一收口系统媒体上报**：为 WebView2 添加 `--disable-features=HardwareMediaKeyHandling,MediaSessionService` 并在网页桥接脚本中拦截 `navigator.mediaSession.metadata` / `setPositionState` 写入，彻底禁止底层浏览器旁路向锁屏上报媒体信息，统一交由 Rust `SmtcController` 开关托管。
+
 ## [1.0.5] - 2026-12-23
 
 ### Fixed

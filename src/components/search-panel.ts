@@ -23,11 +23,13 @@ export interface SearchPanelHandlers {
     customProxy: string;
     apiKey: string;
     effectiveProxy: string | null;
+    enableSmtc: boolean;
   };
   onSaveSettingsPartial: (partial: {
     proxyMode?: ProxyMode;
     customProxy?: string;
     apiKey?: string;
+    enableSmtc?: boolean;
   }) => void;
   onOpenYoutubeLogin: () => Promise<void>;
   onOpenBilibiliLogin: () => Promise<void>;
@@ -114,6 +116,13 @@ export class SearchPanel {
           <span class="rp-set-label">代理地址</span>
           <input class="rp-input rp-proxy-in" type="text" placeholder="http://127.0.0.1:7890" />
           <button class="rp-mini-btn rp-proxy-test">测速</button>
+        </div>
+        <div class="rp-set-row" title="开启后在 Windows 锁屏和音量浮层显示播放信息并响应媒体键">
+          <span class="rp-set-label">锁屏媒体</span>
+          <div class="rp-set-pills" data-group="smtc">
+            <button class="rp-pill-btn" data-val="off">隐藏</button>
+            <button class="rp-pill-btn" data-val="on">显示</button>
+          </div>
         </div>
         <div class="rp-set-row">
           <span class="rp-set-label">账号登录</span>
@@ -274,6 +283,14 @@ export class SearchPanel {
         this.syncSettingsUI();
       });
     });
+    this.settingsEl.querySelectorAll<HTMLButtonElement>('[data-group="smtc"] .rp-pill-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = btn.dataset.val === 'on';
+        this.handlers.onSaveSettingsPartial({ enableSmtc: next });
+        this.syncSettingsUI();
+        showToast(next ? '已开启锁屏与音量浮层媒体显示' : '已隐藏锁屏与音量浮层媒体信息', 'info');
+      });
+    });
     this.proxyInputEl.addEventListener('change', () => {
       const val = this.proxyInputEl.value.trim();
       if (val) {
@@ -382,6 +399,10 @@ export class SearchPanel {
     const cur = this.handlers.getSettingsState();
     this.settingsEl.querySelectorAll<HTMLButtonElement>('[data-group="proxy"] .rp-pill-btn').forEach((b) => {
       b.classList.toggle('rp-active', b.dataset.val === cur.proxyMode);
+    });
+    this.settingsEl.querySelectorAll<HTMLButtonElement>('[data-group="smtc"] .rp-pill-btn').forEach((b) => {
+      const val = cur.enableSmtc ? 'on' : 'off';
+      b.classList.toggle('rp-active', b.dataset.val === val);
     });
     this.proxyInputEl.value = cur.customProxy;
     this.apiInputEl.value = cur.apiKey;

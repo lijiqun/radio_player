@@ -40,6 +40,7 @@ pub fn exit_app_cleanly(app: &tauri::AppHandle) {
     diag::log("app", "exit_app_cleanly requested");
     if let Some(st) = app.try_state::<AppState>() {
         st.is_exiting.store(true, Ordering::SeqCst);
+        st.smtc.disable();
         // 退出前尽量原子落盘当前播放位置（使用 try_lock 防阻塞退出）
         if let (Ok(snap), Ok(mut persisted)) = (st.playback.try_lock(), st.persisted.try_lock()) {
             if let Some(item) = snap.item.as_ref() {
@@ -199,10 +200,14 @@ pub fn run() {
                 Err(e) => diag::log("setup", &format!("global shortcuts failed: {}", e)),
             }
 
-            // 7. 最后初始化 Windows SMTC（失败仅记日志，绝不阻塞窗口显示）
-            match app.state::<AppState>().smtc.init_for_app(app.handle()) {
-                Ok(()) => diag::log("setup", "smtc initialized"),
-                Err(e) => diag::log("setup", &format!("smtc init failed: {}", e)),
+            // 7. 仅在用户开启「锁屏媒体（SMTC）」时注册系统媒体控制（默认关闭，不向锁屏/音量浮层上报）
+            if settings_snapshot.enable_smtc {
+                match app.state::<AppState>().smtc.set_enabled(app.handle(), true) {
+                    Ok(()) => diag::log("setup", "smtc enabled and initialized"),
+                    Err(e) => diag::log("setup", &format!("smtc init failed: {}", e)),
+                }
+            } else {
+                diag::log("setup", "smtc disabled by default (enable_smtc=false)");
             }
 
             Ok(())

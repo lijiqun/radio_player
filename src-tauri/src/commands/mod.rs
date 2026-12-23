@@ -670,10 +670,12 @@ pub async fn save_settings(
 ) -> Result<(), String> {
     let prev_theme;
     let prev_autostart;
+    let prev_enable_smtc;
     let merged = {
         let mut guard = state.persisted.lock().await;
         prev_theme = guard.settings.theme.clone();
         prev_autostart = guard.settings.autostart;
+        prev_enable_smtc = guard.settings.enable_smtc;
         let mut next = settings;
         // 保留由托盘菜单/后端窗口管理的字段，防止主面板保存主题/代理/播放模式时覆盖
         next.show_tray_icon = guard.settings.show_tray_icon;
@@ -694,6 +696,16 @@ pub async fn save_settings(
     if merged.autostart != prev_autostart {
         let _ = crate::system::hotkey::apply_autostart(&app, merged.autostart);
         crate::system::tray::sync_tray_checks(&app, merged.autostart);
+    }
+    if merged.enable_smtc != prev_enable_smtc {
+        if let Err(e) = state.smtc.set_enabled(&app, merged.enable_smtc) {
+            crate::diag::log("smtc", &format!("set_enabled({}) failed: {}", merged.enable_smtc, e));
+        } else if merged.enable_smtc {
+            let snap = state.playback.lock().await.clone();
+            let title = snap.item.as_ref().map(|i| i.title.as_str()).unwrap_or("");
+            let artist = snap.item.as_ref().map(|i| i.channel.as_str()).unwrap_or("");
+            state.smtc.update(title, artist, &snap.status);
+        }
     }
     Ok(())
 }
@@ -718,6 +730,13 @@ pub async fn import_backup(
         storage::save_state_atomic(&state.state_path, &guard)?;
     }
     crate::system::tray::sync_tray_checks(&app, parsed.settings.autostart);
+    let _ = state.smtc.set_enabled(&app, parsed.settings.enable_smtc);
+    if parsed.settings.enable_smtc {
+        let snap = state.playback.lock().await.clone();
+        let title = snap.item.as_ref().map(|i| i.title.as_str()).unwrap_or("");
+        let artist = snap.item.as_ref().map(|i| i.channel.as_str()).unwrap_or("");
+        state.smtc.update(title, artist, &snap.status);
+    }
     let _ = crate::system::tray::set_tray_visible(
         &app,
         parsed.settings.show_tray_icon,

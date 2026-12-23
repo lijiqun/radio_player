@@ -97,6 +97,7 @@ export interface AppSettings {
   petStyle?: PetStyle;
   episodeShuffle?: boolean;
   episodePlayMode?: EpisodePlayMode;
+  enableSmtc?: boolean;
 }
 
 export interface PersistedState {
@@ -171,6 +172,7 @@ export function createDefaultPersistedState(): PersistedState {
       petStyle: 'mini',
       episodeShuffle: false,
       episodePlayMode: 'seq',
+      enableSmtc: false,
     },
     queue: [],
     qIndex: -1,

@@ -77,7 +77,7 @@ pub fn pet_logical_dims(pet_style: &str, edge_docked: bool) -> (f64, f64) {
 }
 
 #[cfg(windows)]
-const WEBVIEW2_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --disable-backgrounding-occluded-windows";
+const WEBVIEW2_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,HardwareMediaKeyHandling,MediaSessionService --autoplay-policy=no-user-gesture-required --disable-backgrounding-occluded-windows";
 
 pub(crate) fn apply_platform_webview_args<'a, R: tauri::Runtime, M: tauri::Manager<R>>(
     builder: WebviewWindowBuilder<'a, R, M>,
