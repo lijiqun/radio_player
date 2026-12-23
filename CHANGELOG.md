@@ -2,6 +2,13 @@
 
 All notable changes to **柴音音 (`radio_player`)** are documented in this file.
 
+## [1.0.5] - 2026-12-23
+
+### Fixed
+- **修复切换 YouTube 音源时离屏播放引擎窗口（`160×90` 小白窗）意外出现在屏幕上的问题**：
+  - `build_hidden_window` 改为始终以 `visible(false)` 创建，杜绝极端坐标 `-24000` 在 Windows 多屏/DPI 初始化阶段被夹紧回落至主屏可见区。
+  - 新增 `compute_offscreen_park_pos()` 动态计算全部显示器外的安全停靠坐标；Windows 下叠加 `WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOACTIVATE` 与 `SetLayeredWindowAttributes(alpha=0)` 彻底隐身穿透并置于 `HWND_BOTTOM`，`win.show()` 后二次锚定离屏（保持媒体解码不挂起），且在每次 `load_video` 时检测若漂移回任意显示器内则自动重新停靠。
+
 ## [1.0.4] - 2026-12-23
 
 ### Added

@@ -11,6 +11,124 @@ const PARK_Y: i32 = -24000;
 const PARK_W: f64 = 160.0;
 const PARK_H: f64 = 90.0;
 
+fn compute_offscreen_park_pos(win: &WebviewWindow) -> (i32, i32) {
+    let mut min_x = 0_i32;
+    let mut min_y = 0_i32;
+    if let Ok(monitors) = win.available_monitors() {
+        for m in monitors {
+            let p = m.position();
+            if p.x < min_x {
+                min_x = p.x;
+            }
+            if p.y < min_y {
+                min_y = p.y;
+            }
+        }
+    }
+    ((min_x - 3200).max(-20000), (min_y - 3200).max(-20000))
+}
+
+fn is_window_inside_any_monitor(win: &WebviewWindow) -> bool {
+    let Ok(pos) = win.outer_position() else {
+        return false;
+    };
+    let size = win
+        .outer_size()
+        .unwrap_or(tauri::PhysicalSize::new(PARK_W as u32, PARK_H as u32));
+    let wx1 = pos.x;
+    let wy1 = pos.y;
+    let wx2 = wx1 + size.width as i32;
+    let wy2 = wy1 + size.height as i32;
+    let Ok(monitors) = win.available_monitors() else {
+        return false;
+    };
+    monitors.into_iter().any(|m| {
+        let mp = m.position();
+        let ms = m.size();
+        let mx1 = mp.x;
+        let my1 = mp.y;
+        let mx2 = mx1 + ms.width as i32;
+        let my2 = my1 + ms.height as i32;
+        wx1 < mx2 && wx2 > mx1 && wy1 < my2 && wy2 > my1
+    })
+}
+
+#[cfg(windows)]
+mod win32_stealth {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use tauri::WebviewWindow;
+
+    const GWL_EXSTYLE: i32 = -20;
+    const WS_EX_TRANSPARENT: isize = 0x0000_0020;
+    const WS_EX_TOOLWINDOW: isize = 0x0000_0080;
+    const WS_EX_APPWINDOW: isize = 0x0004_0000;
+    const WS_EX_LAYERED: isize = 0x0008_0000;
+    const WS_EX_NOACTIVATE: isize = 0x0800_0000;
+    const LWA_ALPHA: u32 = 0x0000_0002;
+    const HWND_BOTTOM: isize = 1;
+    const SWP_NOACTIVATE: u32 = 0x0010;
+    const SWP_FRAMECHANGED: u32 = 0x0020;
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetWindowLongPtrW(hwnd: isize, n_index: i32) -> isize;
+        fn SetWindowLongPtrW(hwnd: isize, n_index: i32, dw_new_long: isize) -> isize;
+        fn SetLayeredWindowAttributes(hwnd: isize, cr_key: u32, b_alpha: u8, dw_flags: u32)
+            -> i32;
+        fn SetWindowPos(
+            hwnd: isize,
+            hwnd_insert_after: isize,
+            x: i32,
+            y: i32,
+            cx: i32,
+            cy: i32,
+            u_flags: u32,
+        ) -> i32;
+    }
+
+    fn win32_hwnd(win: &WebviewWindow) -> Option<isize> {
+        win.window_handle().ok().and_then(|h| match h.as_raw() {
+            RawWindowHandle::Win32(w) => Some(w.hwnd.get()),
+            _ => None,
+        })
+    }
+
+    pub fn apply_stealth_style(win: &WebviewWindow, px: i32, py: i32, w: i32, h: i32) {
+        let Some(hwnd) = win32_hwnd(win) else {
+            return;
+        };
+        unsafe {
+            let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            let next_ex = (ex & !WS_EX_APPWINDOW)
+                | WS_EX_TOOLWINDOW
+                | WS_EX_TRANSPARENT
+                | WS_EX_LAYERED
+                | WS_EX_NOACTIVATE;
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next_ex);
+            SetLayeredWindowAttributes(hwnd, 0, 0, LWA_ALPHA);
+            SetWindowPos(
+                hwnd,
+                HWND_BOTTOM,
+                px,
+                py,
+                w,
+                h,
+                SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+        }
+    }
+
+    pub fn reassert_offscreen(win: &WebviewWindow, px: i32, py: i32, w: i32, h: i32) {
+        let Some(hwnd) = win32_hwnd(win) else {
+            return;
+        };
+        unsafe {
+            SetLayeredWindowAttributes(hwnd, 0, 0, LWA_ALPHA);
+            SetWindowPos(hwnd, HWND_BOTTOM, px, py, w, h, SWP_NOACTIVATE);
+        }
+    }
+}
+
 /// 注入到官方 YouTube / 哔哩哔哩 网页的轻量状态桥（零远程 IPC 暴露，免疫 CSP/CORS/Error 150）
 /// 状态通过 document.title 前缀 `__RP_YT__` 单向回传给 Rust `on_document_title_changed`
 const YT_WEB_BRIDGE_JS: &str = r#"
@@ -1049,6 +1167,7 @@ fn build_hidden_window(app: &AppHandle, initial_url: &str) -> Result<WebviewWind
 
     let start_visible = initial_url != "about:blank";
     let last_state = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    // 始终以 visible(false) 创建，杜绝多屏/DPI 夹紧导致 160x90 引擎窗闪现到主屏
     let builder = crate::window::apply_platform_webview_args(
         WebviewWindowBuilder::new(app, WINDOW_LABEL, WebviewUrl::External(parsed))
             .title("柴音音播放引擎")
@@ -1057,7 +1176,7 @@ fn build_hidden_window(app: &AppHandle, initial_url: &str) -> Result<WebviewWind
             .decorations(false)
             .skip_taskbar(true)
             .focusable(false)
-            .visible(start_visible),
+            .visible(false),
     )
     .initialization_script(YT_WEB_BRIDGE_JS)
     .on_document_title_changed(move |win, title| {
@@ -1099,10 +1218,13 @@ fn build_hidden_window(app: &AppHandle, initial_url: &str) -> Result<WebviewWind
         .build()
         .map_err(|e| format!("创建 YouTube 网页播放引擎窗口失败: {}", e))?;
     let _ = win.set_ignore_cursor_events(true);
+    if start_visible {
+        park_background(&win);
+    }
     crate::diag::log(
         "yt_web",
         if start_visible {
-            "created offscreen yt_web window"
+            "created stealth offscreen yt_web window"
         } else {
             "created suspended yt_web window"
         },
@@ -1116,16 +1238,29 @@ pub fn destroy_player_window(win: &WebviewWindow) {
     crate::diag::log("yt_web", "destroyed yt_web window to reclaim memory");
 }
 
-/// 将 `yt_web` 停靠在屏幕外并保持 `visible(true)`，避免 WebView2 `SW_HIDE` 挂起媒体解码
+/// 将 `yt_web` 设为全透明穿透工具窗并停靠在所有显示器之外，保持 `visible(true)` 以防 WebView2 `SW_HIDE` 挂起媒体解码
 pub fn park_background(win: &WebviewWindow) {
     let _ = win.set_decorations(false);
     let _ = win.set_skip_taskbar(true);
     let _ = win.set_focusable(false);
     let _ = win.set_ignore_cursor_events(true);
+    let (px, py) = compute_offscreen_park_pos(win);
     let _ = win.set_size(LogicalSize::new(PARK_W, PARK_H));
-    let _ = win.set_position(PhysicalPosition::new(PARK_X, PARK_Y));
+    let _ = win.set_position(PhysicalPosition::new(px, py));
+    #[cfg(windows)]
+    win32_stealth::apply_stealth_style(win, px, py, PARK_W as i32, PARK_H as i32);
     let _ = win.show();
-    crate::diag::log("yt_web", "parked yt_web offscreen");
+    #[cfg(windows)]
+    win32_stealth::reassert_offscreen(win, px, py, PARK_W as i32, PARK_H as i32);
+    crate::diag::log(
+        "yt_web",
+        &format!(
+            "parked yt_web offscreen target=({},{}) actual={:?}",
+            px,
+            py,
+            win.outer_position().ok()
+        ),
+    );
 }
 
 pub fn load_video(
@@ -1159,7 +1294,10 @@ pub fn load_video(
             )
         };
         let win = build_hidden_window(app, &url_str)?;
-        if !win.is_visible().unwrap_or(false) || win.is_minimized().unwrap_or(false) {
+        if !win.is_visible().unwrap_or(false)
+            || win.is_minimized().unwrap_or(false)
+            || is_window_inside_any_monitor(&win)
+        {
             let _ = win.unminimize();
             park_background(&win);
         }
@@ -1220,7 +1358,10 @@ pub fn load_video(
         start_seconds
     );
     let win = build_hidden_window(app, &url_str)?;
-    if !win.is_visible().unwrap_or(false) || win.is_minimized().unwrap_or(false) {
+    if !win.is_visible().unwrap_or(false)
+        || win.is_minimized().unwrap_or(false)
+        || is_window_inside_any_monitor(&win)
+    {
         let _ = win.unminimize();
         park_background(&win);
     }

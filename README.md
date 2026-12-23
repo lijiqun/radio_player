@@ -1,6 +1,6 @@
 # 柴音音（radio_player）
 
-[![Version](https://img.shields.io/badge/version-v1.0.4-0b6bcb)](https://github.com/lijiqun/radio_player/releases)
+[![Version](https://img.shields.io/badge/version-v1.0.5-0b6bcb)](https://github.com/lijiqun/radio_player/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078d4)](#下载与安装windows-1011)
 [![Built with](https://img.shields.io/badge/built%20with-Tauri%20v2-24c8db)](#从源码构建)
 
@@ -42,12 +42,12 @@
 
 ## 下载与安装（Windows 10/11）
 
-前往 **[GitHub Releases](https://github.com/lijiqun/radio_player/releases)** 下载最新版本 **`v1.0.4`**：
+前往 **[GitHub Releases](https://github.com/lijiqun/radio_player/releases)** 下载最新版本 **`v1.0.5`**：
 
 | 安装包 | 体积 | 说明 |
 | :--- | :--- | :--- |
-| `radio_player-v1.0.4-win-x64.exe` | 约 6.6 MB | 便携单文件版，下载后双击即可运行，无需安装 |
-| `radio_player-v1.0.4-win-x64-setup.exe` | 约 2.5 MB | 安装版（NSIS），自动创建桌面与开始菜单快捷方式 |
+| `radio_player-v1.0.5-win-x64.exe` | 约 6.6 MB | 便携单文件版，下载后双击即可运行，无需安装 |
+| `radio_player-v1.0.5-win-x64-setup.exe` | 约 2.5 MB | 安装版（NSIS），自动创建桌面与开始菜单快捷方式 |
 
 > 系统要求：Windows 10 / 11（64 位），复用系统自带 Microsoft Edge WebView2 运行时，无需额外安装运行环境。
 
