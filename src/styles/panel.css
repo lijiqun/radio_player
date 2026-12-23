@@ -780,7 +780,86 @@ body {
 }
 
 .rp-podcast-pane {
-  padding: 8px 12px 12px;
+  padding: 6px 0 4px;
+}
+
+.rp-pod-wrap {
+  display: flex;
+  flex-direction: column;
+}
+
+.rp-pod-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 12px 6px;
+}
+
+.rp-pod-in {
+  height: 28px;
+  font-size: 12px;
+  padding: 0 7px;
+}
+
+.rp-pod-refresh {
+  width: 26px;
+  height: 26px;
+}
+
+.rp-pod-subtabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  margin: 0 12px 4px;
+  padding: 2px;
+  background: var(--ytj-bg-chip);
+  border: 1px solid var(--ytj-border);
+  border-radius: 6px;
+}
+
+.rp-pod-subtab {
+  border: 0;
+  background: transparent;
+  color: var(--ytj-muted);
+  font-size: 12px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.rp-pod-subtab.rp-active {
+  background: var(--ytj-accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+.rp-pod-feedbar,
+.rp-pod-opmlbar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 12px 4px;
+}
+
+.rp-pod-feedtitle {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rp-pod-list {
+  max-height: 260px;
+}
+
+.rp-opml-row input[type='checkbox'] {
+  flex: 0 0 auto;
+  accent-color: var(--ytj-accent);
+  cursor: pointer;
 }
 
 .rp-card.rp-settings-open .rp-src-tabs,

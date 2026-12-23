@@ -581,6 +581,26 @@ export class DualAudioEngine {
     }
   }
 
+  private async startPodcastAudioStream(
+    seq: number,
+    videoId: string,
+    audioUrl: string,
+    startSeconds: number
+  ): Promise<void> {
+    try {
+      if (!audioUrl) {
+        throw new Error('缺少播客音频直链');
+      }
+      const res = await ipc.resolvePodcastAudio(audioUrl);
+      await this.playDirectStreamUrl(seq, videoId, res.streamUrl, res.duration, startSeconds);
+    } catch (err) {
+      if (seq !== this.playSeq || this.mode !== 'direct-audio') return;
+      this.pendingFadeIn = false;
+      this.setStatus('paused');
+      this.cb.onError(`播客音频播放失败：${String(err)}`);
+    }
+  }
+
   private fallbackToWeb(
     seq: number,
     videoId: string,
@@ -644,23 +664,19 @@ export class DualAudioEngine {
     this.resetNativeAudio();
     this.setStatus('loading');
 
-    if (source === 'bilibili' || source === 'local') {
-      // 切回纯音频/本地流时立即销毁离屏 yt_web 进程释放内存
+    if (source === 'bilibili' || source === 'local' || source === 'podcast') {
+      // 切回纯音频/本地/播客流时立即销毁离屏 yt_web 进程释放内存
       if (prevMode === 'web') {
         void ipc.webPlayerCmd('stop').catch(() => {});
       }
       this.mode = 'direct-audio';
       if (source === 'local') {
         void this.startLocalAudioStream(seq, videoId, extra?.localPath || '', startSeconds);
+      } else if (source === 'podcast') {
+        void this.startPodcastAudioStream(seq, videoId, extra?.audioUrl || '', startSeconds);
       } else {
         void this.startBiliAudioStream(seq, videoId, startSeconds, this.currentPage);
       }
-      return;
-    }
-
-    if (source === 'podcast') {
-      this.setStatus('paused');
-      this.cb.onError('播客 RSS 播放将在 v1.4.0 上线');
       return;
     }
 

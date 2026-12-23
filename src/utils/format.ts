@@ -93,8 +93,16 @@ export function sourceDisplayName(src: MediaSource): string {
 
 export function extractDirectMedia(
   raw: string
-): { source: MediaSource; videoId: string; page?: number } | null {
+): { source: MediaSource; videoId: string; page?: number; rawUrl?: string } | null {
   const trimmed = raw.trim();
+  const xyz = trimmed.match(/xiaoyuzhoufm\.com\/episode\/([0-9a-zA-Z]+)/i);
+  if (xyz) {
+    return {
+      source: 'podcast',
+      videoId: `pod:xyz:${xyz[1]}`,
+      rawUrl: trimmed,
+    };
+  }
   const bv = trimmed.match(/(?:bilibili\.com\/video\/|\b)(BV[0-9A-Za-z]{10})\b/i);
   if (bv) {
     const pm = trimmed.match(/[?&]p=(\d+)/i);

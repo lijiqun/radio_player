@@ -7,8 +7,12 @@ import type {
   DirectAudioStream,
   LocalImportResult,
   MediaSource,
+  OpmlCandidate,
   PersistedState,
   PlaybackSnapshot,
+  PodcastEpisodeItem,
+  PodcastOverview,
+  PodcastRefreshResult,
   ProxyTestResult,
   SearchResponse,
   Track,
@@ -80,6 +84,22 @@ export const ipc = {
   resolveLocalAudio: (localPath: string) =>
     invoke<DirectAudioStream>('resolve_local_audio', { localPath }),
   revealLocalFile: (localPath: string) => invoke<void>('reveal_local_file', { localPath }),
+  getPodcastOverview: () => invoke<PodcastOverview>('get_podcast_overview'),
+  getPodcastFeedEpisodes: (feedId: string) =>
+    invoke<PodcastEpisodeItem[]>('get_podcast_feed_episodes', { feedId }),
+  resolveXiaoyuzhouEpisode: (url: string) =>
+    invoke<PodcastEpisodeItem>('resolve_xiaoyuzhou_episode', { url }),
+  subscribePodcastInput: (input: string) =>
+    invoke<PodcastOverview>('subscribe_podcast_input', { input }),
+  refreshPodcasts: (feedId: string | null, force: boolean) =>
+    invoke<PodcastRefreshResult>('refresh_podcasts', { feedId, force }),
+  removePodcastFeed: (feedId: string) =>
+    invoke<PodcastOverview>('remove_podcast_feed', { feedId }),
+  pickOpmlFile: () => invoke<OpmlCandidate[]>('pick_opml_file'),
+  importOpmlFeeds: (items: OpmlCandidate[]) =>
+    invoke<PodcastRefreshResult>('import_opml_feeds', { items }),
+  resolvePodcastAudio: (audioUrl: string) =>
+    invoke<DirectAudioStream>('resolve_podcast_audio', { audioUrl }),
   webPlayerLoad: (
     videoId: string,
     startSeconds: number,

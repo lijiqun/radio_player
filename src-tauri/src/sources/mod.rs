@@ -1,4 +1,5 @@
 pub mod local;
+pub mod podcast;
 
 /// 统一规范化音源类型，兼容旧数据通过 videoId 前缀自动推断
 #[allow(dead_code)]

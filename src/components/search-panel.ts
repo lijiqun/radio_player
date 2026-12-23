@@ -13,6 +13,7 @@ import {
   ICON_X,
 } from '../utils/icons';
 import { appendTrackHighlightedText, searchTracks } from '../utils/track-search';
+import { PodcastPane } from './podcast-pane';
 import { showToast } from './toast';
 
 export interface SearchPanelHandlers {
@@ -63,6 +64,11 @@ export interface SearchPanelHandlers {
   onPruneLocalMissing: () => Promise<void>;
   onRevealLocalFile: (localPath: string) => Promise<void>;
   onCheckLocalMissing: () => Promise<string[]>;
+  onPlayPodcastEpisode: (
+    item: Track,
+    feedEpisodes: Array<Track & { durationSecs?: number; chapters?: import('../types/models').Chapter[] }>,
+    chapters: import('../types/models').Chapter[]
+  ) => void;
   onLayoutChanged: () => void;
 }
 
@@ -85,6 +91,7 @@ export class SearchPanel {
   private localMatchStatEl: HTMLElement;
   private localListEl: HTMLElement;
   private podcastPaneEl: HTMLElement;
+  private podcastPane: PodcastPane;
   private settingsEl: HTMLElement;
   private proxyInputEl: HTMLInputElement;
   private apiInputEl: HTMLInputElement;
@@ -151,9 +158,7 @@ export class SearchPanel {
         <button class="rp-btn rp-list-qclear rp-local-qclear" type="button" title="清空筛选">${ICON_X}</button>
       </div>
       <div class="rp-list rp-local-list" style="display:none"></div>
-      <div class="rp-podcast-pane" style="display:none">
-        <div class="rp-status">播客 RSS / YouTube 订阅 / 小宇宙与 OPML 勾选导入将于 v1.4.0 上线。</div>
-      </div>
+      <div class="rp-podcast-pane" style="display:none"></div>
       <div class="rp-settings">
         <div class="rp-set-title">
           <span>桌面设置</span>
@@ -237,6 +242,14 @@ export class SearchPanel {
     this.localMatchStatEl = this.el.querySelector('.rp-local-match-stat')!;
     this.localListEl = this.el.querySelector('.rp-local-list')!;
     this.podcastPaneEl = this.el.querySelector('.rp-podcast-pane')!;
+    this.podcastPane = new PodcastPane({
+      onPlayEpisode: (item, feedEpisodes, chapters) =>
+        this.handlers.onPlayPodcastEpisode(item, feedEpisodes, chapters),
+      onAddToQueue: (item) => this.handlers.onAddToQueue(item),
+      getRowState: (vid) => this.handlers.getRowState(vid),
+      onLayoutChanged: () => this.handlers.onLayoutChanged(),
+    });
+    this.podcastPaneEl.appendChild(this.podcastPane.el);
     this.settingsEl = this.el.querySelector('.rp-settings')!;
     this.proxyInputEl = this.el.querySelector('.rp-proxy-in')!;
     this.apiInputEl = this.el.querySelector('.rp-api-in')!;
@@ -298,6 +311,7 @@ export class SearchPanel {
           return;
         }
         if (next === 'podcast') {
+          void this.podcastPane.open();
           this.handlers.onLayoutChanged();
           return;
         }
@@ -550,6 +564,7 @@ export class SearchPanel {
       return;
     }
     if (src === 'podcast') {
+      void this.podcastPane.open();
       this.handlers.onLayoutChanged();
       return;
     }
@@ -867,6 +882,8 @@ export class SearchPanel {
     this.localMissingIds = new Set(ids);
     if (this.handlers.getSource() === 'local') {
       this.renderLocalLibrary();
+    } else if (this.handlers.getSource() === 'podcast') {
+      this.podcastPane.syncRowStates();
     }
   }
 
@@ -1003,6 +1020,8 @@ export class SearchPanel {
     });
     if (this.handlers.getSource() === 'local') {
       this.renderLocalLibrary();
+    } else if (this.handlers.getSource() === 'podcast') {
+      this.podcastPane.syncRowStates();
     }
   }
 

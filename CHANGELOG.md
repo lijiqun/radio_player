@@ -2,6 +2,16 @@
 
 All notable changes to **柴音音 (`radio_player`)** are documented in this file.
 
+## [1.4.0] - 2026-12-23
+
+### Added
+- **播客 RSS / YouTube 频道 RSS / B站 RSS / 小宇宙插件与 OPML 勾选导入（F14）**：
+  - 引入纯 Rust XML 解析器 `roxmltree`，新增 `src-tauri/src/sources/podcast.rs` 支持标准播客 RSS 2.0 / Atom（含 `<enclosure>`、`<itunes:duration>`、简介时间戳章节自动接入播放坞章节列表）、YouTube 频道/播放列表 RSS（自动映射回 YouTube 引擎）、B站 RSSHub 源（自动映射回 B站纯音频直连流）、小宇宙单集/节目链接解析及播客官网 `<link rel="alternate" type="application/rss+xml">` 自动探测。
+  - 支持 **OPML 文件勾选导入**：导入 `.opml / .xml` 后提供「仅音视频 / 全选」快速筛选并批量订阅刷新。
+  - 「播客」Tab 提供 **`最近更新`（跨源时间线最新 50 条）** 与 **`全部订阅`（按节目进入单集列表）** 双视角；单集缓存独立落盘 `podcast_cache.json`（每源最新 100 期），打开 Tab 秒开缓存 + 30 分钟冷却静默并发刷新（`Semaphore(4)`）+ HTTP `ETag` / `Last-Modified` 304 跳过。
+  - 播客单集经 `/podcast` 本地 Range 代理直通原生 `<audio>` 与 F1 软响度均衡/淡入淡出，同节目单集自动接入现有独立选集浮窗，复用拼音搜索、三态连播与 `> 10 分钟` 独立断点续播。
+  - 任意搜索框粘贴小宇宙单集链接可直接识别并直播。
+
 ## [1.3.0] - 2026-12-23
 
 ### Added

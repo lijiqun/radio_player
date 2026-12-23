@@ -83,6 +83,92 @@ pub struct LocalImportResult {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PodcastFeed {
+    pub id: String,
+    pub title: String,
+    pub feed_url: String,
+    /// rss | youtube | bilibili | xiaoyuzhou
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub thumb: String,
+    #[serde(default)]
+    pub last_fetched_at: u64,
+    #[serde(default)]
+    pub etag: Option<String>,
+    #[serde(default)]
+    pub last_modified: Option<String>,
+    #[serde(default)]
+    pub latest_pub_ts: u64,
+    #[serde(default)]
+    pub item_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PodcastEpisodeItem {
+    pub video_id: String,
+    pub title: String,
+    #[serde(default)]
+    pub feed_id: String,
+    #[serde(default)]
+    pub feed_title: String,
+    #[serde(default)]
+    pub channel: String,
+    #[serde(default)]
+    pub duration: String,
+    #[serde(default)]
+    pub duration_secs: u64,
+    #[serde(default)]
+    pub pub_text: String,
+    #[serde(default)]
+    pub pub_ts: u64,
+    #[serde(default)]
+    pub source: String,
+    #[serde(default)]
+    pub audio_url: String,
+    #[serde(default)]
+    pub feed_url: String,
+    #[serde(default)]
+    pub thumb: String,
+    #[serde(default)]
+    pub chapters: Vec<Chapter>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpmlCandidate {
+    pub title: String,
+    pub feed_url: String,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub category: String,
+    #[serde(default)]
+    pub selected: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PodcastOverview {
+    pub feeds: Vec<PodcastFeed>,
+    pub recent_items: Vec<PodcastEpisodeItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PodcastRefreshResult {
+    pub updated_feeds: usize,
+    pub failed_feeds: usize,
+    pub skipped_304: usize,
+    pub new_items: usize,
+    pub overview: PodcastOverview,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Chapter {
     pub t: u64,
     pub title: String,
@@ -257,6 +343,8 @@ pub struct PersistedState {
     #[serde(default)]
     pub local_library: Vec<Track>,
     #[serde(default)]
+    pub podcast_feeds: Vec<PodcastFeed>,
+    #[serde(default)]
     pub progress_map: HashMap<String, u64>,
     #[serde(default)]
     pub collection_progress: HashMap<String, CollectionProgress>,
@@ -279,6 +367,7 @@ impl Default for PersistedState {
             favorites: Vec::new(),
             recent_history: Vec::new(),
             local_library: Vec::new(),
+            podcast_feeds: Vec::new(),
             progress_map: HashMap::new(),
             collection_progress: HashMap::new(),
             search_history: Vec::new(),

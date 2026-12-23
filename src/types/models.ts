@@ -63,6 +63,58 @@ export interface LocalImportResult {
   library: Track[];
 }
 
+export interface PodcastFeed {
+  id: string;
+  title: string;
+  feedUrl: string;
+  kind: 'rss' | 'youtube' | 'bilibili' | 'xiaoyuzhou' | string;
+  author: string;
+  thumb: string;
+  lastFetchedAt: number;
+  etag?: string | null;
+  lastModified?: string | null;
+  latestPubTs: number;
+  itemCount: number;
+}
+
+export interface PodcastEpisodeItem {
+  videoId: string;
+  title: string;
+  feedId: string;
+  feedTitle: string;
+  channel: string;
+  duration: string;
+  durationSecs: number;
+  pubText: string;
+  pubTs: number;
+  source: MediaSource;
+  audioUrl: string;
+  feedUrl: string;
+  thumb: string;
+  chapters: Chapter[];
+}
+
+export interface OpmlCandidate {
+  title: string;
+  feedUrl: string;
+  kind: string;
+  category: string;
+  selected: boolean;
+}
+
+export interface PodcastOverview {
+  feeds: PodcastFeed[];
+  recentItems: PodcastEpisodeItem[];
+}
+
+export interface PodcastRefreshResult {
+  updatedFeeds: number;
+  failedFeeds: number;
+  skipped304: number;
+  newItems: number;
+  overview: PodcastOverview;
+}
+
 export interface VideoDetail {
   videoId: string;
   chapters: Chapter[];
@@ -125,6 +177,7 @@ export interface PersistedState {
   favorites: Track[];
   recentHistory: Track[];
   localLibrary: Track[];
+  podcastFeeds?: PodcastFeed[];
   progressMap: Record<string, number>;
   collectionProgress: Record<string, CollectionProgress>;
   searchHistory: string[];
@@ -202,6 +255,7 @@ export function createDefaultPersistedState(): PersistedState {
     favorites: [],
     recentHistory: [],
     localLibrary: [],
+    podcastFeeds: [],
     progressMap: {},
     collectionProgress: {},
     searchHistory: [],

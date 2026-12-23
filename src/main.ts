@@ -170,6 +170,8 @@ function measureDesiredPanelHeight(app: HTMLElement): number {
           Number.isFinite(maxH) && maxH > 0
             ? Math.min(child.scrollHeight, maxH)
             : child.scrollHeight;
+      } else if (child.classList.contains('rp-podcast-pane')) {
+        cardContent += Math.min(child.scrollHeight || 220, 390);
       } else {
         cardContent += child.getBoundingClientRect().height;
       }
@@ -426,6 +428,40 @@ async function bootstrap(): Promise<void> {
     onPlayTrack: (it) => playAndPromote(it),
     onAddToQueue: (it) => addToQueue(it),
     onDirectPlayId: (vid, src, page) => {
+      if (src === 'podcast' && vid.startsWith('pod:xyz:')) {
+        const eid = vid.slice('pod:xyz:'.length);
+        const url = `https://www.xiaoyuzhoufm.com/episode/${eid}`;
+        showToast('正在解析小宇宙单集…', 'info');
+        void ipc
+          .resolveXiaoyuzhouEpisode(url)
+          .then((ep) => {
+            const tr: Track = {
+              videoId: ep.videoId,
+              title: ep.title,
+              channel: ep.channel || '小宇宙',
+              duration: ep.duration,
+              vc: 0,
+              source: 'podcast',
+              thumb: ep.thumb,
+              audioUrl: ep.audioUrl,
+              feedUrl: ep.feedUrl,
+            };
+            const exist = state.queue.findIndex((x) => x.videoId === tr.videoId);
+            if (exist >= 0) state.queue.splice(exist, 1);
+            state.queue.unshift(tr);
+            state.qIndex = 0;
+            void ipc.saveQueue(state.queue, state.qIndex);
+            syncListsToPet();
+            void emit('player:play-podcast-episode', {
+              item: tr,
+              feedEpisodes: [],
+              chapters: ep.chapters || [],
+            });
+            refreshAllViews();
+          })
+          .catch((e) => showToast(String(e), 'error'));
+        return;
+      }
       playAndPromote({
         videoId: vid,
         source: src,
@@ -582,6 +618,16 @@ async function bootstrap(): Promise<void> {
       }
     },
     onCheckLocalMissing: () => ipc.checkLocalMissing().catch(() => []),
+    onPlayPodcastEpisode: (item, feedEpisodes, chapters) => {
+      const exist = state.queue.findIndex((x) => x.videoId === item.videoId);
+      if (exist >= 0) state.queue.splice(exist, 1);
+      state.queue.unshift({ ...item });
+      state.qIndex = 0;
+      void ipc.saveQueue(state.queue, state.qIndex);
+      syncListsToPet();
+      void emit('player:play-podcast-episode', { item, feedEpisodes, chapters });
+      refreshAllViews();
+    },
     onLayoutChanged: scheduleResize,
   });
 

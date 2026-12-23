@@ -74,6 +74,7 @@ let activePlaySeq = 0;
 let episodeShuffleKey = '';
 let episodePlayedIndices = new Set<number>();
 let lastRecordedHistoryKey = '';
+let podcastEpisodeMetaMap = new Map<string, { audioUrl: string; feedUrl: string; chapters: Chapter[] }>();
 
 const EPISODE_PROGRESS_MIN_DURATION_SEC = 600;
 const RECENT_HISTORY_LIMIT = 80;
@@ -408,6 +409,14 @@ function playEpisode(
     shouldRememberEpisodeProgress(epDur) ? cleanStart : 0
   );
   pushSnapshot(true);
+  const podMeta = podcastEpisodeMetaMap.get(activeEpisodeVideoId);
+  if (resolveTrackSource(currentItem) === 'podcast' && podMeta) {
+    currentChapters = podMeta.chapters || [];
+    engine?.play(activeEpisodeVideoId, cleanStart, 'podcast', 1, {
+      audioUrl: podMeta.audioUrl,
+    });
+    return;
+  }
   engine?.play(activeEpisodeVideoId, cleanStart, 'bilibili', activeEpisodePage);
 }
 
@@ -1220,7 +1229,55 @@ async function bootstrap(): Promise<void> {
 
   // 监听来自面板 / 托盘 / SMTC 的指令
   await listen<{ item: Track }>('player:play-track', (ev) => {
+    podcastEpisodeMetaMap.clear();
     void startPlayTrack(ev.payload.item);
+  });
+  await listen<{
+    item: Track;
+    feedEpisodes?: Array<Track & { durationSecs?: number; chapters?: Chapter[] }>;
+    chapters?: Chapter[];
+  }>('player:play-podcast-episode', (ev) => {
+    const { item, feedEpisodes = [], chapters = [] } = ev.payload;
+    if (!item?.videoId) return;
+    podcastEpisodeMetaMap.clear();
+    for (const fe of feedEpisodes) {
+      if (fe.audioUrl) {
+        podcastEpisodeMetaMap.set(fe.videoId, {
+          audioUrl: fe.audioUrl,
+          feedUrl: fe.feedUrl || '',
+          chapters: fe.chapters || [],
+        });
+      }
+    }
+    if (item.audioUrl) {
+      podcastEpisodeMetaMap.set(item.videoId, {
+        audioUrl: item.audioUrl,
+        feedUrl: item.feedUrl || '',
+        chapters,
+      });
+    }
+    const src = resolveTrackSource(item);
+    void startPlayTrack(item).then(() => {
+      if (src !== 'podcast') return;
+      if (chapters.length) {
+        currentChapters = chapters;
+      }
+      if (feedEpisodes.length >= 2) {
+        currentEpisodes = feedEpisodes.map((fe, idx) => ({
+          index: idx + 1,
+          videoId: fe.videoId,
+          page: 1,
+          title: fe.title || fe.videoId,
+          duration: fe.durationSecs || 0,
+        }));
+        currentCollectionKind = 'season';
+        currentCollectionKey = item.feedUrl || item.channel || item.videoId;
+        currentCollectionTitle = item.channel || '播客单集';
+        syncEpisodeShuffleTracker();
+        markEpisodePlayed(findEpisodeIndex(activeEpisodeVideoId, 1));
+      }
+      pushSnapshot(true);
+    });
   });
   await listen<{ videoId: string; page: number }>('player:select-episode', (ev) => {
     if (!currentItem || !currentEpisodes.length) return;
