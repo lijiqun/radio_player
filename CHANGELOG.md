@@ -2,6 +2,18 @@
 
 All notable changes to **柴音音 (`radio_player`)** are documented in this file.
 
+## [1.3.0] - 2026-12-23
+
+### Added
+- **多音源插件化底座与 4 格音源 Tab**：
+  - 解除全链路 `bilibili | youtube` 二元假设，`MediaSource` 扩展为 `'bilibili' | 'youtube' | 'podcast' | 'local'`；新增 `src-tauri/src/sources/` 模块与 `Track` 可选字段（`localPath` / `audioUrl` / `feedUrl`）。
+  - 搜索面板音源切换升级为 4 格等宽 Tab 栏：**`B站 | YouTube | 播客 | 本地`**（`播客` 预留 `v1.4.0` 预告占位）。
+  - 升级本地 HTTP Range 代理（`audio_proxy.rs`）支持 `/bili`、`/local`、`/podcast` 三路由（含 `206 Partial Content`、`416` 越界处理与 `CORS: *`）。
+- **本地音频源（F11：MP3 / FLAC / M4A / WAV）**：
+  - 支持「导入文件」「导入目录」（接入 `tauri-plugin-dialog` 并配置对话框防失焦隐藏守卫）以及直接拖放音频文件/目录到主面板导入（递归扫描上限 2000 个文件）。
+  - 接入 `lofty` 读取音频标签（标题、歌手、准确时长，无标签自动回退文件名）；路径引用存储于 `localLibrary`（不拷贝原文件）。
+  - 播放直通原生 `<audio>` 与 F1 Web Audio 软响度均衡及 0.5s 淡入淡出，请求结束立即释放 Windows 文件句柄；支持失效文件检测标红、一键清理失效项、本地曲库离线拼音过滤、一键全播与资源管理器定位文件。
+
 ## [1.2.0] - 2026-12-23
 
 ### Added

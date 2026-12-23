@@ -1,5 +1,5 @@
 import type { PlaybackStatus, PlayMode, Track } from '../types/models';
-import { resolveTrackSource } from '../utils/format';
+import { resolveTrackSource, sourceDisplayName } from '../utils/format';
 import {
   ICON_ARROW_DOWN,
   ICON_ARROW_UP,
@@ -252,8 +252,9 @@ export class QueuePanel {
       const sub = document.createElement('div');
       sub.className = 'rp-itemsub';
       const parts: string[] = [];
-      if (resolveTrackSource(it) === 'youtube') {
-        parts.push('YouTube');
+      const src = resolveTrackSource(it);
+      if (src !== 'bilibili') {
+        parts.push(sourceDisplayName(src));
       }
       if (origIdx === qIndex) {
         parts.push(

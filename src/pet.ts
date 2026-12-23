@@ -465,8 +465,9 @@ async function startPlayTrack(item: Track): Promise<void> {
   state.lastSession = { item: currentItem, ts: Date.now() };
   void ipc.saveLastSession(currentItem, Date.now());
 
-  // 后台并发抓取详情（章节 + 分P/合集 + 时长 + B站直链补全标题/作者/封面）
-  void ipc.getVideoDetail(item.videoId, src).then((detail) => {
+  // 后台并发抓取详情（本地音频无需外网请求，直接跳过）
+  if (src !== 'local') {
+    void ipc.getVideoDetail(item.videoId, src).then((detail) => {
     if (seq !== activePlaySeq || currentItem?.videoId !== item.videoId) return;
     currentChapters = detail.chapters || [];
     currentEpisodes = detail.episodes || [];
@@ -558,12 +559,16 @@ async function startPlayTrack(item: Track): Promise<void> {
 
     pushSnapshot(true);
   }).catch(() => {});
+  }
 
   if (!engine) {
     notifyToast('播放引擎正在初始化，请稍候', 'info');
     return;
   }
-  engine.play(targetVid, startSec, src, targetPage);
+  engine.play(targetVid, startSec, src, targetPage, {
+    localPath: currentItem.localPath,
+    audioUrl: currentItem.audioUrl,
+  });
   if (startSec >= 3) {
     restoreChecked = true;
   }
@@ -626,6 +631,12 @@ function backfillDurationInMemory(videoId: string, durStr: string): void {
     if (t.videoId === videoId && t.duration !== durStr) {
       t.duration = durStr;
       histDirty = true;
+    }
+  }
+  for (const t of state.localLibrary || []) {
+    if (t.videoId === videoId && t.duration !== durStr) {
+      t.duration = durStr;
+      dirty = true;
     }
   }
   if (dirty || histDirty) {

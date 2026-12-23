@@ -1,7 +1,14 @@
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { emit } from '@tauri-apps/api/event';
+import { ipc } from '../services/ipc';
 import type { PlaybackSnapshot, Track } from '../types/models';
-import { fmtTime, getThemeMeta, resolveTrackSource, trackExternalUrl } from '../utils/format';
+import {
+  fmtTime,
+  getThemeMeta,
+  resolveTrackSource,
+  sourceDisplayName,
+  trackExternalUrl,
+} from '../utils/format';
 import {
   ICON_BOOKMARK,
   ICON_CHEVRON,
@@ -185,19 +192,28 @@ export class PlayerDock {
 
     this.titleEl.addEventListener('click', () => {
       const item = this.currentSnap?.item;
-      if (item?.videoId) {
-        void openUrl(
-          trackExternalUrl(
-            item,
-            this.currentSnap?.activeEpisodeVideoId,
-            this.currentSnap?.activeEpisodePage
-          )
-        );
+      if (!item?.videoId) return;
+      const src = resolveTrackSource(item);
+      if (src === 'local') {
+        if (item.localPath) {
+          void ipc.revealLocalFile(item.localPath).catch(() => {});
+        }
+        return;
+      }
+      const extUrl = trackExternalUrl(
+        item,
+        this.currentSnap?.activeEpisodeVideoId,
+        this.currentSnap?.activeEpisodePage
+      );
+      if (extUrl) {
+        void openUrl(extUrl);
       }
     });
     this.authorEl.addEventListener('click', () => {
       const item = this.currentSnap?.item;
-      if (item && item.channel) this.handlers.onShowArtist(item);
+      if (!item || !item.channel) return;
+      if (resolveTrackSource(item) === 'local') return;
+      this.handlers.onShowArtist(item);
     });
 
     this.playBtn.addEventListener('click', () => {
@@ -362,10 +378,15 @@ export class PlayerDock {
     this.authorEl.classList.toggle('rp-empty', !hasTrack);
 
     if (hasTrack && snap.item) {
+      const src = resolveTrackSource(snap.item);
       this.titleEl.textContent = snap.item.title || snap.item.videoId;
-      this.titleEl.title = `${snap.item.title || snap.item.videoId}（点击打开原视频）`;
+      this.titleEl.title =
+        src === 'local'
+          ? `${snap.item.title || snap.item.videoId}（点击在资源管理器中定位文件）`
+          : `${snap.item.title || snap.item.videoId}（点击打开原视频）`;
       this.authorEl.textContent = snap.item.channel || '';
-      this.authorEl.title = snap.item.channel ? `查看「${snap.item.channel}」更多作品` : '';
+      this.authorEl.title =
+        src !== 'local' && snap.item.channel ? `查看「${snap.item.channel}」更多作品` : '';
     } else {
       this.titleEl.textContent = '未选择曲目';
       this.titleEl.title = '';
@@ -422,7 +443,7 @@ export class PlayerDock {
     }
 
     // 真实状态微标（含音源来源，无虚标）
-    const srcLabel = snap.item ? (resolveTrackSource(snap.item) === 'bilibili' ? 'B站' : 'YouTube') : '';
+    const srcLabel = snap.item ? sourceDisplayName(resolveTrackSource(snap.item)) : '';
     this.enginePillEl.classList.toggle('rp-iframe', hasTrack && snap.status === 'loading');
     this.enginePillEl.classList.toggle('rp-playing', hasTrack && snap.status === 'playing');
     if (!hasTrack) {

@@ -47,9 +47,14 @@ const IDLE_SUSPEND_DELAY_MS = 5000;
  *   按需接入惰性 Web Audio API 节点图（DynamicsCompressorNode 软响度均衡 + GainNode 0.5s 淡入淡出），异常自动降级直通。
  * - 仅 YouTube 或极少数受限 B站 视频按需拉起离屏 `yt_web` 网页引擎，停播或切回 B站 纯音频立即销毁回收进程。
  */
+export interface PlayExtraOptions {
+  localPath?: string;
+  audioUrl?: string;
+}
+
 export class DualAudioEngine {
   private audio: HTMLAudioElement;
-  private mode: 'none' | 'bili-audio' | 'web' = 'none';
+  private mode: 'none' | 'direct-audio' | 'web' = 'none';
   private volume = 100;
   private muted = false;
   private status: PlaybackStatus = 'idle';
@@ -92,7 +97,7 @@ export class DualAudioEngine {
 
   private bindNativeAudioEvents(): void {
     this.audio.addEventListener('loadedmetadata', () => {
-      if (this.mode !== 'bili-audio') return;
+      if (this.mode !== 'direct-audio') return;
       const dur = Number.isFinite(this.audio.duration) && this.audio.duration > 0 ? this.audio.duration : 0;
       if (dur > 0) {
         this.cb.onMeta(this.currentVideoId, '', '', dur);
@@ -102,12 +107,12 @@ export class DualAudioEngine {
     });
 
     this.audio.addEventListener('canplay', () => {
-      if (this.mode !== 'bili-audio') return;
+      if (this.mode !== 'direct-audio') return;
       this.tryApplyPendingStart();
     });
 
     this.audio.addEventListener('playing', () => {
-      if (this.mode !== 'bili-audio') return;
+      if (this.mode !== 'direct-audio') return;
       this.biliPlayedOnce = true;
       this.fadeOutPausing = false;
       this.tryApplyPendingStart();
@@ -126,14 +131,14 @@ export class DualAudioEngine {
     });
 
     this.audio.addEventListener('waiting', () => {
-      if (this.mode !== 'bili-audio') return;
+      if (this.mode !== 'direct-audio') return;
       if (!this.audio.paused && this.status !== 'loading') {
         this.setStatus('loading');
       }
     });
 
     this.audio.addEventListener('pause', () => {
-      if (this.mode !== 'bili-audio' || this.audio.ended) return;
+      if (this.mode !== 'direct-audio' || this.audio.ended) return;
       if (this.fadeOutPausing) {
         this.fadeOutPausing = false;
         this.scheduleCtxSuspend();
@@ -146,7 +151,7 @@ export class DualAudioEngine {
     });
 
     this.audio.addEventListener('timeupdate', () => {
-      if (this.mode !== 'bili-audio') return;
+      if (this.mode !== 'direct-audio') return;
       const cur = Number.isFinite(this.audio.currentTime) ? this.audio.currentTime : 0;
       if (this.pendingStartSeconds >= 3 && cur < 2) return;
       const now = Date.now();
@@ -157,7 +162,7 @@ export class DualAudioEngine {
     });
 
     this.audio.addEventListener('ended', () => {
-      if (this.mode !== 'bili-audio') return;
+      if (this.mode !== 'direct-audio') return;
       const key = `${this.currentVideoId}#p${this.currentPage}`;
       if (this.currentVideoId && this.lastEndedKey !== key) {
         this.lastEndedKey = key;
@@ -167,20 +172,29 @@ export class DualAudioEngine {
     });
 
     this.audio.addEventListener('error', () => {
-      if (this.mode !== 'bili-audio' || !this.currentVideoId) return;
+      if (this.mode !== 'direct-audio' || !this.currentVideoId) return;
       const errCode = this.audio.error?.code || 0;
       const curPos = Number.isFinite(this.audio.currentTime) ? this.audio.currentTime : 0;
       const seq = this.playSeq;
       const vid = this.currentVideoId;
       const page = this.currentPage;
-      this.cb.onDiag?.(`bili-audio error code=${errCode} playedOnce=${this.biliPlayedOnce} retried=${this.biliAudioRetried}`);
+      this.cb.onDiag?.(`direct-audio error src=${this.currentSource} code=${errCode} playedOnce=${this.biliPlayedOnce} retried=${this.biliAudioRetried}`);
 
-      if (this.biliPlayedOnce && !this.biliAudioRetried) {
-        this.biliAudioRetried = true;
-        void this.startBiliAudioStream(seq, vid, Math.floor(curPos), page);
+      if (this.currentSource === 'bilibili') {
+        if (this.biliPlayedOnce && !this.biliAudioRetried) {
+          this.biliAudioRetried = true;
+          void this.startBiliAudioStream(seq, vid, Math.floor(curPos), page);
+          return;
+        }
+        this.fallbackToWeb(seq, vid, Math.floor(curPos > 0 ? curPos : this.pendingStartSeconds), 'bilibili', page);
         return;
       }
-      this.fallbackToWeb(seq, vid, Math.floor(curPos > 0 ? curPos : this.pendingStartSeconds), 'bilibili', page);
+      this.setStatus('paused');
+      this.cb.onError(
+        this.currentSource === 'local'
+          ? '本地音频读取或解码失败，请确认文件存在且未损坏'
+          : '音频流播放失败，请稍后重试'
+      );
     });
   }
 
@@ -451,7 +465,7 @@ export class DualAudioEngine {
     if (this.audioCtx && !this.webAudioFailed) {
       this.rewireAudioGraph();
     } else if (
-      this.mode === 'bili-audio' &&
+      this.mode === 'direct-audio' &&
       this.status === 'playing' &&
       (this.enableLoudnessNorm || this.enableAudioFade)
     ) {
@@ -466,7 +480,7 @@ export class DualAudioEngine {
   }
 
   private tryApplyPendingStart(): void {
-    if (this.mode !== 'bili-audio' || this.pendingStartSeconds < 3) return;
+    if (this.mode !== 'direct-audio' || this.pendingStartSeconds < 3) return;
     const dur = Number.isFinite(this.audio.duration) && this.audio.duration > 0 ? this.audio.duration : 0;
     const target = dur > 0 ? Math.min(this.pendingStartSeconds, Math.max(0, dur - 1)) : this.pendingStartSeconds;
     try {
@@ -493,6 +507,43 @@ export class DualAudioEngine {
     }
   }
 
+  private async playDirectStreamUrl(
+    seq: number,
+    videoId: string,
+    streamUrl: string,
+    duration: number,
+    startSeconds: number
+  ): Promise<void> {
+    if (seq !== this.playSeq || this.mode !== 'direct-audio') return;
+    this.pendingStartSeconds = Math.max(0, Math.floor(startSeconds || 0));
+    if (duration > 0) {
+      this.cb.onMeta(videoId, '', '', duration);
+    }
+    const useWebAudio =
+      (this.enableLoudnessNorm || this.enableAudioFade) && this.ensureWebAudioGraph();
+    if (useWebAudio) {
+      this.cancelCtxSuspend();
+      this.cancelPendingFade();
+      if (this.enableAudioFade && this.targetLinearGain() > 0.001) {
+        this.setGainImmediate(0.0001);
+        this.pendingFadeIn = true;
+      } else {
+        this.pendingFadeIn = false;
+        this.setGainImmediate(this.targetLinearGain());
+      }
+    } else {
+      this.pendingFadeIn = false;
+      this.applyAudioVolume();
+    }
+    this.audio.src = streamUrl;
+    await this.audio.play();
+    if (seq !== this.playSeq || this.mode !== 'direct-audio') return;
+    if (this.pendingFadeIn && this.enableAudioFade && this.isWebAudioActive()) {
+      this.pendingFadeIn = false;
+      this.rampGainTo(this.targetLinearGain(), FADE_IN_SEC);
+    }
+  }
+
   private async startBiliAudioStream(
     seq: number,
     videoId: string,
@@ -501,39 +552,32 @@ export class DualAudioEngine {
   ): Promise<void> {
     try {
       const res = await ipc.resolveBiliAudio(videoId, page);
-      if (seq !== this.playSeq || this.mode !== 'bili-audio') return;
-      this.pendingStartSeconds = Math.max(0, Math.floor(startSeconds || 0));
-      if (res.duration > 0) {
-        this.cb.onMeta(videoId, '', '', res.duration);
-      }
-      const useWebAudio =
-        (this.enableLoudnessNorm || this.enableAudioFade) && this.ensureWebAudioGraph();
-      if (useWebAudio) {
-        this.cancelCtxSuspend();
-        this.cancelPendingFade();
-        if (this.enableAudioFade && this.targetLinearGain() > 0.001) {
-          this.setGainImmediate(0.0001);
-          this.pendingFadeIn = true;
-        } else {
-          this.pendingFadeIn = false;
-          this.setGainImmediate(this.targetLinearGain());
-        }
-      } else {
-        this.pendingFadeIn = false;
-        this.applyAudioVolume();
-      }
-      this.audio.src = res.streamUrl;
-      await this.audio.play();
-      if (seq !== this.playSeq || this.mode !== 'bili-audio') return;
-      if (this.pendingFadeIn && this.enableAudioFade && this.isWebAudioActive()) {
-        this.pendingFadeIn = false;
-        this.rampGainTo(this.targetLinearGain(), FADE_IN_SEC);
-      }
+      await this.playDirectStreamUrl(seq, videoId, res.streamUrl, res.duration, startSeconds);
     } catch (err) {
-      if (seq !== this.playSeq || this.mode !== 'bili-audio') return;
+      if (seq !== this.playSeq || this.mode !== 'direct-audio') return;
       this.pendingFadeIn = false;
       this.cb.onDiag?.(`bili-audio resolve/play failed, fallback to web: ${String(err)}`);
       this.fallbackToWeb(seq, videoId, startSeconds, 'bilibili', page);
+    }
+  }
+
+  private async startLocalAudioStream(
+    seq: number,
+    videoId: string,
+    localPath: string,
+    startSeconds: number
+  ): Promise<void> {
+    try {
+      if (!localPath) {
+        throw new Error('缺少本地文件路径');
+      }
+      const res = await ipc.resolveLocalAudio(localPath);
+      await this.playDirectStreamUrl(seq, videoId, res.streamUrl, res.duration, startSeconds);
+    } catch (err) {
+      if (seq !== this.playSeq || this.mode !== 'direct-audio') return;
+      this.pendingFadeIn = false;
+      this.setStatus('paused');
+      this.cb.onError(`本地音频播放失败：${String(err)}`);
     }
   }
 
@@ -564,17 +608,23 @@ export class DualAudioEngine {
   }
 
   getActiveEngine(): ActiveEngine {
-    return this.mode === 'bili-audio' ? 'stream' : 'iframe';
+    return this.mode === 'direct-audio' ? 'stream' : 'iframe';
   }
 
   getCurrentTime(): number {
-    if (this.mode === 'bili-audio') {
+    if (this.mode === 'direct-audio') {
       return Number.isFinite(this.audio.currentTime) ? this.audio.currentTime : 0;
     }
     return this.webCurrentTime;
   }
 
-  play(videoId: string, startSeconds = 0, source: MediaSource = 'bilibili', page = 1): void {
+  play(
+    videoId: string,
+    startSeconds = 0,
+    source: MediaSource = 'bilibili',
+    page = 1,
+    extra?: PlayExtraOptions
+  ): void {
     const seq = ++this.playSeq;
     const prevMode = this.mode;
     this.cancelPendingFade();
@@ -594,13 +644,23 @@ export class DualAudioEngine {
     this.resetNativeAudio();
     this.setStatus('loading');
 
-    if (source === 'bilibili') {
-      // 切回 B站 纯音频流时立即销毁离屏 yt_web 进程释放内存
+    if (source === 'bilibili' || source === 'local') {
+      // 切回纯音频/本地流时立即销毁离屏 yt_web 进程释放内存
       if (prevMode === 'web') {
         void ipc.webPlayerCmd('stop').catch(() => {});
       }
-      this.mode = 'bili-audio';
-      void this.startBiliAudioStream(seq, videoId, startSeconds, this.currentPage);
+      this.mode = 'direct-audio';
+      if (source === 'local') {
+        void this.startLocalAudioStream(seq, videoId, extra?.localPath || '', startSeconds);
+      } else {
+        void this.startBiliAudioStream(seq, videoId, startSeconds, this.currentPage);
+      }
+      return;
+    }
+
+    if (source === 'podcast') {
+      this.setStatus('paused');
+      this.cb.onError('播客 RSS 播放将在 v1.4.0 上线');
       return;
     }
 
@@ -626,7 +686,7 @@ export class DualAudioEngine {
 
   resume(): void {
     if (!this.currentVideoId) return;
-    if (this.mode === 'bili-audio') {
+    if (this.mode === 'direct-audio') {
       this.cancelPendingFade();
       const useWebAudio =
         (this.enableLoudnessNorm || this.enableAudioFade) && this.ensureWebAudioGraph();
@@ -649,23 +709,28 @@ export class DualAudioEngine {
       void this.audio
         .play()
         .then(() => {
-          if (seq !== this.playSeq || this.mode !== 'bili-audio') return;
+          if (seq !== this.playSeq || this.mode !== 'direct-audio') return;
           if (this.pendingFadeIn && this.enableAudioFade && this.isWebAudioActive()) {
             this.pendingFadeIn = false;
             this.rampGainTo(this.targetLinearGain(), FADE_IN_SEC);
           }
         })
         .catch((err) => {
-          if (seq !== this.playSeq || this.mode !== 'bili-audio') return;
+          if (seq !== this.playSeq || this.mode !== 'direct-audio') return;
           this.pendingFadeIn = false;
-          this.cb.onDiag?.(`bili-audio resume failed: ${String(err)}`);
-          this.fallbackToWeb(
-            this.playSeq,
-            this.currentVideoId,
-            Math.floor(this.getCurrentTime()),
-            this.currentSource,
-            this.currentPage
-          );
+          this.cb.onDiag?.(`direct-audio resume failed: ${String(err)}`);
+          if (this.currentSource === 'bilibili') {
+            this.fallbackToWeb(
+              this.playSeq,
+              this.currentVideoId,
+              Math.floor(this.getCurrentTime()),
+              this.currentSource,
+              this.currentPage
+            );
+          } else {
+            this.setStatus('paused');
+            this.cb.onError(`恢复播放失败：${String(err)}`);
+          }
         });
       return;
     }
@@ -673,7 +738,7 @@ export class DualAudioEngine {
   }
 
   pause(): void {
-    if (this.mode === 'bili-audio') {
+    if (this.mode === 'direct-audio') {
       this.pendingFadeIn = false;
       this.cancelPendingFade();
       if (
@@ -688,7 +753,7 @@ export class DualAudioEngine {
         this.rampGainTo(0.0001, FADE_OUT_SEC);
         this.pauseFadeTimer = window.setTimeout(() => {
           this.pauseFadeTimer = null;
-          if (op !== this.fadeOpSeq || this.mode !== 'bili-audio') return;
+          if (op !== this.fadeOpSeq || this.mode !== 'direct-audio') return;
           this.audio.pause();
           this.scheduleCtxSuspend();
         }, Math.round(FADE_OUT_SEC * 1000) + 15);
@@ -705,7 +770,7 @@ export class DualAudioEngine {
 
   seekTo(seconds: number): void {
     const s = Math.max(0, seconds);
-    if (this.mode === 'bili-audio') {
+    if (this.mode === 'direct-audio') {
       const dur = Number.isFinite(this.audio.duration) && this.audio.duration > 0 ? this.audio.duration : 0;
       const target = dur > 0 ? Math.min(s, Math.max(0, dur - 0.5)) : s;
       try {

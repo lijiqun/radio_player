@@ -46,9 +46,11 @@ body {
 }
 
 .rp-popup-slot > .rp-card > .rp-phead,
+.rp-popup-slot > .rp-card > .rp-src-tabs,
 .rp-popup-slot > .rp-card > .rp-searchwrap,
 .rp-popup-slot > .rp-card > .rp-ep-searchwrap,
 .rp-popup-slot > .rp-card > .rp-list-searchwrap,
+.rp-popup-slot > .rp-card > .rp-local-toolbar,
 .rp-popup-slot > .rp-card > .rp-sortbar,
 .rp-popup-slot > .rp-card > .rp-swatchgrid {
   flex: 0 0 auto;
@@ -727,6 +729,66 @@ body {
 
 .rp-engine-pill.rp-playing i {
   background: var(--ytj-dot-on);
+}
+
+/* 4 格等宽音源 Tab（B站 | YouTube | 播客 | 本地） */
+.rp-src-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 3px;
+  margin: 8px 12px 0;
+  padding: 2px;
+  background: var(--ytj-bg-chip);
+  border: 1px solid var(--ytj-border);
+  border-radius: 7px;
+}
+
+.rp-src-tabs .rp-src-opt {
+  text-align: center;
+  padding: 5px 4px;
+  border-radius: 5px;
+}
+
+/* 本地音频工具栏与失效标记 */
+.rp-local-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 12px 2px;
+}
+
+.rp-local-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+}
+
+.rp-local-btn svg {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 auto;
+}
+
+.rp-item.rp-item-missing {
+  opacity: 0.65;
+}
+
+.rp-badge-missing {
+  color: var(--ytj-err-tx);
+  font-weight: 600;
+}
+
+.rp-podcast-pane {
+  padding: 8px 12px 12px;
+}
+
+.rp-card.rp-settings-open .rp-src-tabs,
+.rp-card.rp-settings-open .rp-local-toolbar,
+.rp-card.rp-settings-open .rp-local-searchwrap,
+.rp-card.rp-settings-open .rp-local-list,
+.rp-card.rp-settings-open .rp-podcast-pane {
+  display: none !important;
 }
 
 /* 搜索面板与音源/排序分段条 */

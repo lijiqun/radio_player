@@ -1,6 +1,18 @@
 import type { ArtistSort, MediaSource, ProxyMode, RowState, SearchSort, Track } from '../types/models';
 import { extractDirectMedia, fmtCount, parseAge, trackThumbUrl } from '../utils/format';
-import { ICON_PLUS, ICON_SEARCH, ICON_SLIDERS, ICON_SPIN, ICON_TRASH, ICON_WAVE, ICON_X } from '../utils/icons';
+import {
+  ICON_FILE_AUDIO,
+  ICON_FOLDER,
+  ICON_PLAY,
+  ICON_PLUS,
+  ICON_SEARCH,
+  ICON_SLIDERS,
+  ICON_SPIN,
+  ICON_TRASH,
+  ICON_WAVE,
+  ICON_X,
+} from '../utils/icons';
+import { appendTrackHighlightedText, searchTracks } from '../utils/track-search';
 import { showToast } from './toast';
 
 export interface SearchPanelHandlers {
@@ -43,6 +55,14 @@ export interface SearchPanelHandlers {
   onExportBackup: () => Promise<void>;
   onImportBackup: (json: string) => Promise<void>;
   onClearProgress: () => Promise<void>;
+  getLocalLibrary: () => Track[];
+  onPickLocalFiles: () => Promise<void>;
+  onPickLocalFolder: () => Promise<void>;
+  onPlayAllLocal: (items: Track[]) => void;
+  onRemoveLocalTrack: (videoId: string) => Promise<void>;
+  onPruneLocalMissing: () => Promise<void>;
+  onRevealLocalFile: (localPath: string) => Promise<void>;
+  onCheckLocalMissing: () => Promise<string[]>;
   onLayoutChanged: () => void;
 }
 
@@ -56,6 +76,15 @@ export class SearchPanel {
   private sortSegEl: HTMLElement;
   private sortCtxEl: HTMLElement;
   private listEl: HTMLElement;
+  private localToolbarEl: HTMLElement;
+  private localPruneBtn: HTMLButtonElement;
+  private localPlayAllBtn: HTMLButtonElement;
+  private localSearchWrapEl: HTMLElement;
+  private localSearchInputEl: HTMLInputElement;
+  private localSearchClearBtn: HTMLButtonElement;
+  private localMatchStatEl: HTMLElement;
+  private localListEl: HTMLElement;
+  private podcastPaneEl: HTMLElement;
   private settingsEl: HTMLElement;
   private proxyInputEl: HTMLInputElement;
   private apiInputEl: HTMLInputElement;
@@ -66,6 +95,9 @@ export class SearchPanel {
   private handlers: SearchPanelHandlers;
   private searchOriginal: Track[] = [];
   private searchRendered: Track[] = [];
+  private localSearchQuery = '';
+  private localFiltered: Track[] = [];
+  private localMissingIds = new Set<string>();
   private artistMode = false;
   private artistAuthor = '';
   private searchSort: SearchSort = 'rel';
@@ -83,12 +115,14 @@ export class SearchPanel {
     this.el.innerHTML = `
       <div class="rp-phead">
         <span class="rp-ptitle">音频搜索</span>
-        <div class="rp-src-seg" role="tablist" aria-label="音源切换">
-          <button class="rp-src-opt" data-src="bilibili" type="button">B站</button>
-          <button class="rp-src-opt" data-src="youtube" type="button">YouTube</button>
-        </div>
         <button class="rp-btn rp-gear" title="桌面设置">${ICON_SLIDERS}</button>
         <button class="rp-btn rp-sclose" title="关闭">${ICON_X}</button>
+      </div>
+      <div class="rp-src-tabs" role="tablist" aria-label="音源切换">
+        <button class="rp-src-opt" data-src="bilibili" type="button">B站</button>
+        <button class="rp-src-opt" data-src="youtube" type="button">YouTube</button>
+        <button class="rp-src-opt" data-src="podcast" type="button">播客</button>
+        <button class="rp-src-opt" data-src="local" type="button">本地</button>
       </div>
       <div class="rp-searchwrap">
         <div class="rp-searchrow">
@@ -105,6 +139,21 @@ export class SearchPanel {
         <span class="rp-sort-ctx"></span>
       </div>
       <div class="rp-list rp-results"></div>
+      <div class="rp-local-toolbar" style="display:none">
+        <button class="rp-mini-btn rp-local-btn rp-local-pick-files" type="button">${ICON_FILE_AUDIO}<span>导入文件</span></button>
+        <button class="rp-mini-btn rp-local-btn rp-local-pick-dir" type="button">${ICON_FOLDER}<span>导入目录</span></button>
+        <button class="rp-mini-btn rp-local-btn rp-local-play-all" type="button" title="按当前列表全部播放">${ICON_PLAY}<span>全播</span></button>
+        <button class="rp-mini-btn rp-local-btn rp-local-prune" type="button" title="清理已移动或删除的失效条目" style="display:none">${ICON_TRASH}<span>清理</span></button>
+      </div>
+      <div class="rp-list-searchwrap rp-local-searchwrap" style="display:none">
+        <input class="rp-list-q rp-local-q" type="text" placeholder="筛选本地曲目：歌名 / 歌手 / 拼音" autocomplete="off" spellcheck="false" />
+        <span class="rp-list-match-stat rp-local-match-stat"></span>
+        <button class="rp-btn rp-list-qclear rp-local-qclear" type="button" title="清空筛选">${ICON_X}</button>
+      </div>
+      <div class="rp-list rp-local-list" style="display:none"></div>
+      <div class="rp-podcast-pane" style="display:none">
+        <div class="rp-status">播客 RSS / YouTube 订阅 / 小宇宙与 OPML 勾选导入将于 v1.4.0 上线。</div>
+      </div>
       <div class="rp-settings">
         <div class="rp-set-title">
           <span>桌面设置</span>
@@ -179,6 +228,15 @@ export class SearchPanel {
     this.sortSegEl = this.el.querySelector('.rp-sort-seg')!;
     this.sortCtxEl = this.el.querySelector('.rp-sort-ctx')!;
     this.listEl = this.el.querySelector('.rp-results')!;
+    this.localToolbarEl = this.el.querySelector('.rp-local-toolbar')!;
+    this.localPruneBtn = this.el.querySelector('.rp-local-prune')!;
+    this.localPlayAllBtn = this.el.querySelector('.rp-local-play-all')!;
+    this.localSearchWrapEl = this.el.querySelector('.rp-local-searchwrap')!;
+    this.localSearchInputEl = this.el.querySelector('.rp-local-q')!;
+    this.localSearchClearBtn = this.el.querySelector('.rp-local-qclear')!;
+    this.localMatchStatEl = this.el.querySelector('.rp-local-match-stat')!;
+    this.localListEl = this.el.querySelector('.rp-local-list')!;
+    this.podcastPaneEl = this.el.querySelector('.rp-podcast-pane')!;
     this.settingsEl = this.el.querySelector('.rp-settings')!;
     this.proxyInputEl = this.el.querySelector('.rp-proxy-in')!;
     this.apiInputEl = this.el.querySelector('.rp-api-in')!;
@@ -195,10 +253,30 @@ export class SearchPanel {
     this.el.querySelectorAll<HTMLButtonElement>('.rp-src-opt').forEach((b) => {
       b.classList.toggle('rp-active', b.dataset.src === src);
     });
-    this.qEl.placeholder =
-      src === 'bilibili'
-        ? '搜 B站关键词，或粘贴 BV 号 / 链接'
-        : '搜 YouTube，或粘贴视频 ID / 链接';
+    const isRemote = src === 'bilibili' || src === 'youtube';
+    const isLocal = src === 'local';
+    const isPodcast = src === 'podcast';
+
+    this.el.dataset.sourceMode = src;
+    (this.el.querySelector('.rp-searchwrap') as HTMLElement).style.display = isRemote ? '' : 'none';
+    this.sortBarEl.style.display = isRemote ? '' : 'none';
+    this.listEl.style.display = isRemote ? '' : 'none';
+    this.localToolbarEl.style.display = isLocal ? 'flex' : 'none';
+    this.localListEl.style.display = isLocal ? '' : 'none';
+    this.podcastPaneEl.style.display = isPodcast ? '' : 'none';
+    if (!isLocal) {
+      this.localSearchWrapEl.style.display = 'none';
+    }
+
+    if (isRemote) {
+      this.qEl.placeholder =
+        src === 'bilibili'
+          ? '搜 B站关键词，或粘贴 BV 号 / 链接'
+          : '搜 YouTube，或粘贴视频 ID / 链接';
+    }
+    if (isLocal) {
+      this.renderLocalLibrary();
+    }
   }
 
   private bindEvents(): void {
@@ -207,16 +285,74 @@ export class SearchPanel {
         const next = btn.dataset.src as MediaSource;
         if (!next || next === this.handlers.getSource()) return;
         this.handlers.onChangeSource(next);
-        this.syncSourceUI();
         this.hideSuggest();
+        if (this.settingsEl.classList.contains('rp-show')) {
+          this.syncSourceUI();
+          return;
+        }
+        this.syncSourceUI();
+        if (next === 'local') {
+          this.renderLocalLibrary();
+          void this.handlers.onCheckLocalMissing().then((ids) => this.setLocalMissingIds(ids));
+          this.handlers.onLayoutChanged();
+          return;
+        }
+        if (next === 'podcast') {
+          this.handlers.onLayoutChanged();
+          return;
+        }
         const q = this.qEl.value.trim();
-        if (q && !this.settingsEl.classList.contains('rp-show')) {
+        if (q) {
           void this.doSearch();
-        } else if (!this.searchOriginal.length && !this.settingsEl.classList.contains('rp-show')) {
+        } else {
           this.renderHistory();
           this.handlers.onLayoutChanged();
         }
       });
+    });
+
+    this.el.querySelector('.rp-local-pick-files')!.addEventListener('click', () => {
+      void this.handlers.onPickLocalFiles();
+    });
+    this.el.querySelector('.rp-local-pick-dir')!.addEventListener('click', () => {
+      void this.handlers.onPickLocalFolder();
+    });
+    this.localPlayAllBtn.addEventListener('click', () => {
+      const valid = this.localFiltered.filter((t) => !this.localMissingIds.has(t.videoId));
+      if (!valid.length) {
+        showToast('没有可播放的本地音频', 'info');
+        return;
+      }
+      this.handlers.onPlayAllLocal(valid);
+    });
+    this.localPruneBtn.addEventListener('click', () => {
+      void this.handlers.onPruneLocalMissing();
+    });
+    this.localSearchInputEl.addEventListener('input', () => {
+      this.localSearchQuery = this.localSearchInputEl.value;
+      this.renderLocalLibrary();
+      this.handlers.onLayoutChanged();
+    });
+    this.localSearchInputEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const firstValid = this.localFiltered.find((t) => !this.localMissingIds.has(t.videoId));
+        if (firstValid) this.handlers.onPlayTrack(firstValid);
+      } else if (e.key === 'Escape' && this.localSearchInputEl.value) {
+        e.preventDefault();
+        e.stopPropagation();
+        this.localSearchQuery = '';
+        this.localSearchInputEl.value = '';
+        this.renderLocalLibrary();
+        this.handlers.onLayoutChanged();
+      }
+    });
+    this.localSearchClearBtn.addEventListener('click', () => {
+      this.localSearchQuery = '';
+      this.localSearchInputEl.value = '';
+      this.renderLocalLibrary();
+      this.handlers.onLayoutChanged();
+      this.localSearchInputEl.focus();
     });
 
     this.el.querySelector('.rp-sclose')!.addEventListener('click', () => {
@@ -406,7 +542,17 @@ export class SearchPanel {
     this.el.classList.remove('rp-settings-open');
     this.settingsEl.classList.remove('rp-show');
     this.gearBtn.classList.remove('rp-active');
+    const src = this.handlers.getSource();
     this.syncSourceUI();
+    if (src === 'local') {
+      void this.handlers.onCheckLocalMissing().then((ids) => this.setLocalMissingIds(ids));
+      this.handlers.onLayoutChanged();
+      return;
+    }
+    if (src === 'podcast') {
+      this.handlers.onLayoutChanged();
+      return;
+    }
     this.artistMode = false;
     this.artistAuthor = '';
     this.searchOriginal = [];
@@ -717,12 +863,147 @@ export class SearchPanel {
     }
   }
 
+  setLocalMissingIds(ids: string[]): void {
+    this.localMissingIds = new Set(ids);
+    if (this.handlers.getSource() === 'local') {
+      this.renderLocalLibrary();
+    }
+  }
+
+  renderLocalLibrary(): void {
+    const library = this.handlers.getLocalLibrary();
+    const isLocalTab = this.handlers.getSource() === 'local';
+    this.localSearchWrapEl.style.display = isLocalTab && library.length > 0 ? 'flex' : 'none';
+    this.localPlayAllBtn.disabled = library.length === 0;
+
+    const missingCount = library.filter((t) => this.localMissingIds.has(t.videoId)).length;
+    this.localPruneBtn.style.display = missingCount > 0 ? 'inline-flex' : 'none';
+    const pruneSpan = this.localPruneBtn.querySelector('span');
+    if (pruneSpan) pruneSpan.textContent = `清理(${missingCount})`;
+
+    const q = this.localSearchQuery.trim();
+    this.localSearchClearBtn.classList.toggle('rp-show', !!q);
+    this.localMatchStatEl.classList.toggle('rp-show', !!q);
+
+    this.localListEl.textContent = '';
+    if (!library.length) {
+      this.localFiltered = [];
+      const empty = document.createElement('div');
+      empty.className = 'rp-status';
+      empty.textContent = '点击上方按钮导入，或直接拖放 MP3 / FLAC / M4A / WAV 文件与文件夹到此窗口';
+      this.localListEl.appendChild(empty);
+      return;
+    }
+
+    const results = searchTracks(library, q);
+    this.localFiltered = results.map((r) => r.track);
+    this.localMatchStatEl.textContent = q ? `${results.length}/${library.length}` : '';
+
+    if (!results.length) {
+      const empty = document.createElement('div');
+      empty.className = 'rp-status';
+      empty.textContent = '未找到匹配的本地曲目，可尝试拼音或首字母';
+      this.localListEl.appendChild(empty);
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const r of results) {
+      const it = r.track;
+      const missing = this.localMissingIds.has(it.videoId);
+      const st = this.handlers.getRowState(it.videoId);
+      const row = document.createElement('div');
+      row.className =
+        'rp-item' +
+        (st === 'playing' || st === 'loading' ? ' rp-rowplaying' : '') +
+        (missing ? ' rp-item-missing' : '');
+      row.dataset.videoId = it.videoId;
+      row.title = missing
+        ? `${it.localPath || it.title}（文件已移动或删除）`
+        : it.localPath || it.title;
+
+      const main = document.createElement('div');
+      main.className = 'rp-itemmain';
+      const title = document.createElement('div');
+      title.className = 'rp-itemtitle';
+      appendTrackHighlightedText(title, it.title || it.videoId, r.titleHitIndices);
+
+      const sub = document.createElement('div');
+      sub.className = 'rp-itemsub';
+      if (missing) {
+        const badge = document.createElement('span');
+        badge.className = 'rp-badge-missing';
+        badge.textContent = '已失效';
+        sub.appendChild(badge);
+        if (it.channel) sub.appendChild(document.createTextNode(` · ${it.channel}`));
+      } else {
+        const parts: string[] = [];
+        if (st === 'loading') parts.push('加载中…');
+        else if (st === 'playing') parts.push('正在播放');
+        else if (st === 'queued') parts.push('已在队列');
+        if (it.channel) parts.push(it.channel);
+        if (it.duration) parts.push(it.duration);
+        sub.textContent = parts.join(' · ');
+      }
+      main.appendChild(title);
+      if (sub.childNodes.length > 0) main.appendChild(sub);
+      row.appendChild(main);
+
+      if (!missing) {
+        const addBtn = document.createElement('button');
+        addBtn.className = 'rp-itembtn rp-addbtn' + (st === 'queued' ? ' rp-added' : '');
+        addBtn.innerHTML = st === 'playing' ? ICON_WAVE : st === 'loading' ? ICON_SPIN : ICON_PLUS;
+        addBtn.title = st === 'queued' ? '已在队列' : '加入队列';
+        addBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.handlers.onAddToQueue(it);
+        });
+        row.appendChild(addBtn);
+
+        if (it.localPath) {
+          const revealBtn = document.createElement('button');
+          revealBtn.className = 'rp-itembtn';
+          revealBtn.innerHTML = ICON_FOLDER;
+          revealBtn.title = '在资源管理器中定位文件';
+          revealBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            void this.handlers.onRevealLocalFile(it.localPath!);
+          });
+          row.appendChild(revealBtn);
+        }
+      }
+
+      const delBtn = document.createElement('button');
+      delBtn.className = 'rp-itembtn';
+      delBtn.innerHTML = ICON_X;
+      delBtn.title = '从本地曲库移除';
+      delBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        void this.handlers.onRemoveLocalTrack(it.videoId);
+      });
+      row.appendChild(delBtn);
+
+      row.addEventListener('click', () => {
+        if (missing) {
+          showToast('该本地文件不存在或已被移动，可点顶部「清理」移除', 'error');
+          return;
+        }
+        this.handlers.onPlayTrack(it);
+      });
+      frag.appendChild(row);
+    }
+    this.localListEl.appendChild(frag);
+  }
+
   syncRowStates(): void {
     this.listEl.querySelectorAll<HTMLElement>('.rp-item').forEach((row) => {
       const id = row.dataset.videoId;
       const it = this.searchRendered.find((x) => x.videoId === id);
       if (it) this.updateRowStateEl(row, it);
     });
+    if (this.handlers.getSource() === 'local') {
+      this.renderLocalLibrary();
+    }
   }
 
   private updateMoreBar(): void {

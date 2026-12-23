@@ -27,6 +27,12 @@ pub struct Track {
     pub thumb: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feed_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -58,6 +64,22 @@ pub struct BiliAudioStream {
     pub duration: u64,
     pub cid: u64,
     pub mime_type: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DirectAudioStream {
+    pub stream_url: String,
+    pub duration: u64,
+    pub mime_type: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalImportResult {
+    pub added: usize,
+    pub skipped: usize,
+    pub library: Vec<Track>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -233,6 +255,8 @@ pub struct PersistedState {
     #[serde(default)]
     pub recent_history: Vec<Track>,
     #[serde(default)]
+    pub local_library: Vec<Track>,
+    #[serde(default)]
     pub progress_map: HashMap<String, u64>,
     #[serde(default)]
     pub collection_progress: HashMap<String, CollectionProgress>,
@@ -254,6 +278,7 @@ impl Default for PersistedState {
             q_index: -1,
             favorites: Vec::new(),
             recent_history: Vec::new(),
+            local_library: Vec::new(),
             progress_map: HashMap::new(),
             collection_progress: HashMap::new(),
             search_history: Vec::new(),

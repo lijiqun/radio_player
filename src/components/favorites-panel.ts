@@ -1,5 +1,5 @@
 import type { RowState, Track } from '../types/models';
-import { resolveTrackSource } from '../utils/format';
+import { resolveTrackSource, sourceDisplayName } from '../utils/format';
 import {
   ICON_BOOKMARK,
   ICON_HEART,
@@ -222,8 +222,9 @@ export class FavoritesPanel {
       const sub = document.createElement('div');
       sub.className = 'rp-itemsub';
       const parts: string[] = [];
-      if (resolveTrackSource(it) === 'youtube') {
-        parts.push('YouTube');
+      const src = resolveTrackSource(it);
+      if (src !== 'bilibili') {
+        parts.push(sourceDisplayName(src));
       }
       if (this.activeTab === 'recent' && it.page && it.page > 1) {
         parts.push(`P${it.page}`);

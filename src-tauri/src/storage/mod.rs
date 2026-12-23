@@ -110,6 +110,21 @@ pub fn set_recent_history(state: &mut PersistedState, history: Vec<Track>) {
     state.recent_history = out;
 }
 
+pub fn set_local_library(state: &mut PersistedState, items: Vec<Track>) {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for t in items {
+        let id = t.video_id.trim();
+        if id.is_empty() {
+            continue;
+        }
+        if seen.insert(id.to_string()) {
+            out.push(t);
+        }
+    }
+    state.local_library = out;
+}
+
 pub fn set_search_history(state: &mut PersistedState, history: Vec<String>) {
     state.search_history = history
         .into_iter()
@@ -142,6 +157,12 @@ pub fn apply_duration_to_lists(state: &mut PersistedState, video_id: &str, durat
         }
     }
     for t in &mut state.recent_history {
+        if t.video_id == video_id && t.duration != duration {
+            t.duration = duration.to_string();
+            dirty = true;
+        }
+    }
+    for t in &mut state.local_library {
         if t.video_id == video_id && t.duration != duration {
             t.duration = duration.to_string();
             dirty = true;
@@ -191,6 +212,9 @@ mod tests {
             source: "youtube".to_string(),
             thumb: String::new(),
             page: None,
+            local_path: None,
+            audio_url: None,
+            feed_url: None,
         });
         st.q_index = 0;
         set_progress(&mut st, "dQw4w9WgXcQ", 42);
@@ -299,6 +323,9 @@ mod tests {
             source: src.to_string(),
             thumb: String::new(),
             page: None,
+            local_path: None,
+            audio_url: None,
+            feed_url: None,
         };
 
         let mut items = vec![
@@ -329,5 +356,32 @@ mod tests {
         assert_eq!(loaded.recent_history.len(), RECENT_HISTORY_LIMIT);
         assert_eq!(loaded.recent_history[0].duration, "4:12");
         assert!(!loaded.settings.enable_pet_easter_eggs);
+    }
+
+    #[test]
+    fn local_library_dedup_and_legacy_compat() {
+        let legacy_json = r#"{"settings":{"theme":"dark"}}"#;
+        let parsed: PersistedState = serde_json::from_str(legacy_json).expect("legacy json");
+        assert!(parsed.local_library.is_empty());
+
+        let mut st = PersistedState::default();
+        let t1 = Track {
+            video_id: "local:0001".to_string(),
+            title: "Song A".to_string(),
+            channel: "本地音频".to_string(),
+            duration: String::new(),
+            vc: 0,
+            pub_text: String::new(),
+            source: "local".to_string(),
+            thumb: String::new(),
+            page: None,
+            local_path: Some("C:/Music/a.mp3".to_string()),
+            audio_url: None,
+            feed_url: None,
+        };
+        set_local_library(&mut st, vec![t1.clone(), t1]);
+        assert_eq!(st.local_library.len(), 1);
+        assert!(apply_duration_to_lists(&mut st, "local:0001", "3:15"));
+        assert_eq!(st.local_library[0].duration, "3:15");
     }
 }

@@ -13,6 +13,7 @@ import {
   createDefaultPersistedState,
   type ArtistSort,
   type EpisodePlayMode,
+  type LocalImportResult,
   type MediaSource,
   type PersistedState,
   type PlaybackSnapshot,
@@ -306,13 +307,13 @@ async function backfillDurations(): Promise<void> {
   if (backfillRunning) return;
   const missing = new Set<string>();
   state.queue.forEach((t) => {
-    if (!t.duration) missing.add(t.videoId);
+    if (!t.duration && resolveTrackSource(t) !== 'local') missing.add(t.videoId);
   });
   state.favorites.forEach((t) => {
-    if (!t.duration) missing.add(t.videoId);
+    if (!t.duration && resolveTrackSource(t) !== 'local') missing.add(t.videoId);
   });
   (state.recentHistory || []).forEach((t) => {
-    if (!t.duration) missing.add(t.videoId);
+    if (!t.duration && resolveTrackSource(t) !== 'local') missing.add(t.videoId);
   });
   if (!missing.size) return;
 
@@ -514,6 +515,73 @@ async function bootstrap(): Promise<void> {
       state.collectionProgress = {};
       showToast(`已清空 ${n} 条播放进度`, 'success');
     },
+    getLocalLibrary: () => state.localLibrary || [],
+    onPickLocalFiles: async () => {
+      try {
+        const res = await ipc.pickLocalFiles();
+        state.localLibrary = res.library;
+        searchPanel.renderLocalLibrary();
+        scheduleResize();
+        if (res.added > 0) {
+          showToast(
+            res.skipped > 0
+              ? `已导入 ${res.added} 首本地音频（跳过重复 ${res.skipped} 首）`
+              : `已导入 ${res.added} 首本地音频`,
+            'success'
+          );
+        }
+      } catch (e) {
+        showToast(`导入本地文件失败：${String(e)}`, 'error');
+      }
+    },
+    onPickLocalFolder: async () => {
+      try {
+        const res = await ipc.pickLocalFolder();
+        state.localLibrary = res.library;
+        searchPanel.renderLocalLibrary();
+        scheduleResize();
+        if (res.added > 0) {
+          showToast(
+            res.skipped > 0
+              ? `已导入 ${res.added} 首本地音频（跳过重复 ${res.skipped} 首）`
+              : `已导入 ${res.added} 首本地音频`,
+            'success'
+          );
+        }
+      } catch (e) {
+        showToast(`导入目录失败：${String(e)}`, 'error');
+      }
+    },
+    onPlayAllLocal: (items) => {
+      if (!items.length) return;
+      state.queue = items.map((x) => ({ ...x }));
+      state.qIndex = 0;
+      void ipc.saveQueue(state.queue, state.qIndex);
+      syncListsToPet();
+      void emit('player:play-track', { item: state.queue[0] });
+      refreshAllViews();
+    },
+    onRemoveLocalTrack: async (videoId) => {
+      state.localLibrary = await ipc.removeLocalTrack(videoId);
+      searchPanel.renderLocalLibrary();
+      scheduleResize();
+    },
+    onPruneLocalMissing: async () => {
+      const res = await ipc.pruneLocalMissing();
+      state.localLibrary = res.library;
+      searchPanel.setLocalMissingIds([]);
+      searchPanel.renderLocalLibrary();
+      scheduleResize();
+      showToast(`已清理 ${res.skipped} 条失效本地音频`, 'success');
+    },
+    onRevealLocalFile: async (localPath) => {
+      try {
+        await ipc.revealLocalFile(localPath);
+      } catch (e) {
+        showToast(String(e), 'error');
+      }
+    },
+    onCheckLocalMissing: () => ipc.checkLocalMissing().catch(() => []),
     onLayoutChanged: scheduleResize,
   });
 
@@ -731,6 +799,27 @@ async function bootstrap(): Promise<void> {
   });
   await listen<ToastPayload>('toast:notify', (ev) => {
     if (ev.payload?.msg) showToast(ev.payload.msg, ev.payload.level || 'info');
+  });
+  await listen<LocalImportResult>('local:library-updated', (ev) => {
+    const res = ev.payload;
+    if (!res) return;
+    state.localLibrary = res.library || [];
+    state.settings.source = 'local';
+    void ipc.saveSettings(state.settings);
+    if (activePopup !== 'search') {
+      setPopup('search');
+    } else {
+      searchPanel.syncSourceUI();
+      searchPanel.renderLocalLibrary();
+      scheduleResize();
+    }
+    if (res.added > 0) {
+      showToast(`拖放导入 ${res.added} 首本地音频`, 'success');
+    } else if (res.skipped > 0) {
+      showToast(`所选 ${res.skipped} 首已在本地曲库中`, 'info');
+    } else {
+      showToast('未检测到 MP3 / FLAC / M4A / WAV 文件', 'info');
+    }
   });
   await listen('shortcut:open-search', () => {
     setPopup('search');

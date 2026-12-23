@@ -355,6 +355,21 @@ pub async fn get_video_detail(
         let guard = state.persisted.lock().await;
         resolve_effective_proxy(&guard.settings)
     };
+    if source.as_deref() == Some("local") || video_id.starts_with("local:") {
+        return Ok(VideoDetail {
+            video_id,
+            chapters: Vec::new(),
+            channel_id: None,
+            duration: None,
+            title: None,
+            channel: None,
+            thumb: None,
+            episodes: Vec::new(),
+            collection_kind: String::new(),
+            collection_key: String::new(),
+            collection_title: None,
+        });
+    }
     if source.as_deref() == Some("bilibili") || crate::bilibili::is_bvid(&video_id) {
         return crate::bilibili::get_video_detail(&state.bili_session, &video_id, proxy.as_deref())
             .await;
@@ -397,6 +412,9 @@ pub async fn get_author_videos(
         resolve_effective_proxy(&guard.settings)
     };
 
+    if source.as_deref() == Some("local") || video_id.starts_with("local:") {
+        return Err("本地音频不支持作者作品检索".to_string());
+    }
     if source.as_deref() == Some("bilibili") || crate::bilibili::is_bvid(&video_id) {
         return crate::bilibili::get_author_videos(
             &state.bili_session,
@@ -480,7 +498,7 @@ pub async fn batch_fill_durations(
     let unique: Vec<String> = video_ids
         .into_iter()
         .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
+        .filter(|s| !s.is_empty() && !s.starts_with("local:") && !s.starts_with("pod:"))
         .take(24)
         .collect();
     if unique.is_empty() {
@@ -1078,6 +1096,253 @@ pub async fn resolve_bili_audio(
         cid,
         mime_type,
     })
+}
+
+struct PanelBlurGuard<'a> {
+    app: AppHandle,
+    flag: &'a std::sync::atomic::AtomicBool,
+}
+
+impl<'a> PanelBlurGuard<'a> {
+    fn new(app: AppHandle, state: &'a AppState) -> Self {
+        state
+            .suppress_panel_blur
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        Self {
+            app,
+            flag: &state.suppress_panel_blur,
+        }
+    }
+}
+
+impl Drop for PanelBlurGuard<'_> {
+    fn drop(&mut self) {
+        self.flag
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        if let Some(st) = self.app.try_state::<AppState>() {
+            *st.last_panel_show_ms.lock().unwrap() = window::now_ms();
+        }
+        if let Some(panel) = self.app.get_webview_window("panel") {
+            let _ = panel.show();
+            let _ = panel.set_focus();
+        }
+    }
+}
+
+pub async fn merge_local_paths(
+    state: &AppState,
+    paths: Vec<std::path::PathBuf>,
+) -> Result<crate::models::LocalImportResult, String> {
+    let scanned = tokio::task::spawn_blocking(move || {
+        let files = crate::sources::local::scan_audio_paths(&paths);
+        let mut tracks = Vec::new();
+        for p in files {
+            if let Some(t) = crate::sources::local::track_from_local_path(&p) {
+                tracks.push(t);
+            }
+        }
+        tracks
+    })
+    .await
+    .map_err(|e| format!("扫描本地音频失败: {}", e))?;
+
+    let mut guard = state.persisted.lock().await;
+    let mut existing: std::collections::HashSet<String> = guard
+        .local_library
+        .iter()
+        .map(|t| t.video_id.clone())
+        .collect();
+    let mut added = 0usize;
+    let mut skipped = 0usize;
+    for t in scanned {
+        if existing.insert(t.video_id.clone()) {
+            guard.local_library.push(t);
+            added += 1;
+        } else {
+            skipped += 1;
+        }
+    }
+    if added > 0 {
+        storage::save_state_atomic(&state.state_path, &guard)?;
+    }
+    Ok(crate::models::LocalImportResult {
+        added,
+        skipped,
+        library: guard.local_library.clone(),
+    })
+}
+
+#[tauri::command]
+pub async fn pick_local_files(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<crate::models::LocalImportResult, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let _guard = PanelBlurGuard::new(app.clone(), &state);
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("选择本地音频文件")
+        .add_filter("音频文件", crate::sources::local::SUPPORTED_EXTENSIONS)
+        .pick_files(move |files| {
+            let _ = tx.send(files);
+        });
+    let picked = rx.await.ok().flatten().unwrap_or_default();
+    if picked.is_empty() {
+        let lib = state.persisted.lock().await.local_library.clone();
+        return Ok(crate::models::LocalImportResult {
+            added: 0,
+            skipped: 0,
+            library: lib,
+        });
+    }
+    let paths: Vec<std::path::PathBuf> = picked.into_iter().filter_map(|fp| fp.into_path().ok()).collect();
+    merge_local_paths(&state, paths).await
+}
+
+#[tauri::command]
+pub async fn pick_local_folder(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<crate::models::LocalImportResult, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let _guard = PanelBlurGuard::new(app.clone(), &state);
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("选择本地音乐文件夹")
+        .pick_folder(move |folder| {
+            let _ = tx.send(folder);
+        });
+    let Some(folder) = rx.await.ok().flatten() else {
+        let lib = state.persisted.lock().await.local_library.clone();
+        return Ok(crate::models::LocalImportResult {
+            added: 0,
+            skipped: 0,
+            library: lib,
+        });
+    };
+    let Ok(path) = folder.into_path() else {
+        let lib = state.persisted.lock().await.local_library.clone();
+        return Ok(crate::models::LocalImportResult {
+            added: 0,
+            skipped: 0,
+            library: lib,
+        });
+    };
+    merge_local_paths(&state, vec![path]).await
+}
+
+#[tauri::command]
+pub async fn import_local_paths(
+    state: State<'_, AppState>,
+    paths: Vec<String>,
+) -> Result<crate::models::LocalImportResult, String> {
+    let pbs: Vec<std::path::PathBuf> = paths
+        .into_iter()
+        .map(|s| std::path::PathBuf::from(s.trim()))
+        .collect();
+    merge_local_paths(&state, pbs).await
+}
+
+#[tauri::command]
+pub async fn remove_local_track(
+    state: State<'_, AppState>,
+    video_id: String,
+) -> Result<Vec<Track>, String> {
+    let mut guard = state.persisted.lock().await;
+    guard.local_library.retain(|t| t.video_id != video_id);
+    storage::save_state_atomic(&state.state_path, &guard)?;
+    Ok(guard.local_library.clone())
+}
+
+#[tauri::command]
+pub async fn check_local_missing(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    let lib = state.persisted.lock().await.local_library.clone();
+    tokio::task::spawn_blocking(move || crate::sources::local::check_missing_ids(&lib))
+        .await
+        .map_err(|e| format!("检查本地文件状态失败: {}", e))
+}
+
+#[tauri::command]
+pub async fn prune_local_missing(
+    state: State<'_, AppState>,
+) -> Result<crate::models::LocalImportResult, String> {
+    let lib = state.persisted.lock().await.local_library.clone();
+    let missing: std::collections::HashSet<String> =
+        tokio::task::spawn_blocking(move || crate::sources::local::check_missing_ids(&lib))
+            .await
+            .map_err(|e| format!("检查失效文件失败: {}", e))?
+            .into_iter()
+            .collect();
+    let mut guard = state.persisted.lock().await;
+    let before = guard.local_library.len();
+    guard.local_library.retain(|t| !missing.contains(&t.video_id));
+    let removed = before.saturating_sub(guard.local_library.len());
+    if removed > 0 {
+        storage::save_state_atomic(&state.state_path, &guard)?;
+    }
+    Ok(crate::models::LocalImportResult {
+        added: 0,
+        skipped: removed,
+        library: guard.local_library.clone(),
+    })
+}
+
+#[tauri::command]
+pub async fn resolve_local_audio(
+    state: State<'_, AppState>,
+    local_path: String,
+) -> Result<crate::models::DirectAudioStream, String> {
+    if state.audio_proxy_port == 0 {
+        return Err("本地音频代理未启动".to_string());
+    }
+    let path = std::path::PathBuf::from(local_path.trim());
+    if !path.is_file() {
+        return Err("本地音频文件不存在或已被移动".to_string());
+    }
+    let mime_type = crate::sources::local::mime_type_for_path(&path).to_string();
+    let p_dur = path.clone();
+    let duration = tokio::task::spawn_blocking(move || crate::sources::local::read_duration_secs(&p_dur))
+        .await
+        .unwrap_or(0);
+    let token = state
+        .audio_proxy
+        .register_local(path, mime_type.clone())
+        .await;
+    let stream_url = format!("http://127.0.0.1:{}/local?token={}", state.audio_proxy_port, token);
+    Ok(crate::models::DirectAudioStream {
+        stream_url,
+        duration,
+        mime_type,
+    })
+}
+
+#[tauri::command]
+pub async fn reveal_local_file(local_path: String) -> Result<(), String> {
+    let trimmed = local_path.trim();
+    let path = std::path::Path::new(trimmed);
+    if !path.exists() {
+        return Err("本地音频文件不存在或已被移动".to_string());
+    }
+    #[cfg(windows)]
+    {
+        std::process::Command::new("explorer.exe")
+            .arg("/select,")
+            .arg(trimmed)
+            .spawn()
+            .map_err(|e| format!("打开资源管理器失败: {}", e))?;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let target = path.parent().unwrap_or(path);
+        std::process::Command::new("xdg-open")
+            .arg(target)
+            .spawn()
+            .map_err(|e| format!("打开目录失败: {}", e))?;
+        Ok(())
+    }
 }
 
 #[tauri::command]

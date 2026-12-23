@@ -1,4 +1,4 @@
-export type MediaSource = 'youtube' | 'bilibili';
+export type MediaSource = 'youtube' | 'bilibili' | 'podcast' | 'local';
 export type TrayIconId = '10' | '01' | '04';
 export type PetStyle = 'mini' | 'full';
 
@@ -12,6 +12,9 @@ export interface Track {
   source?: MediaSource;
   thumb?: string;
   page?: number;
+  localPath?: string;
+  audioUrl?: string;
+  feedUrl?: string;
 }
 
 export interface Episode {
@@ -46,6 +49,18 @@ export interface BiliAudioStream {
   duration: number;
   cid: number;
   mimeType: string;
+}
+
+export interface DirectAudioStream {
+  streamUrl: string;
+  duration: number;
+  mimeType: string;
+}
+
+export interface LocalImportResult {
+  added: number;
+  skipped: number;
+  library: Track[];
 }
 
 export interface VideoDetail {
@@ -109,6 +124,7 @@ export interface PersistedState {
   qIndex: number;
   favorites: Track[];
   recentHistory: Track[];
+  localLibrary: Track[];
   progressMap: Record<string, number>;
   collectionProgress: Record<string, CollectionProgress>;
   searchHistory: string[];
@@ -185,6 +201,7 @@ export function createDefaultPersistedState(): PersistedState {
     qIndex: -1,
     favorites: [],
     recentHistory: [],
+    localLibrary: [],
     progressMap: {},
     collectionProgress: {},
     searchHistory: [],

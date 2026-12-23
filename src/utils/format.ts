@@ -68,8 +68,27 @@ export function resolveTrackSource(
   track?: Pick<Track, 'videoId' | 'source'> | null
 ): MediaSource {
   if (track?.source === 'bilibili') return 'bilibili';
-  if (/^BV[0-9A-Za-z]{10}$/i.test(track?.videoId || '')) return 'bilibili';
+  if (track?.source === 'local') return 'local';
+  if (track?.source === 'podcast') return 'podcast';
+  if (track?.source === 'youtube') return 'youtube';
+  const vid = track?.videoId || '';
+  if (vid.startsWith('local:')) return 'local';
+  if (vid.startsWith('pod:')) return 'podcast';
+  if (/^BV[0-9A-Za-z]{10}$/i.test(vid)) return 'bilibili';
   return 'youtube';
+}
+
+export function sourceDisplayName(src: MediaSource): string {
+  switch (src) {
+    case 'bilibili':
+      return 'B站';
+    case 'youtube':
+      return 'YouTube';
+    case 'podcast':
+      return '播客';
+    case 'local':
+      return '本地';
+  }
 }
 
 export function extractDirectMedia(
@@ -97,19 +116,27 @@ export function trackThumbUrl(
   track: Pick<Track, 'videoId' | 'source' | 'thumb'>
 ): string {
   if (track.thumb) return track.thumb;
-  if (resolveTrackSource(track) === 'bilibili') return '';
-  return ytThumbUrl(track.videoId);
+  const src = resolveTrackSource(track);
+  if (src === 'youtube') return ytThumbUrl(track.videoId);
+  return '';
 }
 
 export function trackExternalUrl(
-  track: Pick<Track, 'videoId' | 'source'>,
+  track: Pick<Track, 'videoId' | 'source' | 'feedUrl' | 'audioUrl'>,
   activeVideoId?: string,
   activePage?: number
 ): string {
-  if (resolveTrackSource(track) === 'bilibili') {
+  const src = resolveTrackSource(track);
+  if (src === 'bilibili') {
     const vid = activeVideoId || track.videoId;
     const p = activePage && activePage > 1 ? `?p=${activePage}` : '';
     return `https://www.bilibili.com/video/${vid}${p}`;
+  }
+  if (src === 'local') {
+    return '';
+  }
+  if (src === 'podcast') {
+    return track.feedUrl || track.audioUrl || '';
   }
   return `https://www.youtube.com/watch?v=${track.videoId}`;
 }

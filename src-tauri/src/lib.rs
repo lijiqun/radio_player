@@ -3,6 +3,7 @@ mod commands;
 mod diag;
 mod engine;
 mod models;
+mod sources;
 mod storage;
 mod system;
 mod window;
@@ -31,6 +32,7 @@ pub struct AppState {
     pub last_panel_show_ms: Mutex<u64>,
     pub last_tray_blur_ms: Mutex<u64>,
     pub last_tray_show_ms: Mutex<u64>,
+    pub suppress_panel_blur: AtomicBool,
     pub is_exiting: AtomicBool,
     pub smtc: SmtcController,
 }
@@ -114,6 +116,7 @@ pub fn run() {
             });
         }))
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec![]),
@@ -169,6 +172,7 @@ pub fn run() {
                 last_panel_show_ms: Mutex::new(0),
                 last_tray_blur_ms: Mutex::new(0),
                 last_tray_show_ms: Mutex::new(0),
+                suppress_panel_blur: AtomicBool::new(false),
                 is_exiting: AtomicBool::new(false),
                 smtc: SmtcController::empty(),
             });
@@ -243,20 +247,39 @@ pub fn run() {
             }
             // 仅主面板失焦自动收起，不影响桌宠常驻与后台播放
             if win.label() == "panel" {
-                if let WindowEvent::Focused(false) = event {
-                    let app = win.app_handle();
-                    let Some(st) = app.try_state::<AppState>() else {
-                        return;
-                    };
-                    let now = window::now_ms();
-                    let last_show = *st.last_panel_show_ms.lock().unwrap();
-                    // 500ms 宽限期：防止首次懒创建加载或点击托盘/右键菜单/热键切焦点瞬间把刚弹出的面板秒杀隐藏
-                    if now.saturating_sub(last_show) < 500 {
-                        diag::log("panel", "ignore blur within 500ms show grace window");
-                        return;
+                match event {
+                    WindowEvent::Focused(false) => {
+                        let app = win.app_handle();
+                        let Some(st) = app.try_state::<AppState>() else {
+                            return;
+                        };
+                        if st.suppress_panel_blur.load(Ordering::SeqCst) {
+                            diag::log("panel", "ignore blur while dialog open");
+                            return;
+                        }
+                        let now = window::now_ms();
+                        let last_show = *st.last_panel_show_ms.lock().unwrap();
+                        // 500ms 宽限期：防止首次懒创建加载或点击托盘/右键菜单/热键切焦点瞬间把刚弹出的面板秒杀隐藏
+                        if now.saturating_sub(last_show) < 500 {
+                            diag::log("panel", "ignore blur within 500ms show grace window");
+                            return;
+                        }
+                        *st.last_panel_blur_ms.lock().unwrap() = now;
+                        window::hide_panel(app);
                     }
-                    *st.last_panel_blur_ms.lock().unwrap() = now;
-                    window::hide_panel(app);
+                    WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) => {
+                        let app = win.app_handle().clone();
+                        let dropped = paths.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let Some(st) = app.try_state::<AppState>() else {
+                                return;
+                            };
+                            if let Ok(res) = commands::merge_local_paths(&st, dropped).await {
+                                let _ = app.emit("local:library-updated", &res);
+                            }
+                        });
+                    }
+                    _ => {}
                 }
             }
             // 自定义托盘菜单失焦自动收起
@@ -312,6 +335,14 @@ pub fn run() {
             commands::finish_pet_drag,
             commands::set_pet_edge_dock,
             commands::resolve_bili_audio,
+            commands::pick_local_files,
+            commands::pick_local_folder,
+            commands::import_local_paths,
+            commands::remove_local_track,
+            commands::check_local_missing,
+            commands::prune_local_missing,
+            commands::resolve_local_audio,
+            commands::reveal_local_file,
             commands::web_player_load,
             commands::web_player_cmd,
             commands::open_youtube_login,
