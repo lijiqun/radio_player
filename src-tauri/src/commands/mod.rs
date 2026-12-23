@@ -740,7 +740,7 @@ pub fn hide_panel(app: AppHandle) {
 
 #[tauri::command]
 pub fn resize_and_anchor_panel(app: AppHandle, height: f64) {
-    window::anchor_panel_above_pet(&app, Some(height));
+    window::resize_panel_if_visible(&app, height);
 }
 
 #[tauri::command]

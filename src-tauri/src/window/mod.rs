@@ -6,6 +6,7 @@ static CREATING_PANEL: AtomicBool = AtomicBool::new(false);
 static CREATING_HUD: AtomicBool = AtomicBool::new(false);
 static CREATING_TRAY_MENU: AtomicBool = AtomicBool::new(false);
 static PANEL_LAST_CSS_HEIGHT: AtomicU32 = AtomicU32::new(220);
+static PANEL_LAST_ZOOM_X1000: AtomicU32 = AtomicU32::new(0);
 
 struct CreateGuard(&'static AtomicBool);
 
@@ -308,6 +309,7 @@ fn ensure_panel_window(app: &AppHandle, initial_open: Option<&str>) -> Option<(W
     );
     match panel_builder.build() {
         Ok(win) => {
+            PANEL_LAST_ZOOM_X1000.store(0, Ordering::Relaxed);
             crate::diag::log("window", &format!("lazy-created panel ({})", path));
             Some((win, true))
         }
@@ -547,9 +549,35 @@ pub fn anchor_panel_above_pet(app: &AppHandle, requested_height: Option<f64>) {
                 );
             }
         }
-        let _ = panel.set_position(PhysicalPosition::new(x, y));
-        let _ = panel.set_size(PhysicalSize::new(panel_w as u32, panel_h as u32));
-        let _ = panel.set_zoom(ui_zoom);
+        let cur_pos = panel.outer_position().ok();
+        let cur_size = panel.outer_size().ok();
+        let next_w = panel_w as u32;
+        let next_h = panel_h as u32;
+        let size_changed = cur_size.map(|s| s.width != next_w || s.height != next_h).unwrap_or(true);
+        let pos_changed = cur_pos.map(|p| p.x != x || p.y != y).unwrap_or(true);
+        let shrinking_h = cur_size.map(|s| next_h < s.height).unwrap_or(false);
+
+        // 缩高时先缩尺寸再移位，增高时先移位再扩尺寸，减少可见态切换浮窗的错位帧
+        if shrinking_h {
+            if size_changed {
+                let _ = panel.set_size(PhysicalSize::new(next_w, next_h));
+            }
+            if pos_changed {
+                let _ = panel.set_position(PhysicalPosition::new(x, y));
+            }
+        } else {
+            if pos_changed {
+                let _ = panel.set_position(PhysicalPosition::new(x, y));
+            }
+            if size_changed {
+                let _ = panel.set_size(PhysicalSize::new(next_w, next_h));
+            }
+        }
+
+        let zoom_key = (ui_zoom * 1000.0).round() as u32;
+        if PANEL_LAST_ZOOM_X1000.swap(zoom_key, Ordering::Relaxed) != zoom_key {
+            let _ = panel.set_zoom(ui_zoom);
+        }
     } else if let Some(h) = requested_height {
         let sf = panel.scale_factor().unwrap_or(1.0);
         let _ = panel.set_size(PhysicalSize::new(
@@ -557,6 +585,19 @@ pub fn anchor_panel_above_pet(app: &AppHandle, requested_height: Option<f64>) {
             to_phys_ceil(h.clamp(156.0, 980.0), sf) as u32,
         ));
     }
+}
+
+/// 前端触发重算高度时调用：始终记录最新未缩放 CSS 高度；
+/// 若主面板已隐藏，则绝不触碰 Win32 set_position/set_size/set_zoom，防止 DWM 闪烁残影
+pub fn resize_panel_if_visible(app: &AppHandle, height: f64) {
+    PANEL_LAST_CSS_HEIGHT.store(height.clamp(156.0, 980.0).round() as u32, Ordering::Relaxed);
+    let Some(panel) = app.get_webview_window("panel") else {
+        return;
+    };
+    if !panel.is_visible().unwrap_or(false) {
+        return;
+    }
+    anchor_panel_above_pet(app, Some(height));
 }
 
 pub fn anchor_hud_near_pet(app: &AppHandle) {

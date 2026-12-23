@@ -2,6 +2,18 @@
 
 All notable changes to **柴音音 (`radio_player`)** are documented in this file.
 
+## [1.0.3] - 2026-12-23
+
+### Added
+- **多P独立选集浮窗多模式搜索与定位当前集**：
+  - 浮窗内置搜索栏（基于离线 `pinyin-pro`），支持**关键词、去符号紧凑匹配、全拼、首字母、混合简拼（含 `u/v` 兼容）、同音字、简繁自动关联、有序跳字子序列、乱序多字、空格多词 AND 组合以及 P 号/集号**检索，带安全 `<mark>` 字符高亮、命中计数与回车直播首条；筛选期间自动锁定列表最小高度防止输入框跳动。
+  - 浮窗头部新增「定位到当前播放集」按钮，点击自动清空筛选、居中滚动到当前集并触发柔和脉冲高亮。
+
+### Fixed
+- **修复浮窗（含独立选集浮窗）与播放坞同时打开时点击空白处收起闪烁的问题**：
+  - 后端新增 `resize_panel_if_visible()` 与 `PANEL_LAST_ZOOM_X1000` 缩放缓存：主面板隐藏后不再对 Win32 窗口调用 `set_position` / `set_size` / `set_zoom`，仅更新下次展示用的 `PANEL_LAST_CSS_HEIGHT`；可见态调高按扩/缩方向排定 `set_position` 与 `set_size` 顺序，减少错位帧。
+  - 前端在 `panel:visibility-changed(false)` 时取消挂起的 `resizeTimer`，仅同步纯播放坞期望高度，并延迟 `160ms` 待窗口彻底隐藏后再静默卸载浮窗 DOM；快速重开时同步清理残留浮窗。
+
 ## [1.0.2] - 2026-12-23
 
 ### Added

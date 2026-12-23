@@ -173,10 +173,25 @@ function measureDesiredPanelHeight(app: HTMLElement): number {
   return Math.ceil(total);
 }
 
+function measureDockOnlyHeight(app: HTMLElement): number {
+  const appCs = window.getComputedStyle(app);
+  const padY = (parseFloat(appCs.paddingTop) || 0) + (parseFloat(appCs.paddingBottom) || 0);
+  return Math.ceil(padY + dock.el.getBoundingClientRect().height);
+}
+
 let resizeTimer: number | null = null;
+let hideResetTimer: number | null = null;
+function cancelPendingResize(): void {
+  if (resizeTimer !== null) {
+    window.clearTimeout(resizeTimer);
+    resizeTimer = null;
+  }
+}
 function scheduleResize(): void {
-  if (resizeTimer !== null) window.clearTimeout(resizeTimer);
+  cancelPendingResize();
   resizeTimer = window.setTimeout(() => {
+    resizeTimer = null;
+    if (!panelVisible) return;
     const app = document.getElementById('panel-app');
     if (!app) return;
     window.scrollTo(0, 0);
@@ -185,7 +200,7 @@ function scheduleResize(): void {
   }, 24);
 }
 
-function setPopup(next: ActivePopup): void {
+function setPopup(next: ActivePopup, skipResize = false): void {
   if (next === 'episodes' && (snapshot.episodes?.length || 0) < 2) {
     next = 'none';
   }
@@ -220,7 +235,17 @@ function setPopup(next: ActivePopup): void {
   }
 
   dock.syncActivePopup(next);
-  scheduleResize();
+  if (!skipResize) scheduleResize();
+}
+
+function resetPanelOverlaysSilent(): void {
+  skinPanel.clearPreview();
+  dock.collapseChapters();
+  searchPanel.closeOverlays();
+  episodesPanel.resetSearch();
+  if (activePopup !== 'none') {
+    setPopup('none', true);
+  }
 }
 
 function togglePopup(target: Exclude<ActivePopup, 'none'>): void {
@@ -643,20 +668,32 @@ async function bootstrap(): Promise<void> {
   await listen<boolean>('panel:visibility-changed', (ev) => {
     panelVisible = !!ev.payload;
     if (!panelVisible) {
-      // 点击空白处收起后彻底重置：下次点击桌宠只展示干净的播放坞
-      skinPanel.clearPreview();
-      dock.collapseChapters();
-      searchPanel.closeOverlays();
-      if (activePopup !== 'none') {
-        setPopup('none');
+      // 取消挂起的 resize，避免隐藏瞬间对 DWM/WebView2 触发闪烁残影；
+      // 仅向后端同步纯播放坞期望高度供下次展开使用，待窗口彻底隐藏后再静默卸载浮窗 DOM
+      cancelPendingResize();
+      const app = document.getElementById('panel-app');
+      if (app) {
+        const dockOnlyH = measureDockOnlyHeight(app);
+        if (dockOnlyH > 0) void ipc.resizeAndAnchorPanel(dockOnlyH);
       }
+      if (hideResetTimer !== null) window.clearTimeout(hideResetTimer);
+      hideResetTimer = window.setTimeout(() => {
+        hideResetTimer = null;
+        if (!panelVisible) resetPanelOverlaysSilent();
+      }, 160);
     } else {
+      if (hideResetTimer !== null) {
+        window.clearTimeout(hideResetTimer);
+        hideResetTimer = null;
+        resetPanelOverlaysSilent();
+      }
       refreshAllViews();
       scheduleResize();
       void ipc
         .getPlaybackSnapshot()
         .then((s) => {
           snapshot = s;
+          if (!panelVisible) return;
           refreshAllViews();
           scheduleResize();
         })
