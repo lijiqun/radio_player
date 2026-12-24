@@ -1524,6 +1524,7 @@ mod tests {
             source: "podcast".to_string(),
             thumb: String::new(),
             page: None,
+            single_episode: None,
             local_path: None,
             local_folder: None,
             audio_url: Some("https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg".to_string()),

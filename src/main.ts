@@ -23,7 +23,7 @@ import {
   type ToastPayload,
   type Track,
 } from './types/models';
-import { resolveTrackSource } from './utils/format';
+import { resolveTrackSource, trackIdentityKey } from './utils/format';
 import {
   computeNextQueueIndexAfterMove,
   computeNextQueueIndexAfterRemove,
@@ -104,16 +104,26 @@ function applyTheme(id: string): void {
   document.documentElement.dataset.ytjTheme = id || 'dark';
 }
 
-function getRowState(videoId: string): RowState {
-  if (snapshot.item && snapshot.item.videoId === videoId) {
+function getTrackRowState(track: Track): RowState {
+  const key = trackIdentityKey(track);
+  if (snapshot.item && trackIdentityKey(snapshot.item) === key) {
     return snapshot.status === 'loading' ? 'loading' : 'playing';
   }
-  if (state.queue.some((x) => x.videoId === videoId)) return 'queued';
+  if (state.queue.some((x) => trackIdentityKey(x) === key)) return 'queued';
   return '';
 }
 
-function isFav(videoId?: string): boolean {
-  return !!videoId && state.favorites.some((x) => x.videoId === videoId);
+function getRowState(videoId: string): RowState {
+  return getTrackRowState({ videoId } as Track);
+}
+
+function isFav(item?: Pick<Track, 'videoId' | 'page' | 'singleEpisode'> | null): boolean {
+  const key = trackIdentityKey(item);
+  return !!key && state.favorites.some((x) => trackIdentityKey(x) === key);
+}
+
+function isEpisodeFav(videoId: string, page: number): boolean {
+  return isFav({ videoId, page, singleEpisode: true });
 }
 
 function syncListsToPet(): void {
@@ -127,7 +137,7 @@ function syncListsToPet(): void {
 
 function refreshAllViews(): void {
   dock.render(snapshot);
-  dock.syncFavState(isFav(snapshot.item?.videoId));
+  dock.syncFavState(isFav(snapshot.item));
   dock.syncThemeTitle(state.settings.theme);
   queuePanel.render(
     state.queue,
@@ -272,7 +282,8 @@ function togglePopup(target: Exclude<ActivePopup, 'none'>): void {
 
 function playAndPromote(item: Track): void {
   if (!item?.videoId) return;
-  const exist = state.queue.findIndex((x) => x.videoId === item.videoId);
+  const key = trackIdentityKey(item);
+  const exist = state.queue.findIndex((x) => trackIdentityKey(x) === key);
   if (exist >= 0) state.queue.splice(exist, 1);
   state.queue.unshift({ ...item });
   state.qIndex = 0;
@@ -287,7 +298,8 @@ function addToQueue(item: Track): void {
     playAndPromote(item);
     return;
   }
-  if (state.queue.some((x) => x.videoId === item.videoId)) {
+  const key = trackIdentityKey(item);
+  if (state.queue.some((x) => trackIdentityKey(x) === key)) {
     return;
   }
   state.queue.push({ ...item });
@@ -297,7 +309,8 @@ function addToQueue(item: Track): void {
 }
 
 function toggleFavoriteItem(item: Track): void {
-  const idx = state.favorites.findIndex((x) => x.videoId === item.videoId);
+  const key = trackIdentityKey(item);
+  const idx = state.favorites.findIndex((x) => trackIdentityKey(x) === key);
   if (idx >= 0) {
     state.favorites.splice(idx, 1);
   } else {
@@ -312,13 +325,13 @@ async function backfillDurations(): Promise<void> {
   if (backfillRunning) return;
   const missing = new Set<string>();
   state.queue.forEach((t) => {
-    if (!t.duration && resolveTrackSource(t) !== 'local') missing.add(t.videoId);
+    if (!t.duration && !t.singleEpisode && resolveTrackSource(t) !== 'local') missing.add(t.videoId);
   });
   state.favorites.forEach((t) => {
-    if (!t.duration && resolveTrackSource(t) !== 'local') missing.add(t.videoId);
+    if (!t.duration && !t.singleEpisode && resolveTrackSource(t) !== 'local') missing.add(t.videoId);
   });
   (state.recentHistory || []).forEach((t) => {
-    if (!t.duration && resolveTrackSource(t) !== 'local') missing.add(t.videoId);
+    if (!t.duration && !t.singleEpisode && resolveTrackSource(t) !== 'local') missing.add(t.videoId);
   });
   if (!missing.size) return;
 
@@ -330,13 +343,13 @@ async function backfillDurations(): Promise<void> {
     keys.forEach((id) => {
       const dur = filled[id];
       state.queue.forEach((t) => {
-        if (t.videoId === id) t.duration = dur;
+        if (t.videoId === id && !t.singleEpisode) t.duration = dur;
       });
       state.favorites.forEach((t) => {
-        if (t.videoId === id) t.duration = dur;
+        if (t.videoId === id && !t.singleEpisode) t.duration = dur;
       });
       (state.recentHistory || []).forEach((t) => {
-        if (t.videoId === id) t.duration = dur;
+        if (t.videoId === id && !t.singleEpisode) t.duration = dur;
       });
     });
     syncListsToPet();
@@ -750,6 +763,8 @@ async function bootstrap(): Promise<void> {
       if ((snapshot.episodes?.length || 0) < 2) return;
       void emit('player:media-command', 'next_episode');
     },
+    onToggleFavoriteEpisode: (item) => toggleFavoriteItem(item),
+    isEpisodeFav,
   });
 
   favPanel = new FavoritesPanel({
@@ -763,8 +778,9 @@ async function bootstrap(): Promise<void> {
     onAddToQueue: (item) => addToQueue(item),
     onRemoveHistory: (item) => {
       const keySrc = resolveTrackSource(item);
+      const idKey = trackIdentityKey(item);
       state.recentHistory = (state.recentHistory || []).filter(
-        (x) => !(resolveTrackSource(x) === keySrc && x.videoId === item.videoId)
+        (x) => !(resolveTrackSource(x) === keySrc && trackIdentityKey(x) === idKey)
       );
       void ipc.saveRecentHistory(state.recentHistory);
       syncListsToPet();
@@ -802,7 +818,7 @@ async function bootstrap(): Promise<void> {
       refreshAllViews();
       scheduleResize();
     },
-    getRowState,
+    getRowState: getTrackRowState,
     isFav,
     onLayoutChanged: scheduleResize,
   });

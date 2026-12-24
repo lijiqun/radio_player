@@ -662,6 +662,27 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.rp-epfav {
+  width: 22px;
+  height: 22px;
+  opacity: 0;
+  transition: opacity 0.12s, background 0.12s, color 0.12s;
+}
+
+.rp-epfav svg {
+  width: 13px;
+  height: 13px;
+}
+
+.rp-eprow:hover .rp-epfav {
+  opacity: 0.82;
+}
+
+.rp-epfav:hover,
+.rp-epfav.rp-faved {
+  opacity: 1;
+}
+
 .rp-ep-toggle {
   display: none;
   align-items: center;

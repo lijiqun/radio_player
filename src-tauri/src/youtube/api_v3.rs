@@ -87,6 +87,7 @@ pub async fn search_api_v3(
                 source: "youtube".to_string(),
                 thumb: String::new(),
                 page: None,
+                single_episode: None,
                 local_path: None,
                 local_folder: None,
                 audio_url: None,

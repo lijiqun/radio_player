@@ -1,8 +1,9 @@
 import { emit } from '@tauri-apps/api/event';
-import type { Episode, EpisodePlayMode, PlaybackSnapshot } from '../types/models';
+import type { Episode, EpisodePlayMode, PlaybackSnapshot, Track } from '../types/models';
 import { searchEpisodes, type EpisodeSearchResult } from '../utils/episode-search';
-import { fmtTime } from '../utils/format';
+import { fmtTime, resolveTrackSource } from '../utils/format';
 import {
+  ICON_HEART,
   ICON_LOCATE,
   ICON_NEXT,
   ICON_REPEAT_ONE,
@@ -34,6 +35,8 @@ export interface EpisodesPanelHandlers {
   onClose: () => void;
   onCycleMode: () => void;
   onNextEpisode: () => void;
+  onToggleFavoriteEpisode: (item: Track) => void;
+  isEpisodeFav: (videoId: string, page: number) => boolean;
 }
 
 function appendHighlightedText(el: HTMLElement, text: string, hitIndices: number[]): void {
@@ -252,7 +255,12 @@ export class EpisodesPanel {
     });
   }
 
-  private buildRow(ep: Episode, origIdx: number, hitIndices: number[]): HTMLElement {
+  private buildRow(
+    ep: Episode,
+    origIdx: number,
+    hitIndices: number[],
+    snap: PlaybackSnapshot
+  ): HTMLElement {
     const row = document.createElement('div');
     row.className = 'rp-eprow';
     row.dataset.origIdx = String(origIdx);
@@ -275,6 +283,32 @@ export class EpisodesPanel {
     row.appendChild(idxEl);
     row.appendChild(tx);
     row.appendChild(durEl);
+
+    if (snap.item && resolveTrackSource(snap.item) === 'bilibili') {
+      const epPage = Math.max(1, Math.floor(ep.page || 1));
+      const faved = this.handlers.isEpisodeFav(ep.videoId, epPage);
+      const favBtn = document.createElement('button');
+      favBtn.className = 'rp-itembtn rp-epfav' + (faved ? ' rp-faved' : '');
+      favBtn.type = 'button';
+      favBtn.innerHTML = ICON_HEART;
+      favBtn.title = faved ? '取消收藏该分集' : '收藏该分集';
+      favBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.handlers.onToggleFavoriteEpisode({
+          videoId: ep.videoId,
+          title: ep.title || `P${ep.index}`,
+          channel: snap.item?.channel || '',
+          duration: ep.duration > 0 ? fmtTime(ep.duration) : '',
+          vc: 0,
+          source: 'bilibili',
+          thumb: snap.item?.thumb || '',
+          page: epPage,
+          singleEpisode: true,
+        });
+      });
+      row.appendChild(favBtn);
+    }
+
     row.addEventListener('click', () => {
       void emit('player:select-episode', { videoId: ep.videoId, page: ep.page });
     });
@@ -304,7 +338,7 @@ export class EpisodesPanel {
 
     const frag = document.createDocumentFragment();
     for (const r of results) {
-      const row = this.buildRow(r.ep, r.origIdx, r.hitIndices);
+      const row = this.buildRow(r.ep, r.origIdx, r.hitIndices, snap);
       if (r.origIdx === activeIdx) {
         row.classList.add('rp-ep-cur');
       }
@@ -358,8 +392,16 @@ export class EpisodesPanel {
     } else {
       const rows = this.listEl.querySelectorAll('.rp-eprow');
       rows.forEach((r) => {
-        const orig = Number((r as HTMLElement).dataset.origIdx);
-        r.classList.toggle('rp-ep-cur', orig === activeIdx);
+        const rowEl = r as HTMLElement;
+        const orig = Number(rowEl.dataset.origIdx);
+        rowEl.classList.toggle('rp-ep-cur', orig === activeIdx);
+        const favBtn = rowEl.querySelector<HTMLButtonElement>('.rp-epfav');
+        if (favBtn && rowEl.dataset.vid) {
+          const epPage = Math.max(1, Number(rowEl.dataset.page) || 1);
+          const faved = this.handlers.isEpisodeFav(rowEl.dataset.vid, epPage);
+          favBtn.classList.toggle('rp-faved', faved);
+          favBtn.title = faved ? '取消收藏该分集' : '收藏该分集';
+        }
       });
       if (scrollToCurrent && !this.searchQuery.trim()) {
         this.scrollToActiveRow(false);

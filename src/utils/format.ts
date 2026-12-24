@@ -64,6 +64,17 @@ export function ytThumbUrl(videoId: string): string {
   return `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`;
 }
 
+export function trackIdentityKey(
+  track?: Pick<Track, 'videoId' | 'page' | 'singleEpisode'> | null
+): string {
+  const vid = (track?.videoId || '').trim();
+  if (!vid) return '';
+  if (track?.singleEpisode) {
+    return `${vid}#p${Math.max(1, Math.floor(track.page || 1))}`;
+  }
+  return vid;
+}
+
 export function resolveTrackSource(
   track?: Pick<Track, 'videoId' | 'source'> | null
 ): MediaSource {

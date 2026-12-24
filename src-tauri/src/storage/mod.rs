@@ -99,7 +99,16 @@ pub fn set_recent_history(state: &mut PersistedState, history: Vec<Track>) {
         if id.is_empty() {
             continue;
         }
-        let key = format!("{}:{}", t.source.to_lowercase(), id);
+        let key = if t.single_episode == Some(true) {
+            format!(
+                "{}:{}#p{}",
+                t.source.to_lowercase(),
+                id,
+                t.page.unwrap_or(1).max(1)
+            )
+        } else {
+            format!("{}:{}", t.source.to_lowercase(), id)
+        };
         if seen.insert(key) {
             out.push(t);
             if out.len() >= RECENT_HISTORY_LIMIT {
@@ -182,19 +191,19 @@ pub fn repair_persisted_state(state: &mut PersistedState) -> bool {
 pub fn apply_duration_to_lists(state: &mut PersistedState, video_id: &str, duration: &str) -> bool {
     let mut dirty = false;
     for t in &mut state.queue {
-        if t.video_id == video_id && t.duration != duration {
+        if t.video_id == video_id && t.single_episode != Some(true) && t.duration != duration {
             t.duration = duration.to_string();
             dirty = true;
         }
     }
     for t in &mut state.favorites {
-        if t.video_id == video_id && t.duration != duration {
+        if t.video_id == video_id && t.single_episode != Some(true) && t.duration != duration {
             t.duration = duration.to_string();
             dirty = true;
         }
     }
     for t in &mut state.recent_history {
-        if t.video_id == video_id && t.duration != duration {
+        if t.video_id == video_id && t.single_episode != Some(true) && t.duration != duration {
             t.duration = duration.to_string();
             dirty = true;
         }
@@ -206,7 +215,10 @@ pub fn apply_duration_to_lists(state: &mut PersistedState, video_id: &str, durat
         }
     }
     if let Some(ref mut ls) = state.last_session {
-        if ls.item.video_id == video_id && ls.item.duration != duration {
+        if ls.item.video_id == video_id
+            && ls.item.single_episode != Some(true)
+            && ls.item.duration != duration
+        {
             ls.item.duration = duration.to_string();
             dirty = true;
         }
@@ -249,6 +261,7 @@ mod tests {
             source: "youtube".to_string(),
             thumb: String::new(),
             page: None,
+            single_episode: None,
             local_path: None,
             local_folder: None,
             audio_url: None,
@@ -361,6 +374,7 @@ mod tests {
             source: src.to_string(),
             thumb: String::new(),
             page: None,
+            single_episode: None,
             local_path: None,
             local_folder: None,
             audio_url: None,
@@ -414,6 +428,7 @@ mod tests {
             source: "local".to_string(),
             thumb: String::new(),
             page: None,
+            single_episode: None,
             local_path: Some("C:/Music/a.mp3".to_string()),
             local_folder: None,
             audio_url: None,
@@ -423,5 +438,48 @@ mod tests {
         assert_eq!(st.local_library.len(), 1);
         assert!(apply_duration_to_lists(&mut st, "local:0001", "3:15"));
         assert_eq!(st.local_library[0].duration, "3:15");
+    }
+
+    #[test]
+    fn single_episode_history_and_duration_isolation() {
+        let mut st = PersistedState::default();
+        let whole = Track {
+            video_id: "BV1multi00001".to_string(),
+            title: "合集全集".to_string(),
+            channel: "UP".to_string(),
+            duration: String::new(),
+            vc: 0,
+            pub_text: String::new(),
+            source: "bilibili".to_string(),
+            thumb: String::new(),
+            page: None,
+            single_episode: None,
+            local_path: None,
+            local_folder: None,
+            audio_url: None,
+            feed_url: None,
+        };
+        let ep12 = Track {
+            title: "第12P".to_string(),
+            duration: "04:20".to_string(),
+            page: Some(12),
+            single_episode: Some(true),
+            ..whole.clone()
+        };
+        let ep12_dup = Track {
+            title: "第12P 更新".to_string(),
+            ..ep12.clone()
+        };
+        set_recent_history(&mut st, vec![ep12_dup, whole.clone(), ep12.clone()]);
+        assert_eq!(st.recent_history.len(), 2);
+        assert_eq!(st.recent_history[0].page, Some(12));
+        assert_eq!(st.recent_history[1].single_episode, None);
+
+        st.favorites = vec![whole.clone(), ep12.clone()];
+        assert!(apply_duration_to_lists(&mut st, "BV1multi00001", "2:30:00"));
+        assert_eq!(st.favorites[0].duration, "2:30:00");
+        assert_eq!(st.favorites[1].duration, "04:20");
+        assert_eq!(st.recent_history[0].duration, "04:20");
+        assert_eq!(st.recent_history[1].duration, "2:30:00");
     }
 }

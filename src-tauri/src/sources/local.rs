@@ -202,6 +202,7 @@ pub fn track_from_local_path(path: &Path) -> Option<Track> {
         source: "local".to_string(),
         thumb: String::new(),
         page: None,
+        single_episode: None,
         local_path: Some(path.to_string_lossy().to_string()),
         local_folder: None,
         audio_url: None,

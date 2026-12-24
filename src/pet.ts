@@ -19,7 +19,7 @@ import {
   type Track,
   type TrayIconId,
 } from './types/models';
-import { fmtTime, resolveTrackSource } from './utils/format';
+import { fmtTime, resolveTrackSource, trackIdentityKey } from './utils/format';
 
 let state: PersistedState = createDefaultPersistedState();
 let engine: DualAudioEngine | null = null;
@@ -79,17 +79,32 @@ let podcastEpisodeMetaMap = new Map<string, { audioUrl: string; feedUrl: string;
 const EPISODE_PROGRESS_MIN_DURATION_SEC = 600;
 const RECENT_HISTORY_LIMIT = 80;
 
+function singleProgressKey(item: Track): string {
+  if (item.singleEpisode) {
+    return episodeProgressKey(item.videoId, Math.max(1, item.page || 1));
+  }
+  return item.videoId;
+}
+
 function recordRecentHistory(item: Track, page?: number): void {
   if (!item?.videoId) return;
   const src = resolveTrackSource(item);
-  const entry: Track = {
-    ...item,
-    source: src,
-    page: page && page > 1 ? Math.floor(page) : undefined,
-  };
-  const key = `${src}:${item.videoId}`;
+  const entry: Track = item.singleEpisode
+    ? {
+        ...item,
+        source: src,
+        page: Math.max(1, Math.floor(item.page || 1)),
+        singleEpisode: true,
+      }
+    : {
+        ...item,
+        source: src,
+        page: page && page > 1 ? Math.floor(page) : undefined,
+        singleEpisode: undefined,
+      };
+  const key = `${src}:${trackIdentityKey(entry)}`;
   const list = Array.isArray(state.recentHistory) ? state.recentHistory.slice() : [];
-  const filtered = list.filter((x) => `${resolveTrackSource(x)}:${x.videoId}` !== key);
+  const filtered = list.filter((x) => `${resolveTrackSource(x)}:${trackIdentityKey(x)}` !== key);
   filtered.unshift(entry);
   state.recentHistory = filtered.slice(0, RECENT_HISTORY_LIMIT);
   void ipc.saveRecentHistory(state.recentHistory);
@@ -255,7 +270,7 @@ let anyUiVisible = false;
 function pushSnapshot(force = false): void {
   const now = Date.now();
   const snap = buildSnapshot();
-  const sig = `${snap.item?.videoId || ''}|${snap.status}|${Math.floor(snap.currentTime)}|${Math.floor(snap.duration)}|${snap.volume}|${snap.muted ? 1 : 0}|${snap.engine}|${snap.chapters.length}|${snap.episodes.length}|${snap.activeEpisodeVideoId}|${snap.activeEpisodePage}`;
+  const sig = `${trackIdentityKey(snap.item)}|${snap.status}|${Math.floor(snap.currentTime)}|${Math.floor(snap.duration)}|${snap.volume}|${snap.muted ? 1 : 0}|${snap.engine}|${snap.chapters.length}|${snap.episodes.length}|${snap.activeEpisodeVideoId}|${snap.activeEpisodePage}`;
   const minInterval = anyUiVisible ? 950 : 5000;
   if (!force) {
     if (now - lastSnapshotPush < minInterval) return;
@@ -267,6 +282,7 @@ function pushSnapshot(force = false): void {
 }
 
 function isCollectionActive(): boolean {
+  if (currentItem?.singleEpisode) return false;
   return (
     currentEpisodes.length >= 2 ||
     activeEpisodePage > 1 ||
@@ -346,7 +362,7 @@ function saveCurrentPlaybackPosition(): void {
       rememberSec ? pos : 0
     );
   } else {
-    saveProgressFor(currentItem.videoId, pos);
+    saveProgressFor(singleProgressKey(currentItem), pos);
   }
 }
 
@@ -425,7 +441,7 @@ async function startPlayTrack(item: Track): Promise<void> {
   const seq = ++activePlaySeq;
 
   // 换曲瞬间先保存旧曲/旧合集进度（使用旧锚点 ID，严禁串键）
-  if (currentItem && currentItem.videoId !== item.videoId) {
+  if (currentItem && trackIdentityKey(currentItem) !== trackIdentityKey(item)) {
     saveCurrentPlaybackPosition();
   }
   episodeShuffleKey = '';
@@ -433,15 +449,21 @@ async function startPlayTrack(item: Track): Promise<void> {
   lastRecordedHistoryKey = '';
 
   const src = resolveTrackSource(item);
+  const isSingleEp = !!item.singleEpisode;
   const explicitPage = item.page && item.page > 1 ? Math.floor(item.page) : 0;
-  const savedCol = !explicitPage ? state.collectionProgress?.[item.videoId] : undefined;
-  const singleSavedSec = state.progressMap[item.videoId] || 0;
+  const savedCol = !isSingleEp && !explicitPage ? state.collectionProgress?.[item.videoId] : undefined;
+  const singleSavedSec = isSingleEp
+    ? state.progressMap[episodeProgressKey(item.videoId, Math.max(1, Math.floor(item.page || 1)))] || 0
+    : state.progressMap[item.videoId] || 0;
 
   let targetVid = item.videoId;
   let targetPage = 1;
   let startSec = 0;
 
-  if (explicitPage > 0) {
+  if (isSingleEp) {
+    targetPage = Math.max(1, Math.floor(item.page || 1));
+    startSec = singleSavedSec >= 3 ? singleSavedSec : 0;
+  } else if (explicitPage > 0) {
     targetPage = explicitPage;
     startSec = getSavedEpisodeProgress(item.videoId, explicitPage);
   } else if (savedCol) {
@@ -453,7 +475,9 @@ async function startPlayTrack(item: Track): Promise<void> {
     startSec = singleSavedSec;
   }
 
-  currentItem = { ...item, source: src, page: undefined };
+  currentItem = isSingleEp
+    ? { ...item, source: src, page: targetPage, singleEpisode: true }
+    : { ...item, source: src, page: undefined, singleEpisode: undefined };
   currentTime = 0;
   currentDuration = 0;
   currentChapters = [];
@@ -474,8 +498,8 @@ async function startPlayTrack(item: Track): Promise<void> {
   state.lastSession = { item: currentItem, ts: Date.now() };
   void ipc.saveLastSession(currentItem, Date.now());
 
-  // 后台并发抓取详情（本地音频无需外网请求，直接跳过）
-  if (src !== 'local') {
+  // 后台并发抓取详情（本地音频与单分集独立播放无需拉取整部合集详情）
+  if (src !== 'local' && !isSingleEp) {
     void ipc.getVideoDetail(item.videoId, src).then((detail) => {
     if (seq !== activePlaySeq || currentItem?.videoId !== item.videoId) return;
     currentChapters = detail.chapters || [];
@@ -589,7 +613,7 @@ function backfillMetaInMemory(videoId: string, title: string, channel: string, t
   const apply = (list: Track[]) => {
     for (const t of list) {
       if (t.videoId !== videoId) continue;
-      if (title && (!t.title || t.title.startsWith('视频 '))) {
+      if (!t.singleEpisode && title && (!t.title || t.title.startsWith('视频 '))) {
         t.title = title;
         dirty = true;
       }
@@ -621,29 +645,29 @@ function backfillMetaInMemory(videoId: string, title: string, channel: string, t
   }
 }
 
-function backfillDurationInMemory(videoId: string, durStr: string): void {
+function backfillDurationInMemory(targetKey: string, durStr: string): void {
   let dirty = false;
   let histDirty = false;
   for (const t of state.queue) {
-    if (t.videoId === videoId && t.duration !== durStr) {
+    if (trackIdentityKey(t) === targetKey && t.duration !== durStr) {
       t.duration = durStr;
       dirty = true;
     }
   }
   for (const t of state.favorites) {
-    if (t.videoId === videoId && t.duration !== durStr) {
+    if (trackIdentityKey(t) === targetKey && t.duration !== durStr) {
       t.duration = durStr;
       dirty = true;
     }
   }
   for (const t of state.recentHistory || []) {
-    if (t.videoId === videoId && t.duration !== durStr) {
+    if (trackIdentityKey(t) === targetKey && t.duration !== durStr) {
       t.duration = durStr;
       histDirty = true;
     }
   }
   for (const t of state.localLibrary || []) {
-    if (t.videoId === videoId && t.duration !== durStr) {
+    if (trackIdentityKey(t) === targetKey && t.duration !== durStr) {
       t.duration = durStr;
       dirty = true;
     }
@@ -740,7 +764,7 @@ function handleNextTrack(fromEnded: boolean): void {
     state.qIndex = 0;
     void ipc.saveQueue(state.queue, state.qIndex);
     void emit('lists:updated', { queue: state.queue, qIndex: state.qIndex, favorites: state.favorites });
-    if (currentItem && state.queue[0].videoId === currentItem.videoId) {
+    if (currentItem && trackIdentityKey(state.queue[0]) === trackIdentityKey(currentItem)) {
       if (currentEpisodes.length >= 2) {
         playEpisode(currentEpisodes[0], 0);
       } else {
@@ -1142,7 +1166,7 @@ async function bootstrap(): Promise<void> {
       if (dur > 0) currentDuration = dur;
       if (!restoreChecked && dur > 0 && currentItem && !isCollectionActive()) {
         restoreChecked = true;
-        const saved = state.progressMap[currentItem.videoId] || 0;
+        const saved = state.progressMap[singleProgressKey(currentItem)] || 0;
         if (saved >= 3 && saved < dur - 3 && cur < 2) {
           engine?.seekTo(saved);
         }
@@ -1167,6 +1191,16 @@ async function bootstrap(): Promise<void> {
         pushSnapshot(true);
         return;
       }
+      if (currentItem.singleEpisode) {
+        if (title && !currentItem.title) currentItem.title = title;
+        if (channel && !currentItem.channel) currentItem.channel = channel;
+        if (dur > 0) {
+          currentDuration = dur;
+          backfillDurationInMemory(trackIdentityKey(currentItem), fmtTime(dur));
+        }
+        pushSnapshot(true);
+        return;
+      }
       if (title) currentItem.title = title;
       if (channel) currentItem.channel = channel;
       if (dur > 0) {
@@ -1177,6 +1211,15 @@ async function bootstrap(): Promise<void> {
     },
     onEpisodePageChanged: (vid, pg) => {
       if (!currentItem || vid !== activeEpisodeVideoId) return;
+      if (currentItem.singleEpisode) {
+        if (state.settings.playMode === 'one') {
+          engine?.play(currentItem.videoId, 0, 'bilibili', activeEpisodePage);
+          return;
+        }
+        clearProgressFor(singleProgressKey(currentItem));
+        handleNextTrack(true);
+        return;
+      }
       if (getEpisodePlayMode() === 'one' || state.settings.playMode === 'one') {
         const oldEp = findActiveEpisode();
         if (oldEp) {
@@ -1205,7 +1248,7 @@ async function bootstrap(): Promise<void> {
         if (isCollectionActive()) {
           clearEpisodeProgressFor(activeEpisodeVideoId || currentItem.videoId, activeEpisodePage);
         } else {
-          clearProgressFor(currentItem.videoId);
+          clearProgressFor(singleProgressKey(currentItem));
         }
       }
       handleNextTrack(true);
@@ -1328,7 +1371,7 @@ async function bootstrap(): Promise<void> {
         if (isCollectionActive()) {
           clearEpisodeProgressFor(activeEpisodeVideoId || currentItem.videoId, activeEpisodePage);
         } else {
-          clearProgressFor(currentItem.videoId);
+          clearProgressFor(singleProgressKey(currentItem));
         }
       } else {
         saveCurrentPlaybackPosition();

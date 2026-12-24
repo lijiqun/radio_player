@@ -1,5 +1,5 @@
 import type { PlaybackStatus, PlayMode, Track } from '../types/models';
-import { resolveTrackSource, sourceDisplayName } from '../utils/format';
+import { resolveTrackSource, sourceDisplayName, trackIdentityKey } from '../utils/format';
 import {
   ICON_ARROW_DOWN,
   ICON_ARROW_UP,
@@ -201,7 +201,7 @@ export class QueuePanel {
       return;
     }
 
-    const favIds = new Set(this.lastFavorites.map((f) => f.videoId));
+    const favKeys = new Set(this.lastFavorites.map((f) => trackIdentityKey(f)));
     const frag = document.createDocumentFragment();
     for (const r of results) {
       const it = r.track;
@@ -262,6 +262,9 @@ export class QueuePanel {
       if (src !== 'bilibili') {
         parts.push(sourceDisplayName(src));
       }
+      if (it.singleEpisode) {
+        parts.push(`P${Math.max(1, it.page || 1)}`);
+      }
       if (origIdx === qIndex) {
         parts.push(
           this.lastStatus === 'loading'
@@ -303,7 +306,7 @@ export class QueuePanel {
         row.appendChild(downBtn);
       }
 
-      const faved = favIds.has(it.videoId);
+      const faved = favKeys.has(trackIdentityKey(it));
       const favBtn = document.createElement('button');
       favBtn.className = 'rp-itembtn' + (faved ? ' rp-faved' : '');
       favBtn.innerHTML = ICON_HEART;

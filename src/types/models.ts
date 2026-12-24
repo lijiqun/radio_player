@@ -12,6 +12,7 @@ export interface Track {
   source?: MediaSource;
   thumb?: string;
   page?: number;
+  singleEpisode?: boolean;
   localPath?: string;
   localFolder?: string;
   audioUrl?: string;

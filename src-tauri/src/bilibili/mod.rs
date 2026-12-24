@@ -433,6 +433,7 @@ fn parse_search_items(data: &Value) -> (Vec<Track>, u64) {
                 source: "bilibili".to_string(),
                 thumb,
                 page: None,
+                single_episode: None,
                 local_path: None,
                 local_folder: None,
                 audio_url: None,

@@ -21,8 +21,8 @@ export interface FavoritesPanelHandlers {
   onRemoveHistory: (item: Track) => void;
   onClearFavorites: () => void;
   onClearHistory: () => void;
-  getRowState: (videoId: string) => RowState;
-  isFav: (videoId: string) => boolean;
+  getRowState: (item: Track) => RowState;
+  isFav: (item: Track) => boolean;
   onLayoutChanged?: () => void;
 }
 
@@ -218,7 +218,7 @@ export class FavoritesPanel {
     const frag = document.createDocumentFragment();
     for (const r of results) {
       const it = r.track;
-      const st = this.handlers.getRowState(it.videoId);
+      const st = this.handlers.getRowState(it);
       const row = document.createElement('div');
       row.className = 'rp-item' + (st === 'playing' || st === 'loading' ? ' rp-rowplaying' : '');
       row.dataset.videoId = it.videoId;
@@ -238,8 +238,8 @@ export class FavoritesPanel {
       if (src !== 'bilibili') {
         parts.push(sourceDisplayName(src));
       }
-      if (this.activeTab === 'recent' && it.page && it.page > 1) {
-        parts.push(`P${it.page}`);
+      if (it.singleEpisode || (this.activeTab === 'recent' && it.page && it.page > 1)) {
+        parts.push(`P${Math.max(1, it.page || 1)}`);
       }
       const label =
         st === 'loading'
@@ -269,7 +269,7 @@ export class FavoritesPanel {
           this.handlers.onAddToQueue(it);
         });
 
-        const faved = this.handlers.isFav(it.videoId);
+        const faved = this.handlers.isFav(it);
         const favBtn = document.createElement('button');
         favBtn.className = 'rp-itembtn' + (faved ? ' rp-faved' : '');
         favBtn.innerHTML = ICON_HEART;
