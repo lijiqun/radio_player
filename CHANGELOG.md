@@ -2,6 +2,14 @@
 
 All notable changes to **柴音音 (`radio_player`)** are documented in this file.
 
+## [1.4.3] - 2026-12-24
+
+### Added
+- **新增「打开 / 收起主面板」全局快捷键 `Ctrl+Alt+M`**：与 `Ctrl+Alt+Space`、`Ctrl+Alt+N` 保持同一修饰键家族（避让 `Alt+M` 与 `Ctrl+Alt+P`），通过异步任务派发安全切换主面板显隐并同步标注于右键菜单与 README。
+
+### Changed
+- **升级 `Alt+P` 为桌宠三态循环切换**：按 **大柴犬 → 小图标 → 隐藏 → 显示（恢复大柴犬）** 顺序轮流切换；隐藏时保留防失踪护栏（通知栏图标隐藏则自动恢复），切换形态后同步重锚可见 HUD 胶囊，并新增 `pet:visibility-changed` 事件与 Rust 单元测试覆盖状态机。
+
 ## [1.4.2] - 2026-12-24
 
 ### Fixed

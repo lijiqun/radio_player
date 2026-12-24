@@ -914,6 +914,7 @@ pub async fn tray_menu_action(
                         let _ = pet.unminimize();
                         let _ = pet.show();
                         let _ = pet.set_always_on_top(true);
+                        let _ = app.emit("pet:visibility-changed", true);
                     }
                 }
             }

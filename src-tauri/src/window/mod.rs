@@ -948,6 +948,92 @@ pub fn show_panel_for_settings(app: &AppHandle) {
     present_panel_with_open(app, Some("settings"));
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PetCycleAction {
+    ShowFull,
+    SwitchMini,
+    Hide,
+}
+
+pub fn next_pet_cycle_action(pet_visible: bool, current_style: &str) -> PetCycleAction {
+    if !pet_visible {
+        PetCycleAction::ShowFull
+    } else if current_style == "full" {
+        PetCycleAction::SwitchMini
+    } else {
+        PetCycleAction::Hide
+    }
+}
+
+pub async fn cycle_pet_mode(app: AppHandle) {
+    let Some(pet) = app.get_webview_window("pet") else {
+        return;
+    };
+    let Some(st) = app.try_state::<AppState>() else {
+        return;
+    };
+
+    let restore_tray_icon: Option<String> = {
+        let mut guard = st.persisted.lock().await;
+        let pet_visible = pet.is_visible().unwrap_or(true);
+        let cur_style = guard.settings.pet_style.clone();
+        let edge_docked = guard.settings.pet_edge_docked;
+        match next_pet_cycle_action(pet_visible, &cur_style) {
+            PetCycleAction::SwitchMini => {
+                crate::diag::log("hotkey", "Alt+P cycle -> mini");
+                let new_pos = apply_pet_style_resize(&app, "mini", edge_docked);
+                guard.settings.pet_style = "mini".to_string();
+                if let Some((x, y)) = new_pos {
+                    guard.settings.pet_x = Some(x);
+                    guard.settings.pet_y = Some(y);
+                }
+                let _ = crate::storage::save_state_atomic(&st.state_path, &guard);
+                let _ = app.emit("pet:style-changed", "mini");
+                None
+            }
+            PetCycleAction::Hide => {
+                crate::diag::log("hotkey", "Alt+P cycle -> hide");
+                let _ = pet.hide();
+                if let Some(hud) = app.get_webview_window("hud") {
+                    let _ = hud.hide();
+                    let _ = app.emit("hud:visibility-changed", false);
+                }
+                hide_panel(&app);
+                let _ = app.emit("pet:visibility-changed", false);
+                if !guard.settings.show_tray_icon {
+                    guard.settings.show_tray_icon = true;
+                    let _ = crate::storage::save_state_atomic(&st.state_path, &guard);
+                    Some(guard.settings.tray_icon.clone())
+                } else {
+                    None
+                }
+            }
+            PetCycleAction::ShowFull => {
+                crate::diag::log("hotkey", "Alt+P cycle -> show full");
+                if cur_style != "full" {
+                    let new_pos = apply_pet_style_resize(&app, "full", edge_docked);
+                    guard.settings.pet_style = "full".to_string();
+                    if let Some((x, y)) = new_pos {
+                        guard.settings.pet_x = Some(x);
+                        guard.settings.pet_y = Some(y);
+                    }
+                    let _ = crate::storage::save_state_atomic(&st.state_path, &guard);
+                    let _ = app.emit("pet:style-changed", "full");
+                }
+                let _ = pet.unminimize();
+                let _ = pet.show();
+                let _ = pet.set_always_on_top(true);
+                let _ = app.emit("pet:visibility-changed", true);
+                None
+            }
+        }
+    };
+
+    if let Some(icon_id) = restore_tray_icon {
+        let _ = crate::system::tray::set_tray_visible(&app, true, &icon_id);
+    }
+}
+
 pub fn toggle_pet_visibility(app: &AppHandle) {
     let Some(pet) = app.get_webview_window("pet") else {
         return;
@@ -959,6 +1045,7 @@ pub fn toggle_pet_visibility(app: &AppHandle) {
             let _ = app.emit("hud:visibility-changed", false);
         }
         hide_panel(app);
+        let _ = app.emit("pet:visibility-changed", false);
         // 防失踪护栏：若通知栏图标当前处于隐藏态，隐藏桌面宠物时自动恢复通知栏图标
         let app_clone = app.clone();
         tauri::async_runtime::spawn(async move {
@@ -980,6 +1067,7 @@ pub fn toggle_pet_visibility(app: &AppHandle) {
         let _ = pet.unminimize();
         let _ = pet.show();
         let _ = pet.set_always_on_top(true);
+        let _ = app.emit("pet:visibility-changed", true);
     }
 }
 
@@ -1008,6 +1096,11 @@ pub fn apply_pet_style_resize(
     if let Some(panel) = app.get_webview_window("panel") {
         if panel.is_visible().unwrap_or(false) {
             anchor_panel_above_pet(app, None);
+        }
+    }
+    if let Some(hud) = app.get_webview_window("hud") {
+        if hud.is_visible().unwrap_or(false) {
+            anchor_hud_near_pet(app);
         }
     }
     Some((x as f64, y as f64))
@@ -1145,5 +1238,19 @@ pub fn should_edge_dock_after_drag(app: &AppHandle, pet_style: &str) -> Option<(
         let clamped_x = clamp_i32(pos.x, target.x, target.x + target.w - full_pw);
         let _ = pet.set_position(PhysicalPosition::new(clamped_x, py));
         Some((clamped_x as f64, py as f64, false))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{next_pet_cycle_action, PetCycleAction};
+
+    #[test]
+    fn pet_cycle_follows_full_mini_hide_show_full() {
+        assert_eq!(next_pet_cycle_action(true, "full"), PetCycleAction::SwitchMini);
+        assert_eq!(next_pet_cycle_action(true, "mini"), PetCycleAction::Hide);
+        assert_eq!(next_pet_cycle_action(false, "mini"), PetCycleAction::ShowFull);
+        assert_eq!(next_pet_cycle_action(false, "full"), PetCycleAction::ShowFull);
+        assert_eq!(next_pet_cycle_action(true, "unknown"), PetCycleAction::Hide);
     }
 }

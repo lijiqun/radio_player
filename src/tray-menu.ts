@@ -121,7 +121,7 @@ function render(): void {
       </div>
       <div class="tm-sep" role="separator"></div>
       <div class="tm-group">
-        <button class="tm-item" type="button" data-action="toggle_pet" role="menuitem">
+        <button class="tm-item" type="button" data-action="toggle_pet" role="menuitem" title="快捷键 Alt+P 轮切：大柴犬 → 小图标 → 隐藏 → 显示">
           <span class="tm-ico" id="tm-ico-pet">${petVisible ? ICON_EYE_OFF : ICON_EYE}</span>
           <span class="tm-label">显示/隐藏桌面宠物</span>
           <span class="tm-kbd">Alt+P</span>
@@ -131,7 +131,7 @@ function render(): void {
           <span class="tm-label">显示通知栏图标</span>
           <span class="tm-switch${showTrayIcon ? ' is-on' : ''}" id="tm-switch-tray"><span class="tm-knob"></span></span>
         </button>
-        <button class="tm-item" type="button" data-action="toggle_pet_style" role="menuitem">
+        <button class="tm-item" type="button" data-action="toggle_pet_style" role="menuitem" title="快捷键 Alt+P 轮切：大柴犬 → 小图标 → 隐藏 → 显示">
           <span class="tm-ico">${ICON_PET_SWAP}</span>
           <span class="tm-label">切换宠物形态</span>
           <span class="tm-badge" id="tm-pet-style-badge">${activePetStyle === 'full' ? '大柴犬' : '小图标'}</span>
@@ -158,6 +158,7 @@ function render(): void {
         <button class="tm-item" type="button" data-action="toggle_panel" role="menuitem">
           <span class="tm-ico">${ICON_PANEL}</span>
           <span class="tm-label">打开 / 收起主面板</span>
+          <span class="tm-kbd">Ctrl+Alt+M</span>
         </button>
         <button class="tm-item" type="button" data-action="reset_pet" role="menuitem">
           <span class="tm-ico">${ICON_RESET}</span>
@@ -312,6 +313,11 @@ async function bootstrap(): Promise<void> {
 
   await listen<string>('pet:style-changed', (ev) => {
     activePetStyle = normalizePetStyle(ev.payload);
+    syncDynamicUi();
+  });
+
+  await listen<boolean>('pet:visibility-changed', (ev) => {
+    petVisible = !!ev.payload;
     syncDynamicUi();
   });
 
