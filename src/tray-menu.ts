@@ -158,7 +158,7 @@ function render(): void {
         <button class="tm-item" type="button" data-action="toggle_panel" role="menuitem">
           <span class="tm-ico">${ICON_PANEL}</span>
           <span class="tm-label">打开 / 收起主面板</span>
-          <span class="tm-kbd">Ctrl+Alt+M</span>
+          <span class="tm-kbd">Ctrl+Alt+J</span>
         </button>
         <button class="tm-item" type="button" data-action="reset_pet" role="menuitem">
           <span class="tm-ico">${ICON_RESET}</span>

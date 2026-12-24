@@ -2,6 +2,11 @@
 
 All notable changes to **柴音音 (`radio_player`)** are documented in this file.
 
+## [1.4.4] - 2026-12-24
+
+### Changed
+- **调整主面板全局快捷键为 `Ctrl+Alt+J`**：替换原 `Ctrl+Alt+M`（避让与 AGY 冲突），同步更新右键菜单标注与 README。
+
 ## [1.4.3] - 2026-12-24
 
 ### Added
