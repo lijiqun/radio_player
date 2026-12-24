@@ -2,8 +2,11 @@ use crate::youtube::client::build_stream_http_client;
 use std::collections::HashMap;
 use std::io::SeekFrom;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
+
+const AUDIO_PROXY_PREFER_SECS: u64 = 600;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncSeekExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::RwLock;
@@ -38,6 +41,8 @@ pub struct AudioProxyRegistry {
     local_inner: Arc<RwLock<HashMap<String, LocalAudioEntry>>>,
     podcast_inner: Arc<RwLock<HashMap<String, PodcastAudioEntry>>>,
     direct_client: Arc<reqwest::Client>,
+    proxy_clients: Arc<RwLock<HashMap<String, reqwest::Client>>>,
+    prefer_proxy_until: Arc<AtomicU64>,
 }
 
 fn unix_now_secs() -> u64 {
@@ -120,7 +125,37 @@ impl AudioProxyRegistry {
             local_inner: Arc::new(RwLock::new(HashMap::new())),
             podcast_inner: Arc::new(RwLock::new(HashMap::new())),
             direct_client: Arc::new(client),
+            proxy_clients: Arc::new(RwLock::new(HashMap::new())),
+            prefer_proxy_until: Arc::new(AtomicU64::new(0)),
         }
+    }
+
+    pub async fn get_proxy_client(&self, proxy_url: &str) -> Option<reqwest::Client> {
+        {
+            if let Some(c) = self.proxy_clients.read().await.get(proxy_url) {
+                return Some(c.clone());
+            }
+        }
+        let built = build_stream_http_client(Some(proxy_url)).ok()?;
+        let mut map = self.proxy_clients.write().await;
+        if map.len() >= 8 {
+            map.clear();
+        }
+        map.insert(proxy_url.to_string(), built.clone());
+        Some(built)
+    }
+
+    pub fn should_prefer_proxy(&self) -> bool {
+        self.prefer_proxy_until.load(Ordering::Relaxed) > unix_now_secs()
+    }
+
+    pub fn mark_prefer_proxy(&self) {
+        self.prefer_proxy_until
+            .store(unix_now_secs() + AUDIO_PROXY_PREFER_SECS, Ordering::Relaxed);
+    }
+
+    pub fn clear_prefer_proxy(&self) {
+        self.prefer_proxy_until.store(0, Ordering::Relaxed);
     }
 
     pub async fn register(&self, entry: ProxiedAudio) -> String {
@@ -472,7 +507,7 @@ async fn handle_connection(
             }
             if chosen.is_none() {
                 if let Some(ref p) = entry.fallback_proxy {
-                    if let Ok(pc) = build_stream_http_client(Some(p)) {
+                    if let Some(pc) = registry.get_proxy_client(p).await {
                         match send_upstream_once(
                             &pc,
                             &entry.url,
@@ -537,53 +572,83 @@ async fn handle_connection(
             let mut chosen: Option<reqwest::Response> = None;
             let mut proxy_client: Option<reqwest::Client> = None;
 
-            for url in &entry.urls {
-                let res = send_upstream_once(
-                    registry.direct_client(),
-                    url,
-                    is_head,
-                    range_header.as_deref(),
-                    true,
-                )
-                .await;
-                match res {
-                    Ok(resp) if resp.status().is_success() => {
-                        chosen = Some(resp);
-                        break;
-                    }
-                    Ok(resp) => {
-                        crate::diag::log(
-                            "audio_proxy",
-                            &format!(
-                                "upstream non-2xx status={} url_len={}",
-                                resp.status().as_u16(),
-                                url.len()
-                            ),
-                        );
-                    }
-                    Err(direct_err) => {
-                        if let Some(ref p) = entry.fallback_proxy {
-                            if proxy_client.is_none() {
-                                proxy_client = build_stream_http_client(Some(p)).ok();
-                            }
-                            if let Some(ref pc) = proxy_client {
-                                if let Ok(resp) = send_upstream_once(
-                                    pc,
-                                    url,
-                                    is_head,
-                                    range_header.as_deref(),
-                                    true,
-                                )
-                                .await
-                                {
-                                    if resp.status().is_success() {
-                                        chosen = Some(resp);
-                                        break;
-                                    }
+            if registry.should_prefer_proxy() {
+                if let Some(ref p) = entry.fallback_proxy {
+                    proxy_client = registry.get_proxy_client(p).await;
+                    if let Some(ref pc) = proxy_client {
+                        for url in &entry.urls {
+                            if let Ok(resp) = send_upstream_once(
+                                pc,
+                                url,
+                                is_head,
+                                range_header.as_deref(),
+                                true,
+                            )
+                            .await
+                            {
+                                if resp.status().is_success() {
+                                    chosen = Some(resp);
+                                    break;
                                 }
                             }
                         }
-                        crate::diag::log("audio_proxy", &format!("upstream error: {}", direct_err));
+                    }
+                    if chosen.is_none() {
+                        registry.clear_prefer_proxy();
+                    }
+                }
+            }
+
+            if chosen.is_none() {
+                for url in &entry.urls {
+                    let res = send_upstream_once(
+                        registry.direct_client(),
+                        url,
+                        is_head,
+                        range_header.as_deref(),
+                        true,
+                    )
+                    .await;
+                    match res {
+                        Ok(resp) if resp.status().is_success() => {
+                            chosen = Some(resp);
+                            break;
+                        }
+                        Ok(resp) => {
+                            crate::diag::log(
+                                "audio_proxy",
+                                &format!(
+                                    "upstream non-2xx status={} url_len={}",
+                                    resp.status().as_u16(),
+                                    url.len()
+                                ),
+                            );
+                        }
+                        Err(direct_err) => {
+                            if let Some(ref p) = entry.fallback_proxy {
+                                if proxy_client.is_none() {
+                                    proxy_client = registry.get_proxy_client(p).await;
+                                }
+                                if let Some(ref pc) = proxy_client {
+                                    if let Ok(resp) = send_upstream_once(
+                                        pc,
+                                        url,
+                                        is_head,
+                                        range_header.as_deref(),
+                                        true,
+                                    )
+                                    .await
+                                    {
+                                        if resp.status().is_success() {
+                                            registry.mark_prefer_proxy();
+                                            chosen = Some(resp);
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                            crate::diag::log("audio_proxy", &format!("upstream error: {}", direct_err));
+                        }
                     }
                 }
             }

@@ -87,9 +87,15 @@ pub fn resolve_effective_proxy(settings: &AppSettings) -> Option<String> {
     }
 }
 
-pub fn build_http_client(proxy_url: Option<&str>, timeout_secs: u64) -> Result<reqwest::Client, String> {
+pub fn build_http_client_with_connect_timeout(
+    proxy_url: Option<&str>,
+    connect_timeout_secs: u64,
+    timeout_secs: u64,
+) -> Result<reqwest::Client, String> {
     let mut builder = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(connect_timeout_secs))
         .timeout(Duration::from_secs(timeout_secs))
+        .pool_idle_timeout(Duration::from_secs(90))
         .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
 
     if let Some(p) = proxy_url {
@@ -102,10 +108,15 @@ pub fn build_http_client(proxy_url: Option<&str>, timeout_secs: u64) -> Result<r
     builder.build().map_err(|e| format!("初始化 HTTP 客户端失败: {}", e))
 }
 
-/// 专用于长音频流转发的 HTTP 客户端：仅限制建连超时，不设总超时以免播放 60s 后断流
+pub fn build_http_client(proxy_url: Option<&str>, timeout_secs: u64) -> Result<reqwest::Client, String> {
+    build_http_client_with_connect_timeout(proxy_url, timeout_secs.min(6), timeout_secs)
+}
+
+/// 专用于长音频流转发的 HTTP 客户端：仅限制短建连超时（4s 防撞死节点卡死），不设总超时以免播放 60s 后断流
 pub fn build_stream_http_client(proxy_url: Option<&str>) -> Result<reqwest::Client, String> {
     let mut builder = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(15))
+        .connect_timeout(Duration::from_secs(4))
+        .pool_idle_timeout(Duration::from_secs(90))
         .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
 
     if let Some(p) = proxy_url {

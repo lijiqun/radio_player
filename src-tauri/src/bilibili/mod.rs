@@ -1,9 +1,49 @@
 use crate::models::{Episode, Track, VideoDetail};
-use crate::youtube::client::build_http_client;
+use crate::youtube::client::build_http_client_with_connect_timeout;
+use once_cell::sync::Lazy;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::Mutex as AsyncMutex;
+
+const BILI_PROXY_PREFER_SECS: u64 = 600;
+const BILI_VIEW_CACHE_SECS: u64 = 120;
+
+static DIRECT_BILI_CLIENT: Lazy<reqwest::Client> = Lazy::new(|| {
+    build_http_client_with_connect_timeout(None, 3, 10)
+        .unwrap_or_else(|_| reqwest::Client::new())
+});
+static PROXY_BILI_CLIENTS: Lazy<StdMutex<HashMap<String, reqwest::Client>>> =
+    Lazy::new(|| StdMutex::new(HashMap::new()));
+static PREFER_PROXY_UNTIL: AtomicU64 = AtomicU64::new(0);
+static SESSION_REFRESH_LOCK: Lazy<AsyncMutex<()>> = Lazy::new(|| AsyncMutex::new(()));
+
+pub fn should_prefer_proxy(prefer_until: u64, now: u64, has_proxy: bool) -> bool {
+    has_proxy && prefer_until > now
+}
+
+fn get_pooled_bili_client(proxy: Option<&str>) -> Result<reqwest::Client, String> {
+    let Some(p) = proxy else {
+        return Ok(DIRECT_BILI_CLIENT.clone());
+    };
+    {
+        if let Ok(guard) = PROXY_BILI_CLIENTS.lock() {
+            if let Some(c) = guard.get(p) {
+                return Ok(c.clone());
+            }
+        }
+    }
+    let built = build_http_client_with_connect_timeout(Some(p), 5, 12)?;
+    if let Ok(mut guard) = PROXY_BILI_CLIENTS.lock() {
+        if guard.len() >= 8 {
+            guard.clear();
+        }
+        guard.insert(p.to_string(), built.clone());
+    }
+    Ok(built)
+}
 
 const MIXIN_KEY_ENC_TAB: [usize; 64] = [
     46, 47, 18, 2, 53, 8, 23, 32, 15, 50, 10, 31, 58, 3, 45, 35,
@@ -37,6 +77,8 @@ pub struct BiliSession {
     pub sub_key: String,
     pub wbi_fetched_at: u64,
     pub cid_cache: HashMap<(String, u32), u64>,
+    pub view_cache: HashMap<String, (u64, Value)>,
+    pub view_locks: HashMap<String, Arc<AsyncMutex<()>>>,
 }
 
 fn unix_now_secs() -> u64 {
@@ -271,12 +313,11 @@ fn parse_u64_field(v: Option<&Value>) -> u64 {
     }
 }
 
-async fn bili_get_once(
+async fn bili_get_with_client(
+    client: &reqwest::Client,
     url: &str,
     cookie_header: &str,
-    proxy: Option<&str>,
 ) -> Result<reqwest::Response, String> {
-    let client = build_http_client(proxy, 15)?;
     let mut req = client
         .get(url)
         .header("Accept", "application/json, text/plain, */*")
@@ -291,17 +332,53 @@ async fn bili_get_once(
         .map_err(|e| format!("B站网络请求失败: {}", e))
 }
 
-/// 国内 B 站接口优先直连；若直连网络异常且配置了备用代理，自动回退代理重试一次
+async fn bili_get_once(
+    url: &str,
+    cookie_header: &str,
+    proxy: Option<&str>,
+) -> Result<reqwest::Response, String> {
+    let client = get_pooled_bili_client(proxy)?;
+    bili_get_with_client(&client, url, cookie_header).await
+}
+
+/// 国内 B 站接口优先直连（3s 短建连超时 + 连接池复用）；直连失败且有代理时回退代理并记忆 10 分钟
 async fn bili_get(
     url: &str,
     cookie_header: &str,
     fallback_proxy: Option<&str>,
 ) -> Result<reqwest::Response, String> {
+    let now = unix_now_secs();
+    let prefer_until = PREFER_PROXY_UNTIL.load(Ordering::Relaxed);
+    if should_prefer_proxy(prefer_until, now, fallback_proxy.is_some()) {
+        if let Some(p) = fallback_proxy {
+            match bili_get_once(url, cookie_header, Some(p)).await {
+                Ok(resp) => return Ok(resp),
+                Err(_) => {
+                    PREFER_PROXY_UNTIL.store(0, Ordering::Relaxed);
+                }
+            }
+        }
+        return bili_get_once(url, cookie_header, None).await;
+    }
+
     match bili_get_once(url, cookie_header, None).await {
         Ok(resp) => Ok(resp),
         Err(direct_err) => {
             if let Some(p) = fallback_proxy {
-                bili_get_once(url, cookie_header, Some(p))
+                match bili_get_once(url, cookie_header, Some(p)).await {
+                    Ok(resp) => {
+                        PREFER_PROXY_UNTIL
+                            .store(unix_now_secs() + BILI_PROXY_PREFER_SECS, Ordering::Relaxed);
+                        crate::diag::log(
+                            "bili_net",
+                            "direct failed, switched to fallback proxy for 10m",
+                        );
+                        Ok(resp)
+                    }
+                    Err(_) => Err(direct_err),
+                }
+            } else if let Ok(fresh_direct) = build_http_client_with_connect_timeout(None, 3, 10) {
+                bili_get_with_client(&fresh_direct, url, cookie_header)
                     .await
                     .map_err(|_| direct_err)
             } else {
@@ -392,6 +469,22 @@ async fn ensure_session(
             && !guard.img_key.is_empty()
             && !guard.sub_key.is_empty()
             && now.saturating_sub(guard.wbi_fetched_at) < 4 * 3600
+        {
+            return Ok((
+                guard.cookie_header.clone(),
+                guard.img_key.clone(),
+                guard.sub_key.clone(),
+            ));
+        }
+    }
+    let _refresh_guard = SESSION_REFRESH_LOCK.lock().await;
+    let now_after = unix_now_secs();
+    {
+        let guard = session.lock().await;
+        if !guard.cookie_header.is_empty()
+            && !guard.img_key.is_empty()
+            && !guard.sub_key.is_empty()
+            && now_after.saturating_sub(guard.wbi_fetched_at) < 4 * 3600
         {
             return Ok((
                 guard.cookie_header.clone(),
@@ -882,6 +975,67 @@ pub async fn get_video_detail_with_cookie(
     Ok(parse_video_detail_json(&cid, &data))
 }
 
+async fn fetch_view_json_cached(
+    session: &AsyncMutex<BiliSession>,
+    canon: &str,
+    cookie_header: &str,
+    fallback_proxy: Option<&str>,
+) -> Result<Value, String> {
+    let now = unix_now_secs();
+    let lock = {
+        let mut guard = session.lock().await;
+        if let Some((ts, val)) = guard.view_cache.get(canon) {
+            if now.saturating_sub(*ts) < BILI_VIEW_CACHE_SECS {
+                return Ok(val.clone());
+            }
+        }
+        if guard.view_locks.len() >= 128 {
+            guard.view_locks.retain(|_, l| Arc::strong_count(l) > 1);
+        }
+        guard
+            .view_locks
+            .entry(canon.to_string())
+            .or_insert_with(|| Arc::new(AsyncMutex::new(())))
+            .clone()
+    };
+
+    let _vid_guard = lock.lock().await;
+    let now_after = unix_now_secs();
+    {
+        let guard = session.lock().await;
+        if let Some((ts, val)) = guard.view_cache.get(canon) {
+            if now_after.saturating_sub(*ts) < BILI_VIEW_CACHE_SECS {
+                return Ok(val.clone());
+            }
+        }
+    }
+
+    let data = fetch_view_json_with_cookie(canon, cookie_header, fallback_proxy).await?;
+    let cids = collect_cids_from_view(canon, &data);
+    {
+        let mut guard = session.lock().await;
+        if guard.view_cache.len() >= 64 {
+            let cutoff = unix_now_secs().saturating_sub(BILI_VIEW_CACHE_SECS);
+            guard.view_cache.retain(|_, (ts, _)| *ts >= cutoff);
+            if guard.view_cache.len() >= 64 {
+                guard.view_cache.clear();
+            }
+        }
+        guard
+            .view_cache
+            .insert(canon.to_string(), (unix_now_secs(), data.clone()));
+        if !cids.is_empty() {
+            if guard.cid_cache.len() + cids.len() > 500 {
+                guard.cid_cache.clear();
+            }
+            for (k, v) in cids {
+                guard.cid_cache.insert(k, v);
+            }
+        }
+    }
+    Ok(data)
+}
+
 pub async fn get_video_detail(
     session: &AsyncMutex<BiliSession>,
     bvid: &str,
@@ -890,10 +1044,8 @@ pub async fn get_video_detail(
     let canon = canonical_bvid(bvid);
     let mut cookie = get_cookie_header(session, fallback_proxy).await;
     for attempt in 0..2 {
-        match fetch_view_json_with_cookie(&canon, &cookie, fallback_proxy).await {
+        match fetch_view_json_cached(session, &canon, &cookie, fallback_proxy).await {
             Ok(data) => {
-                let cids = collect_cids_from_view(&canon, &data);
-                cache_cids(session, cids).await;
                 return Ok(parse_video_detail_json(&canon, &data));
             }
             Err(err) if attempt == 0 && (err.contains("412") || err.contains("-352")) => {
@@ -926,7 +1078,7 @@ pub async fn resolve_audio_stream(
 
     if cid_opt.is_none() {
         for attempt in 0..2 {
-            match fetch_view_json_with_cookie(&canon, &cookie, fallback_proxy).await {
+            match fetch_view_json_cached(session, &canon, &cookie, fallback_proxy).await {
                 Ok(data) => {
                     let cids = collect_cids_from_view(&canon, &data);
                     cid_opt = cids
@@ -1197,5 +1349,13 @@ mod tests {
         assert!(cids.contains(&(("BV1fDqiYNEuf".to_string(), 1), 111)));
         assert!(cids.contains(&(("BV1fDqiYNEuf".to_string(), 2), 222)));
         assert!(cids.contains(&(("BV1VMwbztE2e".to_string(), 1), 333)));
+    }
+
+    #[test]
+    fn bili_route_preference_respects_window_and_proxy_presence() {
+        assert!(!should_prefer_proxy(0, 100, true));
+        assert!(!should_prefer_proxy(100, 100, true));
+        assert!(!should_prefer_proxy(200, 100, false));
+        assert!(should_prefer_proxy(200, 100, true));
     }
 }
