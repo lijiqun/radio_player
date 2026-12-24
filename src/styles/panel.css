@@ -876,6 +876,58 @@ body {
   margin: 0;
 }
 
+.rp-pod-summary {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ytj-muted);
+}
+
+.rp-pod-count {
+  font-weight: 500;
+  color: var(--ytj-fg-soft);
+}
+
+.rp-pod-unread-total {
+  display: inline-flex;
+  align-items: center;
+  height: 17px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  background: color-mix(in srgb, var(--ytj-accent) 18%, transparent);
+  color: var(--ytj-accent-tx);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ytj-accent) 40%, transparent);
+}
+
+.rp-pod-badge {
+  flex: 0 0 auto;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--ytj-num-font);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--ytj-accent) 22%, transparent);
+  color: var(--ytj-accent-tx);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ytj-accent) 48%, transparent);
+}
+
+.rp-pod-feed-row.rp-pod-has-unread .rp-itemtitle {
+  font-weight: 600;
+}
+
 .rp-pod-clear {
   width: 26px;
   height: 26px;

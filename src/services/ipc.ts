@@ -97,6 +97,8 @@ export const ipc = {
     invoke<PodcastRefreshResult>('refresh_podcasts', { feedId, force }),
   clearPodcastCache: () => invoke<PodcastOverview>('clear_podcast_cache'),
   clearPodcastFeeds: () => invoke<PodcastOverview>('clear_podcast_feeds'),
+  markPodcastFeedRead: (feedId: string) =>
+    invoke<PodcastOverview>('mark_podcast_feed_read', { feedId }),
   removePodcastFeed: (feedId: string) =>
     invoke<PodcastOverview>('remove_podcast_feed', { feedId }),
   pickOpmlFile: () => invoke<OpmlCandidate[]>('pick_opml_file'),

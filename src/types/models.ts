@@ -75,6 +75,7 @@ export interface PodcastFeed {
   lastModified?: string | null;
   latestPubTs: number;
   itemCount: number;
+  unreadCount?: number;
 }
 
 export interface PodcastEpisodeItem {

@@ -356,6 +356,7 @@ pub fn run() {
             commands::refresh_podcasts,
             commands::clear_podcast_cache,
             commands::clear_podcast_feeds,
+            commands::mark_podcast_feed_read,
             commands::remove_podcast_feed,
             commands::pick_opml_file,
             commands::import_opml_feeds,

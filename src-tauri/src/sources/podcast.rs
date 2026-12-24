@@ -723,6 +723,7 @@ pub fn parse_feed_xml(
         last_modified: None,
         latest_pub_ts,
         item_count: items.len(),
+        unread_count: 0,
     };
     Ok((feed, items))
 }
@@ -1101,8 +1102,30 @@ pub async fn fetch_xiaoyuzhou_podcast(
         last_modified: None,
         latest_pub_ts,
         item_count: items.len(),
+        unread_count: 0,
     };
     Ok((feed, items))
+}
+
+pub fn compute_updated_unread_count(
+    prev_unread: usize,
+    had_baseline: bool,
+    new_count: usize,
+    total_items: usize,
+) -> usize {
+    if !had_baseline {
+        return 0;
+    }
+    prev_unread.saturating_add(new_count).min(total_items)
+}
+
+pub fn sort_podcast_feeds(feeds: &mut [PodcastFeed]) {
+    feeds.sort_by(|a, b| {
+        (b.unread_count > 0)
+            .cmp(&(a.unread_count > 0))
+            .then_with(|| b.latest_pub_ts.cmp(&a.latest_pub_ts))
+            .then_with(|| a.title.cmp(&b.title))
+    });
 }
 
 pub async fn fetch_and_parse_feed(
@@ -1497,5 +1520,45 @@ mod tests {
         let loaded = load_cache(&dir);
         let _ = fs::remove_dir_all(&dir);
         assert!(loaded.feeds.contains_key("feed:1"));
+    }
+
+    #[test]
+    fn podcast_unread_count_baseline_and_accumulation() {
+        assert_eq!(compute_updated_unread_count(0, false, 12, 12), 0);
+        assert_eq!(compute_updated_unread_count(0, true, 3, 20), 3);
+        assert_eq!(compute_updated_unread_count(3, true, 2, 22), 5);
+        assert_eq!(compute_updated_unread_count(8, true, 5, 10), 10);
+    }
+
+    #[test]
+    fn podcast_feeds_sort_unread_first_then_latest() {
+        let mk = |id: &str, title: &str, latest_pub_ts: u64, unread_count: usize| PodcastFeed {
+            id: id.to_string(),
+            title: title.to_string(),
+            feed_url: format!("https://example.com/{}.xml", id),
+            kind: "rss".to_string(),
+            author: String::new(),
+            thumb: String::new(),
+            last_fetched_at: 100,
+            etag: None,
+            last_modified: None,
+            latest_pub_ts,
+            item_count: 10,
+            unread_count,
+        };
+        let mut feeds = vec![
+            mk("a", "最新已读", 500, 0),
+            mk("b", "较早未读", 200, 1),
+            mk("c", "较新未读", 300, 2),
+            mk("d", "旧已读", 100, 0),
+        ];
+        sort_podcast_feeds(&mut feeds);
+        let ids: Vec<&str> = feeds.iter().map(|f| f.id.as_str()).collect();
+        assert_eq!(ids, vec!["c", "b", "a", "d"]);
+
+        feeds.iter_mut().find(|f| f.id == "b").unwrap().unread_count = 0;
+        sort_podcast_feeds(&mut feeds);
+        let ids_after: Vec<&str> = feeds.iter().map(|f| f.id.as_str()).collect();
+        assert_eq!(ids_after, vec!["c", "a", "b", "d"]);
     }
 }

@@ -105,6 +105,8 @@ pub struct PodcastFeed {
     pub latest_pub_ts: u64,
     #[serde(default)]
     pub item_count: usize,
+    #[serde(default)]
+    pub unread_count: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

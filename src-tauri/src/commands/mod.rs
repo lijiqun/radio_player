@@ -1409,7 +1409,7 @@ fn build_podcast_overview(
     recent.sort_by(|a, b| b.pub_ts.cmp(&a.pub_ts));
     recent.truncate(crate::sources::podcast::RECENT_TIMELINE_LIMIT);
     let mut sorted_feeds = feeds.to_vec();
-    sorted_feeds.sort_by(|a, b| b.latest_pub_ts.cmp(&a.latest_pub_ts));
+    crate::sources::podcast::sort_podcast_feeds(&mut sorted_feeds);
     crate::models::PodcastOverview {
         feeds: sorted_feeds,
         recent_items: recent,
@@ -1523,18 +1523,37 @@ pub async fn subscribe_podcast_input(
     let dir = state.app_data_dir.clone();
     let fid = feed.id.clone();
     let items_clone = items.clone();
-    let cache = tokio::task::spawn_blocking(move || {
+    let (cache, had_prev_cache, added_count) = tokio::task::spawn_blocking(move || {
         let mut c = crate::sources::podcast::load_cache(&dir);
+        let prev_ids: std::collections::HashSet<String> = c
+            .feeds
+            .get(&fid)
+            .map(|l| l.iter().map(|i| i.video_id.clone()).collect())
+            .unwrap_or_default();
+        let had_prev = !prev_ids.is_empty();
+        let added = items_clone
+            .iter()
+            .filter(|it| !prev_ids.contains(&it.video_id))
+            .count();
         c.feeds.insert(fid, items_clone);
         let _ = crate::sources::podcast::save_cache_atomic(&dir, &c);
-        c
+        (c, had_prev, added)
     })
     .await
     .map_err(|e| format!("保存播客缓存失败: {}", e))?;
 
     let mut guard = state.persisted.lock().await;
     if let Some(existing) = guard.podcast_feeds.iter_mut().find(|f| f.id == feed.id || f.feed_url == feed.feed_url) {
-        *existing = feed;
+        let had_baseline = had_prev_cache || existing.last_fetched_at > 0;
+        let next_unread = crate::sources::podcast::compute_updated_unread_count(
+            existing.unread_count,
+            had_baseline,
+            added_count,
+            feed.item_count,
+        );
+        let mut updated = feed;
+        updated.unread_count = next_unread;
+        *existing = updated;
     } else {
         guard.podcast_feeds.insert(0, feed);
     }
@@ -1603,12 +1622,13 @@ pub async fn refresh_podcasts(
                     .get(&fid)
                     .map(|l| l.iter().map(|i| i.video_id.clone()).collect())
                     .unwrap_or_default();
-                for it in &items {
-                    if !prev_ids.contains(&it.video_id) {
-                        new_items += 1;
-                    }
-                }
+                let feed_new_count = items
+                    .iter()
+                    .filter(|it| !prev_ids.contains(&it.video_id))
+                    .count();
+                new_items += feed_new_count;
                 if let Some(f) = guard.podcast_feeds.iter_mut().find(|x| x.id == fid) {
+                    let had_baseline = !prev_ids.is_empty() || f.last_fetched_at > 0;
                     f.title = if !new_feed.title.is_empty() { new_feed.title } else { f.title.clone() };
                     f.kind = new_feed.kind;
                     f.author = new_feed.author;
@@ -1624,6 +1644,12 @@ pub async fn refresh_podcasts(
                     }
                     f.latest_pub_ts = new_feed.latest_pub_ts;
                     f.item_count = items.len();
+                    f.unread_count = crate::sources::podcast::compute_updated_unread_count(
+                        f.unread_count,
+                        had_baseline,
+                        feed_new_count,
+                        items.len(),
+                    );
                     state_dirty = true;
                 }
                 cache.feeds.insert(fid, items);
@@ -1667,6 +1693,7 @@ pub async fn clear_podcast_cache(
         let mut guard = state.persisted.lock().await;
         for f in &mut guard.podcast_feeds {
             f.item_count = 0;
+            f.unread_count = 0;
             f.latest_pub_ts = 0;
             f.etag = None;
             f.last_modified = None;
@@ -1709,6 +1736,33 @@ pub async fn clear_podcast_feeds(
         feeds: Vec::new(),
         recent_items: Vec::new(),
     })
+}
+
+#[tauri::command]
+pub async fn mark_podcast_feed_read(
+    state: State<'_, AppState>,
+    feed_id: String,
+) -> Result<crate::models::PodcastOverview, String> {
+    let fid = feed_id.trim().to_string();
+    let feeds = {
+        let mut guard = state.persisted.lock().await;
+        let mut dirty = false;
+        if let Some(f) = guard.podcast_feeds.iter_mut().find(|x| x.id == fid) {
+            if f.unread_count > 0 {
+                f.unread_count = 0;
+                dirty = true;
+            }
+        }
+        if dirty {
+            storage::save_state_atomic(&state.state_path, &guard)?;
+        }
+        guard.podcast_feeds.clone()
+    };
+    let dir = state.app_data_dir.clone();
+    let cache = tokio::task::spawn_blocking(move || crate::sources::podcast::load_cache(&dir))
+        .await
+        .unwrap_or_default();
+    Ok(build_podcast_overview(&feeds, &cache))
 }
 
 #[tauri::command]
@@ -1794,6 +1848,7 @@ pub async fn import_opml_feeds(
                 last_modified: None,
                 latest_pub_ts: 0,
                 item_count: 0,
+                unread_count: 0,
             };
             added_feeds.push(feed.clone());
             guard.podcast_feeds.push(feed);

@@ -13,8 +13,6 @@ import { appendTrackHighlightedText, searchTracks } from '../utils/track-search'
 import { showConfirm } from './confirm-dialog';
 import { showToast } from './toast';
 
-type PodSubTab = 'recent' | 'feeds';
-
 export interface PodcastPaneHandlers {
   onPlayEpisode: (
     item: Track,
@@ -50,6 +48,18 @@ function episodeToTrack(ep: PodcastEpisodeItem): Track & { durationSecs: number;
   };
 }
 
+function formatRelativePubTs(ts: number): string {
+  if (!ts || ts <= 0) return '';
+  const now = Math.floor(Date.now() / 1000);
+  if (ts >= now) return '刚刚';
+  const diff = now - ts;
+  if (diff < 3600) return `${Math.max(1, Math.floor(diff / 60))}分钟前`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}小时前`;
+  if (diff < 30 * 86400) return `${Math.floor(diff / 86400)}天前`;
+  if (diff < 365 * 86400) return `${Math.floor(diff / (30 * 86400))}个月前`;
+  return `${Math.floor(diff / (365 * 86400))}年前`;
+}
+
 export class PodcastPane {
   el: HTMLElement;
   private inputEl: HTMLInputElement;
@@ -57,8 +67,8 @@ export class PodcastPane {
   private opmlBtn: HTMLButtonElement;
   private refreshBtn: HTMLButtonElement;
   private subrowEl: HTMLElement;
-  private recentTabBtn: HTMLButtonElement;
-  private feedsTabBtn: HTMLButtonElement;
+  private countEl: HTMLElement;
+  private unreadTotalEl: HTMLElement;
   private clearBtn: HTMLButtonElement;
   private feedBarEl: HTMLElement;
   private feedBarTitleEl: HTMLElement;
@@ -71,7 +81,6 @@ export class PodcastPane {
   private listEl: HTMLElement;
 
   private handlers: PodcastPaneHandlers;
-  private subTab: PodSubTab = 'recent';
   private overview: PodcastOverview = { feeds: [], recentItems: [] };
   private activeFeed: PodcastFeed | null = null;
   private activeFeedEpisodes: PodcastEpisodeItem[] = [];
@@ -92,11 +101,11 @@ export class PodcastPane {
         <button class="rp-btn rp-pod-refresh" type="button" title="刷新订阅">${ICON_REPEAT_ALL}</button>
       </div>
       <div class="rp-pod-subrow">
-        <div class="rp-pod-subtabs">
-          <button class="rp-pod-subtab rp-active" data-tab="recent" type="button">最近更新</button>
-          <button class="rp-pod-subtab" data-tab="feeds" type="button">全部订阅 (0)</button>
+        <div class="rp-pod-summary">
+          <span class="rp-pod-count">全部订阅 (0)</span>
+          <span class="rp-pod-unread-total" style="display:none"></span>
         </div>
-        <button class="rp-btn rp-pod-clear" type="button" title="清空列表">${ICON_TRASH}</button>
+        <button class="rp-btn rp-pod-clear" type="button" title="清空全部订阅">${ICON_TRASH}</button>
       </div>
       <div class="rp-pod-feedbar" style="display:none">
         <button class="rp-mini-btn rp-pod-back" type="button">← 返回</button>
@@ -123,8 +132,8 @@ export class PodcastPane {
     this.opmlBtn = this.el.querySelector('.rp-pod-opml')!;
     this.refreshBtn = this.el.querySelector('.rp-pod-refresh')!;
     this.subrowEl = this.el.querySelector('.rp-pod-subrow')!;
-    this.recentTabBtn = this.el.querySelector('[data-tab="recent"]')!;
-    this.feedsTabBtn = this.el.querySelector('[data-tab="feeds"]')!;
+    this.countEl = this.el.querySelector('.rp-pod-count')!;
+    this.unreadTotalEl = this.el.querySelector('.rp-pod-unread-total')!;
     this.clearBtn = this.el.querySelector('.rp-pod-clear')!;
     this.feedBarEl = this.el.querySelector('.rp-pod-feedbar')!;
     this.feedBarTitleEl = this.el.querySelector('.rp-pod-feedtitle')!;
@@ -152,65 +161,26 @@ export class PodcastPane {
       void this.refreshNow(this.activeFeed?.id || null, true);
     });
 
-    this.recentTabBtn.addEventListener('click', () => {
-      this.subTab = 'recent';
-      this.activeFeed = null;
-      this.filterQuery = '';
-      this.filterInputEl.value = '';
-      this.render();
-      this.listEl.scrollTop = 0;
-      this.handlers.onLayoutChanged();
-    });
-    this.feedsTabBtn.addEventListener('click', () => {
-      this.subTab = 'feeds';
-      this.activeFeed = null;
-      this.filterQuery = '';
-      this.filterInputEl.value = '';
-      this.render();
-      this.listEl.scrollTop = 0;
-      this.handlers.onLayoutChanged();
-    });
     this.clearBtn.addEventListener('click', async () => {
-      if (this.subTab === 'recent') {
-        if (!this.overview.recentItems.length) return;
-        const ok = await showConfirm({
-          title: '清空单集缓存',
-          message: '确定清空全部已缓存的单集列表吗？订阅地址会保留，点击刷新可重新拉取。',
-          confirmText: '清空',
-        });
-        if (!ok) return;
-        try {
-          this.overview = await ipc.clearPodcastCache();
-          this.filterQuery = '';
-          this.filterInputEl.value = '';
-          this.render();
-          this.listEl.scrollTop = 0;
-          this.handlers.onLayoutChanged();
-          showToast('已清空单集缓存', 'info');
-        } catch (e) {
-          showToast(`清空缓存失败：${String(e)}`, 'error');
-        }
-      } else {
-        if (!this.overview.feeds.length) return;
-        const ok = await showConfirm({
-          title: '清空全部订阅',
-          message: `确定清空全部 ${this.overview.feeds.length} 个订阅地址及缓存吗？`,
-          confirmText: '清空',
-        });
-        if (!ok) return;
-        try {
-          this.overview = await ipc.clearPodcastFeeds();
-          this.activeFeed = null;
-          this.activeFeedEpisodes = [];
-          this.filterQuery = '';
-          this.filterInputEl.value = '';
-          this.render();
-          this.listEl.scrollTop = 0;
-          this.handlers.onLayoutChanged();
-          showToast('已清空全部订阅', 'info');
-        } catch (e) {
-          showToast(`清空订阅失败：${String(e)}`, 'error');
-        }
+      if (!this.overview.feeds.length) return;
+      const ok = await showConfirm({
+        title: '清空全部订阅',
+        message: `确定清空全部 ${this.overview.feeds.length} 个订阅地址及缓存吗？`,
+        confirmText: '清空',
+      });
+      if (!ok) return;
+      try {
+        this.overview = await ipc.clearPodcastFeeds();
+        this.activeFeed = null;
+        this.activeFeedEpisodes = [];
+        this.filterQuery = '';
+        this.filterInputEl.value = '';
+        this.render();
+        this.listEl.scrollTop = 0;
+        this.handlers.onLayoutChanged();
+        showToast('已清空全部订阅', 'info');
+      } catch (e) {
+        showToast(`清空订阅失败：${String(e)}`, 'error');
       }
     });
 
@@ -321,7 +291,6 @@ export class PodcastPane {
       this.overview = await ipc.subscribePodcastInput(raw);
       this.inputEl.value = '';
       this.activeFeed = null;
-      this.subTab = 'recent';
       this.render();
       this.listEl.scrollTop = 0;
       this.handlers.onLayoutChanged();
@@ -359,7 +328,6 @@ export class PodcastPane {
       const res = await ipc.importOpmlFeeds(selected);
       this.opmlCandidates = [];
       this.overview = res.overview;
-      this.subTab = 'feeds';
       this.activeFeed = null;
       this.render();
       this.listEl.scrollTop = 0;
@@ -384,7 +352,12 @@ export class PodcastPane {
       const res = await ipc.refreshPodcasts(feedId, force);
       this.overview = res.overview;
       if (this.activeFeed) {
-        this.activeFeedEpisodes = await ipc.getPodcastFeedEpisodes(this.activeFeed.id);
+        const activeId = this.activeFeed.id;
+        const updatedFeed = this.overview.feeds.find((f) => f.id === activeId);
+        if (updatedFeed && (updatedFeed.unreadCount || 0) > 0) {
+          this.overview = await ipc.markPodcastFeedRead(activeId);
+        }
+        this.activeFeedEpisodes = await ipc.getPodcastFeedEpisodes(activeId);
       }
       this.render();
       this.handlers.onLayoutChanged();
@@ -417,16 +390,16 @@ export class PodcastPane {
     this.feedBarEl.style.display = !inOpml && !!this.activeFeed ? 'flex' : 'none';
     this.opmlBarEl.style.display = inOpml ? 'flex' : 'none';
 
-    this.recentTabBtn.classList.toggle('rp-active', this.subTab === 'recent');
-    this.feedsTabBtn.classList.toggle('rp-active', this.subTab === 'feeds');
-    this.feedsTabBtn.textContent = `全部订阅 (${this.overview.feeds.length})`;
-    if (this.subTab === 'recent') {
-      this.clearBtn.title = '清空单集缓存';
-      this.clearBtn.disabled = this.overview.recentItems.length === 0;
+    this.countEl.textContent = `全部订阅 (${this.overview.feeds.length})`;
+    const totalUnread = this.overview.feeds.reduce((s, f) => s + (f.unreadCount || 0), 0);
+    if (totalUnread > 0) {
+      this.unreadTotalEl.textContent = `${totalUnread} 条更新`;
+      this.unreadTotalEl.style.display = 'inline-flex';
     } else {
-      this.clearBtn.title = '清空全部订阅';
-      this.clearBtn.disabled = this.overview.feeds.length === 0;
+      this.unreadTotalEl.style.display = 'none';
     }
+    this.clearBtn.title = '清空全部订阅';
+    this.clearBtn.disabled = this.overview.feeds.length === 0;
 
     this.listEl.textContent = '';
 
@@ -472,74 +445,92 @@ export class PodcastPane {
       return;
     }
 
-    if (this.subTab === 'feeds') {
-      this.filterWrapEl.style.display = 'none';
-      if (!this.overview.feeds.length) {
-        const s = document.createElement('div');
-        s.className = 'rp-status';
-        s.textContent = '暂无订阅：在上方粘贴 RSS / YouTube RSS / 小宇宙链接，或点 OPML 批量导入';
-        this.listEl.appendChild(s);
-        return;
-      }
-      const frag = document.createDocumentFragment();
-      for (const f of this.overview.feeds) {
-        const row = document.createElement('div');
-        row.className = 'rp-item';
-        row.title = `${f.title || f.feedUrl}\n${f.feedUrl}`;
-        const main = document.createElement('div');
-        main.className = 'rp-itemmain';
-        const t = document.createElement('div');
-        t.className = 'rp-itemtitle';
-        t.textContent = f.title || f.feedUrl;
-        const sub = document.createElement('div');
-        sub.className = 'rp-itemsub';
-        sub.textContent = [KIND_LABELS[f.kind] || 'RSS', `${f.itemCount} 条`]
-          .filter(Boolean)
-          .join(' · ');
-        main.appendChild(t);
-        main.appendChild(sub);
-
-        const delBtn = document.createElement('button');
-        delBtn.className = 'rp-itembtn rp-feed-del';
-        delBtn.type = 'button';
-        delBtn.innerHTML = ICON_TRASH;
-        delBtn.title = '删除该订阅';
-        delBtn.addEventListener('click', async (e) => {
-          e.stopPropagation();
-          const ok = await showConfirm({
-            title: '删除订阅',
-            message: `确定删除订阅「${f.title || f.feedUrl}」吗？`,
-            confirmText: '删除',
-          });
-          if (!ok) return;
-          try {
-            this.overview = await ipc.removePodcastFeed(f.id);
-            this.render();
-            this.handlers.onLayoutChanged();
-            showToast('已删除订阅', 'info');
-          } catch (err) {
-            showToast(`删除订阅失败：${String(err)}`, 'error');
-          }
-        });
-
-        row.appendChild(main);
-        row.appendChild(delBtn);
-        row.addEventListener('click', async () => {
-          this.activeFeed = f;
-          this.filterQuery = '';
-          this.filterInputEl.value = '';
-          this.activeFeedEpisodes = await ipc.getPodcastFeedEpisodes(f.id);
-          this.render();
-          this.listEl.scrollTop = 0;
-          this.handlers.onLayoutChanged();
-        });
-        frag.appendChild(row);
-      }
-      this.listEl.appendChild(frag);
+    this.filterWrapEl.style.display = 'none';
+    if (!this.overview.feeds.length) {
+      const s = document.createElement('div');
+      s.className = 'rp-status';
+      s.textContent = '暂无订阅：在上方粘贴 RSS / YouTube RSS / 小宇宙链接，或点 OPML 批量导入';
+      this.listEl.appendChild(s);
       return;
     }
+    const frag = document.createDocumentFragment();
+    for (const f of this.overview.feeds) {
+      const unread = f.unreadCount || 0;
+      const row = document.createElement('div');
+      row.className = 'rp-item rp-pod-feed-row' + (unread > 0 ? ' rp-pod-has-unread' : '');
+      row.title = `${f.title || f.feedUrl}\n${f.feedUrl}`;
 
-    this.renderEpisodeList(this.overview.recentItems, false);
+      if (unread > 0) {
+        const badge = document.createElement('span');
+        badge.className = 'rp-pod-badge';
+        badge.textContent = unread > 99 ? '99+' : String(unread);
+        badge.title = `有 ${unread} 条新更新`;
+        row.appendChild(badge);
+      }
+
+      const main = document.createElement('div');
+      main.className = 'rp-itemmain';
+      const t = document.createElement('div');
+      t.className = 'rp-itemtitle';
+      t.textContent = f.title || f.feedUrl;
+      const sub = document.createElement('div');
+      sub.className = 'rp-itemsub';
+      sub.textContent = [
+        KIND_LABELS[f.kind] || 'RSS',
+        `${f.itemCount} 条`,
+        formatRelativePubTs(f.latestPubTs),
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      main.appendChild(t);
+      main.appendChild(sub);
+
+      const delBtn = document.createElement('button');
+      delBtn.className = 'rp-itembtn rp-feed-del';
+      delBtn.type = 'button';
+      delBtn.innerHTML = ICON_TRASH;
+      delBtn.title = '删除该订阅';
+      delBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const ok = await showConfirm({
+          title: '删除订阅',
+          message: `确定删除订阅「${f.title || f.feedUrl}」吗？`,
+          confirmText: '删除',
+        });
+        if (!ok) return;
+        try {
+          this.overview = await ipc.removePodcastFeed(f.id);
+          this.render();
+          this.handlers.onLayoutChanged();
+          showToast('已删除订阅', 'info');
+        } catch (err) {
+          showToast(`删除订阅失败：${String(err)}`, 'error');
+        }
+      });
+
+      row.appendChild(main);
+      row.appendChild(delBtn);
+      row.addEventListener('click', async () => {
+        const hadUnread = (f.unreadCount || 0) > 0;
+        f.unreadCount = 0;
+        this.activeFeed = f;
+        this.filterQuery = '';
+        this.filterInputEl.value = '';
+        const [eps, updatedOverview] = await Promise.all([
+          ipc.getPodcastFeedEpisodes(f.id),
+          hadUnread ? ipc.markPodcastFeedRead(f.id).catch(() => null) : Promise.resolve(null),
+        ]);
+        if (updatedOverview) {
+          this.overview = updatedOverview;
+        }
+        this.activeFeedEpisodes = eps;
+        this.render();
+        this.listEl.scrollTop = 0;
+        this.handlers.onLayoutChanged();
+      });
+      frag.appendChild(row);
+    }
+    this.listEl.appendChild(frag);
   }
 
   private renderEpisodeList(eps: PodcastEpisodeItem[], injectFeedList: boolean): void {
