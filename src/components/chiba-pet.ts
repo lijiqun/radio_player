@@ -139,12 +139,6 @@ const PLAY_ACTIONS = [
 
 type TimePeriod = 'normal' | 'morning' | 'noon' | 'night';
 
-const TIME_BADGE_GLYPHS: Record<Exclude<TimePeriod, 'normal'>, string> = {
-  morning: '☀',
-  noon: '☕',
-  night: '☾',
-};
-
 function resolveTimePeriod(hour: number): TimePeriod {
   if (hour >= 6 && hour <= 9) return 'morning';
   if (hour >= 12 && hour <= 13) return 'noon';
@@ -222,7 +216,6 @@ export function buildChibaPetMarkup(): string {
 function buildFullRigMarkup(): string {
   return `
         <div class="chiba-backdrop" aria-hidden="true"></div>
-        <div class="pet-time-badge" aria-hidden="true"><span class="pet-time-glyph"></span></div>
         <!-- 1. 待机打盹态（3 层） -->
         <div class="rig-state rig-idle">
           <img class="rig-layer idle-main" src="${idleMainImg}" alt="柴音音打盹" draggable="false" />
@@ -449,8 +442,6 @@ export class ChibaPet {
   private easterEggsEnabled = true;
   private timePeriod: TimePeriod = 'normal';
   private timeCheckTimer: number | null = null;
-  private timeBadgeEl: HTMLElement | null = null;
-  private timeGlyphEl: HTMLElement | null = null;
   private lastHeadRubAt = 0;
   private headRubTimer: number | null = null;
 
@@ -482,8 +473,6 @@ export class ChibaPet {
       this.ringFg = this.fullRigHost.querySelector('#pet-ring-fg');
       this.ringDot = this.fullRigHost.querySelector('#pet-ring-dot');
       this.edgeBar = this.fullRigHost.querySelector('#edge-prog-bar');
-      this.timeBadgeEl = this.fullRigHost.querySelector('.pet-time-badge');
-      this.timeGlyphEl = this.fullRigHost.querySelector('.pet-time-glyph');
       this.fullRigMounted = true;
       this.setProgress(this.lastProgress);
     } else if (this.petStyle === 'mini' && this.fullRigMounted) {
@@ -499,8 +488,6 @@ export class ChibaPet {
       this.ringFg = null;
       this.ringDot = null;
       this.edgeBar = null;
-      this.timeBadgeEl = null;
-      this.timeGlyphEl = null;
       this.fullRigMounted = false;
     }
   }
@@ -562,8 +549,6 @@ export class ChibaPet {
     if (!active) {
       this.timePeriod = 'normal';
       this.stage.dataset.timePeriod = 'normal';
-      if (this.timeGlyphEl) this.timeGlyphEl.textContent = '';
-      if (this.timeBadgeEl) this.timeBadgeEl.style.display = 'none';
       if (this.timeCheckTimer !== null) {
         window.clearInterval(this.timeCheckTimer);
         this.timeCheckTimer = null;
@@ -574,15 +559,6 @@ export class ChibaPet {
     const period = resolveTimePeriod(new Date().getHours());
     this.timePeriod = period;
     this.stage.dataset.timePeriod = period;
-    if (this.timeGlyphEl && this.timeBadgeEl) {
-      if (period === 'normal') {
-        this.timeGlyphEl.textContent = '';
-        this.timeBadgeEl.style.display = 'none';
-      } else {
-        this.timeGlyphEl.textContent = TIME_BADGE_GLYPHS[period];
-        this.timeBadgeEl.style.display = '';
-      }
-    }
 
     if (this.timeCheckTimer === null) {
       this.timeCheckTimer = window.setInterval(() => {

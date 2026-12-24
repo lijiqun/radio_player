@@ -165,16 +165,17 @@ function measureDesiredPanelHeight(app: HTMLElement): number {
     for (const child of Array.from(card.children) as HTMLElement[]) {
       const chCs = window.getComputedStyle(child);
       if (chCs.display === 'none') continue;
+      const marginY = (parseFloat(chCs.marginTop) || 0) + (parseFloat(chCs.marginBottom) || 0);
       if (child.classList.contains('rp-list') || child.classList.contains('rp-settings')) {
         const maxH = parseFloat(chCs.maxHeight);
         cardContent +=
-          Number.isFinite(maxH) && maxH > 0
+          (Number.isFinite(maxH) && maxH > 0
             ? Math.min(child.scrollHeight, maxH)
-            : child.scrollHeight;
+            : child.scrollHeight) + marginY;
       } else if (child.classList.contains('rp-podcast-pane')) {
-        cardContent += Math.min(child.scrollHeight || 220, 390);
+        cardContent += Math.min(child.scrollHeight || 220, 390) + marginY;
       } else {
-        cardContent += child.getBoundingClientRect().height;
+        cardContent += child.getBoundingClientRect().height + marginY;
       }
     }
     total += gap + cardPadBorder + cardContent;

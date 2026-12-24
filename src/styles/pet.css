@@ -775,52 +775,9 @@ body {
   .chiba-stage[data-pet-style='full'][data-display='playing'] .play-tail,
   .chiba-stage[data-pet-style='full'][data-display='playing'] .play-notes,
   .chiba-stage[data-pet-style='full'][data-display='playing'] .play-props *,
-  .chiba-stage[data-pet-style='full'] .pet-time-badge,
   .chiba-stage[data-pet-style='full'].rp-head-rub .chiba-rig-wrap {
     animation: none !important;
   }
-}
-
-/* ── F13 大柴犬时段彩蛋浮标（仅 full 形态挂载，零外扩阴影） ── */
-.pet-time-badge {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  z-index: 6;
-  pointer-events: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 11px;
-  line-height: 1;
-  background: rgba(20, 24, 34, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  opacity: 0.92;
-  animation: timeBadgeFloat 4.2s ease-in-out infinite;
-}
-
-.chiba-stage[data-time-period='normal'] .pet-time-badge,
-.chiba-stage[data-preview='1'] .pet-time-badge,
-.chiba-stage[data-display='edge-peek'] .pet-time-badge {
-  display: none;
-}
-
-.chiba-stage[data-time-period='morning'] .pet-time-badge {
-  color: #ffd166;
-  border-color: rgba(255, 209, 102, 0.55);
-}
-
-.chiba-stage[data-time-period='noon'] .pet-time-badge {
-  color: #f3c69f;
-  border-color: rgba(243, 198, 159, 0.5);
-}
-
-.chiba-stage[data-time-period='night'] .pet-time-badge {
-  color: #b7d5ff;
-  border-color: rgba(183, 213, 255, 0.52);
 }
 
 .chiba-stage[data-pet-style='full'][data-time-period='night'][data-display='idle'] .idle-main {
@@ -913,18 +870,6 @@ body {
 
 .chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-cheer'] .prop-note-b {
   animation: burstNoteB 2.2s ease-out 0.18s forwards;
-}
-
-@keyframes timeBadgeFloat {
-  0%,
-  100% {
-    transform: translateY(0);
-    opacity: 0.84;
-  }
-  50% {
-    transform: translateY(-1.5px);
-    opacity: 1;
-  }
 }
 
 @keyframes nightBreathSoft {

@@ -222,7 +222,7 @@ export class SearchPanel {
             <button class="rp-pill-btn" data-val="off">关闭</button>
           </div>
         </div>
-        <div class="rp-set-row" title="大柴犬形态的清晨/午间/深夜时段彩蛋与摸头互动">
+        <div class="rp-set-row" title="大柴犬形态的深夜行为彩蛋与摸头互动">
           <span class="rp-set-label">大柴彩蛋</span>
           <div class="rp-set-pills" data-group="easter">
             <button class="rp-pill-btn" data-val="on">开启</button>

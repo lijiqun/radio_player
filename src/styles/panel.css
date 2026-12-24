@@ -776,11 +776,15 @@ body {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 3px;
-  margin: 4px 12px 2px;
+  margin: 6px 12px 0;
   padding: 2px;
   background: var(--ytj-bg-chip);
   border: 1px solid var(--ytj-border);
   border-radius: 6px;
+}
+
+.rp-local-searchwrap {
+  margin: 6px 12px 4px;
 }
 
 .rp-local-dirbar {
