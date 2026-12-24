@@ -1581,6 +1581,7 @@ pub async fn subscribe_podcast_input(
 
 #[tauri::command]
 pub async fn refresh_podcasts(
+    app: AppHandle,
     state: State<'_, AppState>,
     feed_id: Option<String>,
     force: bool,
@@ -1613,97 +1614,135 @@ pub async fn refresh_podcasts(
         });
     }
 
-    let outcomes =
-        crate::sources::podcast::refresh_feeds_concurrent(targets, proxy, force).await;
+    let (total, mut rx) =
+        crate::sources::podcast::spawn_refresh_feeds_stream(targets, proxy, force);
+    if total == 0 {
+        return Ok(crate::models::PodcastRefreshResult {
+            updated_feeds: 0,
+            failed_feeds: 0,
+            skipped_304: 0,
+            new_items: 0,
+            overview: build_podcast_overview(&all_feeds, &cache),
+        });
+    }
 
     let mut updated_feeds = 0usize;
     let mut failed_feeds = 0usize;
     let mut skipped_304 = 0usize;
     let mut new_items = 0usize;
-    let now = crate::sources::podcast::unix_now_secs();
-    let mut cache_dirty = false;
-    let mut state_dirty = false;
+    let mut done = 0usize;
 
-    let mut guard = state.persisted.lock().await;
-    for (fid, outcome) in outcomes {
-        match outcome {
-            Ok(None) => {
-                skipped_304 += 1;
-                if let Some(f) = guard.podcast_feeds.iter_mut().find(|x| x.id == fid) {
-                    f.last_fetched_at = now;
-                    state_dirty = true;
+    while let Some((fid, outcome)) = rx.recv().await {
+        done += 1;
+        let now = crate::sources::podcast::unix_now_secs();
+        let mut feed_new_count = 0usize;
+        let mut cache_dirty = false;
+
+        let overview = {
+            let mut guard = state.persisted.lock().await;
+            let mut state_dirty = false;
+            match outcome {
+                Ok(None) => {
+                    skipped_304 += 1;
+                    if let Some(f) = guard.podcast_feeds.iter_mut().find(|x| x.id == fid) {
+                        f.last_fetched_at = now;
+                        state_dirty = true;
+                    }
+                }
+                Ok(Some((new_feed, items))) => {
+                    let exists = guard.podcast_feeds.iter().any(|x| x.id == fid);
+                    if exists {
+                        let (merged, cnt, had_prev_cache) = {
+                            let existing_items =
+                                cache.feeds.get(&fid).map(|v| v.as_slice()).unwrap_or(&[]);
+                            let had_prev = !existing_items.is_empty();
+                            let (m, c) =
+                                crate::sources::podcast::merge_feed_episodes(existing_items, items);
+                            (m, c, had_prev)
+                        };
+                        feed_new_count = cnt;
+                        new_items += cnt;
+                        let merged_len = merged.len();
+                        let merged_latest_pub_ts = merged
+                            .iter()
+                            .map(|i| i.pub_ts)
+                            .max()
+                            .unwrap_or(new_feed.latest_pub_ts);
+                        if let Some(f) = guard.podcast_feeds.iter_mut().find(|x| x.id == fid) {
+                            let had_baseline = had_prev_cache || f.last_fetched_at > 0;
+                            f.title = if !new_feed.title.is_empty() {
+                                new_feed.title
+                            } else {
+                                f.title.clone()
+                            };
+                            f.kind = new_feed.kind;
+                            f.author = new_feed.author;
+                            if !new_feed.thumb.is_empty() {
+                                f.thumb = new_feed.thumb;
+                            }
+                            f.last_fetched_at = now;
+                            if new_feed.etag.is_some() {
+                                f.etag = new_feed.etag;
+                            }
+                            if new_feed.last_modified.is_some() {
+                                f.last_modified = new_feed.last_modified;
+                            }
+                            f.latest_pub_ts = merged_latest_pub_ts;
+                            f.item_count = merged_len;
+                            f.unread_count = crate::sources::podcast::compute_updated_unread_count(
+                                f.unread_count,
+                                had_baseline,
+                                cnt,
+                                merged_len,
+                            );
+                            state_dirty = true;
+                        }
+                        cache.feeds.insert(fid.clone(), merged);
+                        cache_dirty = true;
+                        updated_feeds += 1;
+                    }
+                }
+                Err(e) => {
+                    failed_feeds += 1;
+                    crate::diag::log("podcast", &format!("refresh failed feed={}: {}", fid, e));
                 }
             }
-            Ok(Some((new_feed, items))) => {
-                let (merged, feed_new_count, had_prev_cache) = {
-                    let existing_items = cache.feeds.get(&fid).map(|v| v.as_slice()).unwrap_or(&[]);
-                    let had_prev = !existing_items.is_empty();
-                    let (m, cnt) =
-                        crate::sources::podcast::merge_feed_episodes(existing_items, items);
-                    (m, cnt, had_prev)
-                };
-                new_items += feed_new_count;
-                let merged_len = merged.len();
-                let merged_latest_pub_ts = merged
-                    .iter()
-                    .map(|i| i.pub_ts)
-                    .max()
-                    .unwrap_or(new_feed.latest_pub_ts);
-                if let Some(f) = guard.podcast_feeds.iter_mut().find(|x| x.id == fid) {
-                    let had_baseline = had_prev_cache || f.last_fetched_at > 0;
-                    f.title = if !new_feed.title.is_empty() { new_feed.title } else { f.title.clone() };
-                    f.kind = new_feed.kind;
-                    f.author = new_feed.author;
-                    if !new_feed.thumb.is_empty() {
-                        f.thumb = new_feed.thumb;
-                    }
-                    f.last_fetched_at = now;
-                    if new_feed.etag.is_some() {
-                        f.etag = new_feed.etag;
-                    }
-                    if new_feed.last_modified.is_some() {
-                        f.last_modified = new_feed.last_modified;
-                    }
-                    f.latest_pub_ts = merged_latest_pub_ts;
-                    f.item_count = merged_len;
-                    f.unread_count = crate::sources::podcast::compute_updated_unread_count(
-                        f.unread_count,
-                        had_baseline,
-                        feed_new_count,
-                        merged_len,
-                    );
-                    state_dirty = true;
-                }
-                cache.feeds.insert(fid, merged);
-                cache_dirty = true;
-                updated_feeds += 1;
+            if state_dirty {
+                let _ = storage::save_state_atomic(&state.state_path, &guard);
             }
-            Err(e) => {
-                failed_feeds += 1;
-                crate::diag::log("podcast", &format!("refresh failed feed={}: {}", fid, e));
-            }
+            build_podcast_overview(&guard.podcast_feeds, &cache)
+        };
+
+        if cache_dirty {
+            let dir_save = state.app_data_dir.clone();
+            let cache_snap = cache.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                crate::sources::podcast::save_cache_atomic(&dir_save, &cache_snap)
+            })
+            .await;
         }
-    }
-    if state_dirty {
-        let _ = storage::save_state_atomic(&state.state_path, &guard);
-    }
-    let overview = build_podcast_overview(&guard.podcast_feeds, &cache);
-    drop(guard);
 
-    if cache_dirty {
-        let dir2 = state.app_data_dir.clone();
-        let _ = tokio::task::spawn_blocking(move || {
-            crate::sources::podcast::save_cache_atomic(&dir2, &cache)
-        })
-        .await;
+        let _ = app.emit(
+            "podcast:refresh-progress",
+            &crate::models::PodcastRefreshProgress {
+                feed_id: fid,
+                done,
+                total,
+                new_items: feed_new_count,
+                overview,
+            },
+        );
     }
+
+    let final_feeds = state.persisted.lock().await.podcast_feeds.clone();
+    let final_overview = build_podcast_overview(&final_feeds, &cache);
 
     Ok(crate::models::PodcastRefreshResult {
         updated_feeds,
         failed_feeds,
         skipped_304,
         new_items,
-        overview,
+        overview: final_overview,
     })
 }
 
@@ -1838,6 +1877,7 @@ pub async fn pick_opml_file(
 
 #[tauri::command]
 pub async fn import_opml_feeds(
+    app: AppHandle,
     state: State<'_, AppState>,
     items: Vec<crate::models::OpmlCandidate>,
 ) -> Result<crate::models::PodcastRefreshResult, String> {
@@ -1893,7 +1933,7 @@ pub async fn import_opml_feeds(
         });
     }
 
-    refresh_podcasts(state, None, true).await
+    refresh_podcasts(app, state, None, true).await
 }
 
 #[tauri::command]

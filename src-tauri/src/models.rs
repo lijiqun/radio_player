@@ -174,6 +174,16 @@ pub struct PodcastRefreshResult {
     pub overview: PodcastOverview,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PodcastRefreshProgress {
+    pub feed_id: String,
+    pub done: usize,
+    pub total: usize,
+    pub new_items: usize,
+    pub overview: PodcastOverview,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Chapter {
     pub t: u64,

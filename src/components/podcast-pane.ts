@@ -1,9 +1,11 @@
+import { listen } from '@tauri-apps/api/event';
 import type {
   Chapter,
   OpmlCandidate,
   PodcastEpisodeItem,
   PodcastFeed,
   PodcastOverview,
+  PodcastRefreshProgress,
   RowState,
   Track,
 } from '../types/models';
@@ -71,6 +73,7 @@ export class PodcastPane {
   private subrowEl: HTMLElement;
   private countEl: HTMLElement;
   private unreadTotalEl: HTMLElement;
+  private progressEl: HTMLElement;
   private clearBtn: HTMLButtonElement;
   private feedBarEl: HTMLElement;
   private feedBarTitleEl: HTMLElement;
@@ -98,6 +101,8 @@ export class PodcastPane {
   private epTotalPages = 1;
   private loadedOnce = false;
   private refreshing = false;
+  private refreshDone = 0;
+  private refreshTotal = 0;
 
   constructor(handlers: PodcastPaneHandlers) {
     this.handlers = handlers;
@@ -114,6 +119,7 @@ export class PodcastPane {
         <div class="rp-pod-summary">
           <span class="rp-pod-count">全部订阅 (0)</span>
           <span class="rp-pod-unread-total" style="display:none"></span>
+          <span class="rp-pod-progress" style="display:none"></span>
         </div>
         <button class="rp-btn rp-pod-clear" type="button" title="清空全部订阅">${ICON_TRASH}</button>
       </div>
@@ -151,6 +157,7 @@ export class PodcastPane {
     this.subrowEl = this.el.querySelector('.rp-pod-subrow')!;
     this.countEl = this.el.querySelector('.rp-pod-count')!;
     this.unreadTotalEl = this.el.querySelector('.rp-pod-unread-total')!;
+    this.progressEl = this.el.querySelector('.rp-pod-progress')!;
     this.clearBtn = this.el.querySelector('.rp-pod-clear')!;
     this.feedBarEl = this.el.querySelector('.rp-pod-feedbar')!;
     this.feedBarTitleEl = this.el.querySelector('.rp-pod-feedtitle')!;
@@ -169,6 +176,36 @@ export class PodcastPane {
     this.pagerLastBtn = this.el.querySelector('.rp-pod-last')!;
 
     this.bindEvents();
+    void listen<PodcastRefreshProgress>('podcast:refresh-progress', (ev) => {
+      const p = ev.payload;
+      if (!p) return;
+      this.overview = p.overview;
+      this.refreshDone = p.done;
+      this.refreshTotal = p.total;
+      if (this.activeFeed && this.activeFeed.id === p.feedId) {
+        const activeId = this.activeFeed.id;
+        void (async () => {
+          const updatedFeed = this.overview.feeds.find((f) => f.id === activeId);
+          if (updatedFeed && (updatedFeed.unreadCount || 0) > 0) {
+            try {
+              this.overview = await ipc.markPodcastFeedRead(activeId);
+            } catch {
+              // ignore
+            }
+          }
+          try {
+            this.activeFeedEpisodes = await ipc.getPodcastFeedEpisodes(activeId);
+          } catch {
+            // ignore
+          }
+          this.render();
+          this.handlers.onLayoutChanged();
+        })();
+        return;
+      }
+      this.render();
+      this.handlers.onLayoutChanged();
+    });
   }
 
   private bindEvents(): void {
@@ -414,8 +451,11 @@ export class PodcastPane {
       if (force) showToast(`刷新失败：${String(e)}`, 'error');
     } finally {
       this.refreshing = false;
+      this.refreshDone = 0;
+      this.refreshTotal = 0;
       this.refreshBtn.innerHTML = ICON_REPEAT_ALL;
       this.refreshBtn.disabled = false;
+      this.render();
     }
   }
 
@@ -436,6 +476,12 @@ export class PodcastPane {
       this.unreadTotalEl.style.display = 'inline-flex';
     } else {
       this.unreadTotalEl.style.display = 'none';
+    }
+    if (this.refreshing && this.refreshTotal > 0) {
+      this.progressEl.textContent = `更新中 ${this.refreshDone}/${this.refreshTotal}`;
+      this.progressEl.style.display = 'inline-flex';
+    } else {
+      this.progressEl.style.display = 'none';
     }
     this.clearBtn.title = '清空全部订阅';
     this.clearBtn.disabled = this.overview.feeds.length === 0;

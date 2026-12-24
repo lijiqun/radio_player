@@ -2,6 +2,14 @@
 
 All notable changes to **柴音音 (`radio_player`)** are documented in this file.
 
+## [1.4.12] - 2026-12-24
+
+### Performance
+- **播客 RSS 订阅升级为异步流式逐个实时更新**：
+  - 将并发数从 `3` 提升至 `5`，新增 `spawn_refresh_feeds_stream`（含冷却过滤单元测试）与 `podcast:refresh-progress` 事件；每完成 1 个订阅立即合并历史缓存、落盘并推送最新 `overview`，不再等全部订阅跑完才显示更新。
+  - 前端摘要栏新增 `更新中 done/total` 进度提示，实时刷新角标与排序且不重置滚动位置；若当前正查看正在刷新的订阅，单集列表也会即时更新并自动清除未读数。
+  - RSS 抓取改为复用池化 HTTP 客户端（直连 `3s` 建连 / `10s` 总超时，代理 `5s` 建连 / `12s` 总超时），去掉直连失败切代理后的多余慢重试。
+
 ## [1.4.11] - 2026-12-24
 
 ### Performance

@@ -118,6 +118,14 @@ export interface PodcastRefreshResult {
   overview: PodcastOverview;
 }
 
+export interface PodcastRefreshProgress {
+  feedId: string;
+  done: number;
+  total: number;
+  newItems: number;
+  overview: PodcastOverview;
+}
+
 export interface VideoDetail {
   videoId: string;
   chapters: Chapter[];

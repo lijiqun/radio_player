@@ -1,5 +1,5 @@
 use crate::models::{Chapter, OpmlCandidate, PodcastEpisodeItem, PodcastFeed};
-use crate::youtube::client::build_http_client;
+use crate::youtube::client::build_http_client_with_connect_timeout;
 use once_cell::sync::Lazy;
 use regex::Regex;
 use roxmltree::{Document, Node};
@@ -8,9 +8,37 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::Semaphore;
+
+static DIRECT_PODCAST_CLIENT: Lazy<reqwest::Client> = Lazy::new(|| {
+    build_http_client_with_connect_timeout(None, 3, 10)
+        .unwrap_or_else(|_| reqwest::Client::new())
+});
+static PROXY_PODCAST_CLIENTS: Lazy<StdMutex<HashMap<String, reqwest::Client>>> =
+    Lazy::new(|| StdMutex::new(HashMap::new()));
+
+fn get_pooled_podcast_client(proxy: Option<&str>) -> Result<reqwest::Client, String> {
+    let Some(p) = proxy else {
+        return Ok(DIRECT_PODCAST_CLIENT.clone());
+    };
+    {
+        if let Ok(guard) = PROXY_PODCAST_CLIENTS.lock() {
+            if let Some(c) = guard.get(p) {
+                return Ok(c.clone());
+            }
+        }
+    }
+    let built = build_http_client_with_connect_timeout(Some(p), 5, 12)?;
+    if let Ok(mut guard) = PROXY_PODCAST_CLIENTS.lock() {
+        if guard.len() >= 8 {
+            guard.clear();
+        }
+        guard.insert(p.to_string(), built.clone());
+    }
+    Ok(built)
+}
 
 pub const MAX_EPISODES_PER_FEED: usize = 100;
 pub const MAX_CACHED_EPISODES_PER_FEED: usize = 2000;
@@ -807,7 +835,7 @@ async fn send_fetch_once(
     etag: Option<&str>,
     last_modified: Option<&str>,
 ) -> Result<FetchResult, String> {
-    let client = build_http_client(proxy, 18)?;
+    let client = get_pooled_podcast_client(proxy)?;
     let mut req = client
         .get(url)
         .header("Accept", "application/rss+xml, application/atom+xml, application/xml, text/xml, text/html;q=0.9, */*;q=0.8");
@@ -866,7 +894,15 @@ pub async fn fetch_text_smart(
     let first_err = if prefer_proxy {
         match send_fetch_once(url, fallback_proxy, etag, last_modified).await {
             Ok(res) => return Ok(res),
-            Err(e) => e,
+            Err(e) => {
+                if is_transient_fetch_error(&e) {
+                    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                    if let Ok(res) = send_fetch_once(url, fallback_proxy, etag, last_modified).await {
+                        return Ok(res);
+                    }
+                }
+                e
+            }
         }
     } else {
         match send_fetch_once(url, None, etag, last_modified).await {
@@ -878,19 +914,17 @@ pub async fn fetch_text_smart(
                         Err(_) => direct_err,
                     }
                 } else {
+                    if is_transient_fetch_error(&direct_err) {
+                        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                        if let Ok(res) = send_fetch_once(url, None, etag, last_modified).await {
+                            return Ok(res);
+                        }
+                    }
                     direct_err
                 }
             }
         }
     };
-
-    if is_transient_fetch_error(&first_err) {
-        tokio::time::sleep(std::time::Duration::from_millis(350)).await;
-        let retry_proxy = if prefer_proxy { fallback_proxy } else { None };
-        if let Ok(res) = send_fetch_once(url, retry_proxy, etag, last_modified).await {
-            return Ok(res);
-        }
-    }
     Err(first_err)
 }
 
@@ -1285,21 +1319,31 @@ pub fn repair_track(track: &mut crate::models::Track) -> bool {
     false
 }
 
-pub async fn refresh_feeds_concurrent(
+pub type FeedRefreshOutcome = (
+    String,
+    Result<Option<(PodcastFeed, Vec<PodcastEpisodeItem>)>, String>,
+);
+
+pub fn spawn_refresh_feeds_stream(
     feeds: Vec<PodcastFeed>,
     fallback_proxy: Option<String>,
     force: bool,
-) -> Vec<(String, Result<Option<(PodcastFeed, Vec<PodcastEpisodeItem>)>, String>)> {
+) -> (usize, tokio::sync::mpsc::UnboundedReceiver<FeedRefreshOutcome>) {
     let now = unix_now_secs();
-    let sem = Arc::new(Semaphore::new(3));
-    let mut handles = Vec::new();
-    for f in feeds {
-        if !force && f.last_fetched_at > 0 && now.saturating_sub(f.last_fetched_at) < REFRESH_COOLDOWN_SECS {
-            continue;
-        }
+    let targets: Vec<PodcastFeed> = feeds
+        .into_iter()
+        .filter(|f| {
+            force || f.last_fetched_at == 0 || now.saturating_sub(f.last_fetched_at) >= REFRESH_COOLDOWN_SECS
+        })
+        .collect();
+    let total = targets.len();
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let sem = Arc::new(Semaphore::new(5));
+    for f in targets {
         let s = sem.clone();
         let p = fallback_proxy.clone();
-        handles.push(tokio::spawn(async move {
+        let tx_c = tx.clone();
+        tokio::spawn(async move {
             let _permit = s.acquire().await;
             let res = fetch_and_parse_feed(
                 &f.feed_url,
@@ -1309,14 +1353,23 @@ pub async fn refresh_feeds_concurrent(
                 f.last_modified.as_deref(),
             )
             .await;
-            (f.id, res)
-        }));
+            let _ = tx_c.send((f.id, res));
+        });
     }
+    drop(tx);
+    (total, rx)
+}
+
+#[allow(dead_code)]
+pub async fn refresh_feeds_concurrent(
+    feeds: Vec<PodcastFeed>,
+    fallback_proxy: Option<String>,
+    force: bool,
+) -> Vec<FeedRefreshOutcome> {
+    let (_, mut rx) = spawn_refresh_feeds_stream(feeds, fallback_proxy, force);
     let mut results = Vec::new();
-    for h in handles {
-        if let Ok(pair) = h.await {
-            results.push(pair);
-        }
+    while let Some(pair) = rx.recv().await {
+        results.push(pair);
     }
     results
 }
@@ -1622,5 +1675,27 @@ mod tests {
         assert_eq!(merged.first().unwrap().video_id, "ep:16");
         assert_eq!(merged.last().unwrap().video_id, "ep:1");
         assert!(merged.windows(2).all(|w| w[0].pub_ts >= w[1].pub_ts));
+    }
+
+    #[tokio::test]
+    async fn podcast_refresh_stream_filters_cooldown_when_not_forced() {
+        let now = unix_now_secs();
+        let recent_feed = PodcastFeed {
+            id: "feed:recent".to_string(),
+            title: "Recent".to_string(),
+            feed_url: "https://example.com/recent.xml".to_string(),
+            kind: "rss".to_string(),
+            author: String::new(),
+            thumb: String::new(),
+            last_fetched_at: now,
+            etag: None,
+            last_modified: None,
+            latest_pub_ts: now,
+            item_count: 1,
+            unread_count: 0,
+        };
+        let (total, mut rx) = spawn_refresh_feeds_stream(vec![recent_feed], None, false);
+        assert_eq!(total, 0);
+        assert!(rx.recv().await.is_none());
     }
 }
