@@ -187,54 +187,52 @@ export class SearchPanel {
       <div class="rp-settings">
         <div class="rp-set-title">
           <span>桌面设置</span>
-          <button class="rp-mini-btn rp-clear-prog" title="清空全部断点进度">清空进度</button>
+          <button class="rp-set-ghost-btn rp-clear-prog" type="button" title="清空全部断点进度">清空进度</button>
         </div>
         <div class="rp-set-row">
           <span class="rp-set-label">代理(YT)</span>
-          <div class="rp-set-pills" data-group="proxy">
-            <button class="rp-pill-btn" data-val="system">系统</button>
-            <button class="rp-pill-btn" data-val="custom">自定义</button>
-            <button class="rp-pill-btn" data-val="direct">直连</button>
+          <div class="rp-set-seg" data-group="proxy">
+            <button class="rp-seg-btn" type="button" data-val="system">系统</button>
+            <button class="rp-seg-btn" type="button" data-val="custom">自定义</button>
+            <button class="rp-seg-btn" type="button" data-val="direct">直连</button>
           </div>
         </div>
         <div class="rp-set-row rp-custom-proxy-row">
           <span class="rp-set-label">代理地址</span>
           <input class="rp-input rp-proxy-in" type="text" placeholder="http://127.0.0.1:7890" />
-          <button class="rp-mini-btn rp-proxy-test">测速</button>
+          <button class="rp-mini-btn rp-proxy-test" type="button">测速</button>
         </div>
-        <div class="rp-set-row" title="开启后在 Windows 锁屏和音量浮层显示播放信息并响应媒体键">
+        <div class="rp-set-sep" role="separator"></div>
+        <div class="rp-set-row rp-set-toggle-row" data-toggle="smtc" title="开启后在 Windows 锁屏和音量浮层显示播放信息并响应媒体键">
           <span class="rp-set-label">锁屏媒体</span>
-          <div class="rp-set-pills" data-group="smtc">
-            <button class="rp-pill-btn" data-val="off">隐藏</button>
-            <button class="rp-pill-btn" data-val="on">显示</button>
-          </div>
+          <button class="rp-switch" type="button" role="switch" aria-checked="false" data-setting="smtc" aria-label="锁屏媒体">
+            <span class="rp-switch-knob"></span>
+          </button>
         </div>
-        <div class="rp-set-row" title="使用 Web Audio 软压限平滑不同视频响度差（对 B站纯音频等直连流生效）">
+        <div class="rp-set-row rp-set-toggle-row" data-toggle="loudness" title="使用 Web Audio 软压限平滑不同视频响度差（对 B站纯音频等直连流生效）">
           <span class="rp-set-label">响度均衡</span>
-          <div class="rp-set-pills" data-group="loudness">
-            <button class="rp-pill-btn" data-val="on">开启</button>
-            <button class="rp-pill-btn" data-val="off">关闭</button>
-          </div>
+          <button class="rp-switch" type="button" role="switch" aria-checked="true" data-setting="loudness" aria-label="响度均衡">
+            <span class="rp-switch-knob"></span>
+          </button>
         </div>
-        <div class="rp-set-row" title="切歌、播放与暂停时执行 0.5 秒平滑音量淡入淡出">
+        <div class="rp-set-row rp-set-toggle-row" data-toggle="fade" title="切歌、播放与暂停时执行 0.5 秒平滑音量淡入淡出">
           <span class="rp-set-label">淡入淡出</span>
-          <div class="rp-set-pills" data-group="fade">
-            <button class="rp-pill-btn" data-val="on">开启</button>
-            <button class="rp-pill-btn" data-val="off">关闭</button>
-          </div>
+          <button class="rp-switch" type="button" role="switch" aria-checked="true" data-setting="fade" aria-label="淡入淡出">
+            <span class="rp-switch-knob"></span>
+          </button>
         </div>
-        <div class="rp-set-row" title="大柴犬形态的深夜行为彩蛋与摸头互动">
+        <div class="rp-set-row rp-set-toggle-row" data-toggle="easter" title="大柴犬形态的深夜行为彩蛋与摸头互动">
           <span class="rp-set-label">大柴彩蛋</span>
-          <div class="rp-set-pills" data-group="easter">
-            <button class="rp-pill-btn" data-val="on">开启</button>
-            <button class="rp-pill-btn" data-val="off">关闭</button>
-          </div>
+          <button class="rp-switch" type="button" role="switch" aria-checked="true" data-setting="easter" aria-label="大柴彩蛋">
+            <span class="rp-switch-knob"></span>
+          </button>
         </div>
+        <div class="rp-set-sep" role="separator"></div>
         <div class="rp-set-row">
           <span class="rp-set-label">账号登录</span>
-          <div class="rp-login-btns">
-            <button class="rp-mini-btn rp-bili-login">哔哩哔哩</button>
-            <button class="rp-mini-btn rp-yt-login">YouTube</button>
+          <div class="rp-set-actions rp-login-btns">
+            <button class="rp-mini-btn rp-bili-login" type="button">哔哩哔哩</button>
+            <button class="rp-mini-btn rp-yt-login" type="button">YouTube</button>
           </div>
         </div>
         <div class="rp-set-row">
@@ -243,13 +241,17 @@ export class SearchPanel {
         </div>
         <div class="rp-set-row">
           <span class="rp-set-label">本地备份</span>
-          <button class="rp-mini-btn rp-exp-btn">导出</button>
-          <button class="rp-mini-btn rp-imp-btn">导入</button>
+          <div class="rp-set-actions">
+            <button class="rp-mini-btn rp-exp-btn" type="button">导出</button>
+            <button class="rp-mini-btn rp-imp-btn" type="button">导入</button>
+          </div>
           <input class="rp-imp-file" type="file" accept=".json" style="display:none" />
         </div>
         <div class="rp-set-row">
           <span class="rp-set-label">诊断日志</span>
-          <button class="rp-mini-btn rp-open-data-dir" type="button">打开日志目录</button>
+          <div class="rp-set-actions">
+            <button class="rp-mini-btn rp-open-data-dir" type="button">打开日志目录</button>
+          </div>
         </div>
       </div>
     `;
@@ -569,43 +571,38 @@ export class SearchPanel {
     });
 
     // 设置抽屉交互
-    this.settingsEl.querySelectorAll<HTMLButtonElement>('[data-group="proxy"] .rp-pill-btn').forEach((btn) => {
+    this.settingsEl.querySelectorAll<HTMLButtonElement>('[data-group="proxy"] .rp-seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const val = btn.dataset.val as ProxyMode;
         this.handlers.onSaveSettingsPartial({ proxyMode: val });
         this.syncSettingsUI();
       });
     });
-    this.settingsEl.querySelectorAll<HTMLButtonElement>('[data-group="smtc"] .rp-pill-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const next = btn.dataset.val === 'on';
-        this.handlers.onSaveSettingsPartial({ enableSmtc: next });
-        this.syncSettingsUI();
-        showToast(next ? '已开启锁屏与音量浮层媒体显示' : '已隐藏锁屏与音量浮层媒体信息', 'info');
-      });
-    });
-    this.settingsEl.querySelectorAll<HTMLButtonElement>('[data-group="loudness"] .rp-pill-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const next = btn.dataset.val === 'on';
-        this.handlers.onSaveSettingsPartial({ enableLoudnessNorm: next });
-        this.syncSettingsUI();
-        showToast(next ? '已开启软响度均衡（直连流生效）' : '已关闭软响度均衡', 'info');
-      });
-    });
-    this.settingsEl.querySelectorAll<HTMLButtonElement>('[data-group="fade"] .rp-pill-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const next = btn.dataset.val === 'on';
-        this.handlers.onSaveSettingsPartial({ enableAudioFade: next });
-        this.syncSettingsUI();
-        showToast(next ? '已开启 0.5s 淡入淡出' : '已关闭淡入淡出', 'info');
-      });
-    });
-    this.settingsEl.querySelectorAll<HTMLButtonElement>('[data-group="easter"] .rp-pill-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const next = btn.dataset.val === 'on';
-        this.handlers.onSaveSettingsPartial({ enablePetEasterEggs: next });
-        this.syncSettingsUI();
-        showToast(next ? '已开启大柴犬时段彩蛋与摸头互动' : '已关闭大柴犬彩蛋与摸头互动', 'info');
+    this.settingsEl.querySelectorAll<HTMLElement>('.rp-set-toggle-row').forEach((row) => {
+      row.addEventListener('click', () => {
+        const key = row.dataset.toggle;
+        const cur = this.handlers.getSettingsState();
+        if (key === 'smtc') {
+          const next = !cur.enableSmtc;
+          this.handlers.onSaveSettingsPartial({ enableSmtc: next });
+          this.syncSettingsUI();
+          showToast(next ? '已开启锁屏与音量浮层媒体显示' : '已隐藏锁屏与音量浮层媒体信息', 'info');
+        } else if (key === 'loudness') {
+          const next = !cur.enableLoudnessNorm;
+          this.handlers.onSaveSettingsPartial({ enableLoudnessNorm: next });
+          this.syncSettingsUI();
+          showToast(next ? '已开启软响度均衡（直连流生效）' : '已关闭软响度均衡', 'info');
+        } else if (key === 'fade') {
+          const next = !cur.enableAudioFade;
+          this.handlers.onSaveSettingsPartial({ enableAudioFade: next });
+          this.syncSettingsUI();
+          showToast(next ? '已开启 0.5s 淡入淡出' : '已关闭淡入淡出', 'info');
+        } else if (key === 'easter') {
+          const next = !cur.enablePetEasterEggs;
+          this.handlers.onSaveSettingsPartial({ enablePetEasterEggs: next });
+          this.syncSettingsUI();
+          showToast(next ? '已开启大柴犬时段彩蛋与摸头互动' : '已关闭大柴犬彩蛋与摸头互动', 'info');
+        }
       });
     });
     this.proxyInputEl.addEventListener('change', () => {
@@ -728,24 +725,19 @@ export class SearchPanel {
 
   syncSettingsUI(): void {
     const cur = this.handlers.getSettingsState();
-    this.settingsEl.querySelectorAll<HTMLButtonElement>('[data-group="proxy"] .rp-pill-btn').forEach((b) => {
+    this.settingsEl.querySelectorAll<HTMLButtonElement>('[data-group="proxy"] .rp-seg-btn').forEach((b) => {
       b.classList.toggle('rp-active', b.dataset.val === cur.proxyMode);
     });
-    this.settingsEl.querySelectorAll<HTMLButtonElement>('[data-group="smtc"] .rp-pill-btn').forEach((b) => {
-      const val = cur.enableSmtc ? 'on' : 'off';
-      b.classList.toggle('rp-active', b.dataset.val === val);
-    });
-    this.settingsEl.querySelectorAll<HTMLButtonElement>('[data-group="loudness"] .rp-pill-btn').forEach((b) => {
-      const val = cur.enableLoudnessNorm ? 'on' : 'off';
-      b.classList.toggle('rp-active', b.dataset.val === val);
-    });
-    this.settingsEl.querySelectorAll<HTMLButtonElement>('[data-group="fade"] .rp-pill-btn').forEach((b) => {
-      const val = cur.enableAudioFade ? 'on' : 'off';
-      b.classList.toggle('rp-active', b.dataset.val === val);
-    });
-    this.settingsEl.querySelectorAll<HTMLButtonElement>('[data-group="easter"] .rp-pill-btn').forEach((b) => {
-      const val = cur.enablePetEasterEggs ? 'on' : 'off';
-      b.classList.toggle('rp-active', b.dataset.val === val);
+    const switchMap: Record<string, boolean> = {
+      smtc: !!cur.enableSmtc,
+      loudness: !!cur.enableLoudnessNorm,
+      fade: !!cur.enableAudioFade,
+      easter: !!cur.enablePetEasterEggs,
+    };
+    this.settingsEl.querySelectorAll<HTMLButtonElement>('.rp-switch[data-setting]').forEach((sw) => {
+      const on = !!switchMap[sw.dataset.setting || ''];
+      sw.classList.toggle('is-on', on);
+      sw.setAttribute('aria-checked', on ? 'true' : 'false');
     });
     this.proxyInputEl.value = cur.customProxy;
     this.apiInputEl.value = cur.apiKey;

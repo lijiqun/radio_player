@@ -763,7 +763,7 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 4px 8px;
+  padding: 0 8px;
 }
 
 .rp-local-clear {
@@ -854,7 +854,7 @@ body {
 }
 
 .rp-pod-in {
-  height: 28px;
+  height: 26px;
   font-size: 12px;
   padding: 0 7px;
 }
@@ -904,8 +904,9 @@ body {
 }
 
 .rp-pod-subtab.rp-active {
-  background: var(--ytj-accent);
-  color: #fff;
+  background: color-mix(in srgb, var(--ytj-accent) 20%, transparent);
+  color: var(--ytj-accent-tx);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ytj-accent) 44%, transparent);
   font-weight: 600;
 }
 
@@ -978,15 +979,18 @@ body {
 }
 
 .rp-src-opt.rp-active {
-  background: var(--ytj-accent);
-  color: #fff;
-  font-weight: 500;
+  background: color-mix(in srgb, var(--ytj-accent) 20%, transparent);
+  color: var(--ytj-accent-tx);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ytj-accent) 44%, transparent);
+  font-weight: 600;
 }
 
+.rp-set-actions,
 .rp-login-btns {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
+  margin-left: auto;
 }
 
 .rp-searchwrap {
@@ -1131,8 +1135,9 @@ body {
 }
 
 .rp-sort-opt.rp-active {
-  background: var(--ytj-accent);
-  color: #fff;
+  background: color-mix(in srgb, var(--ytj-accent) 20%, transparent);
+  color: var(--ytj-accent-tx);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ytj-accent) 44%, transparent);
   font-weight: 600;
 }
 
@@ -1305,8 +1310,9 @@ body {
 }
 
 .rp-fav-tab.rp-active {
-  background: var(--ytj-accent);
-  color: #fff;
+  background: color-mix(in srgb, var(--ytj-accent) 20%, transparent);
+  color: var(--ytj-accent-tx);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ytj-accent) 44%, transparent);
   font-weight: 600;
 }
 
@@ -1524,8 +1530,8 @@ body {
 .rp-settings {
   display: none;
   flex-direction: column;
-  gap: 9px;
-  padding: 11px 12px 12px;
+  gap: 6px;
+  padding: 10px 12px 12px;
   border-top: 1px solid var(--ytj-border);
   background: var(--ytj-surface-sub);
   font-size: 13px;
@@ -1543,45 +1549,141 @@ body {
   justify-content: space-between;
   font-weight: 600;
   color: var(--ytj-fg-soft);
+  padding-bottom: 2px;
+}
+
+.rp-set-sep {
+  height: 1px;
+  margin: 3px 0;
+  background: var(--ytj-border);
+  opacity: 0.75;
 }
 
 .rp-set-row {
+  min-height: 26px;
   display: flex;
   align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: nowrap;
 }
 
 .rp-set-label {
-  flex: 0 0 66px;
+  flex: 0 0 64px;
   color: var(--ytj-muted);
   font-size: 12.5px;
 }
 
-.rp-set-pills {
-  display: inline-flex;
-  flex: 1 1 auto;
-  gap: 4px;
-}
-
-.rp-pill-btn {
-  flex: 1 1 auto;
-  border: 1px solid var(--ytj-border-strong);
-  background: var(--ytj-bg-chip);
-  color: var(--ytj-fg-soft);
-  border-radius: 5px;
-  padding: 4px 6px;
-  font-size: 12px;
+.rp-set-toggle-row {
+  margin: 0 -6px;
+  padding: 2px 6px;
+  border-radius: 6px;
   cursor: pointer;
-  font-family: inherit;
-  white-space: nowrap;
+  transition: background 0.14s ease;
 }
 
-.rp-pill-btn.rp-active {
-  background: var(--ytj-accent);
-  border-color: var(--ytj-accent);
-  color: #fff;
+.rp-set-toggle-row:hover {
+  background: var(--ytj-bg-hover);
+}
+
+.rp-set-toggle-row .rp-set-label {
+  flex: 1 1 auto;
+  color: var(--ytj-fg-soft);
+}
+
+/* 精致拨动开关 */
+.rp-switch {
+  box-sizing: border-box;
+  position: relative;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 18px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--ytj-border-strong);
+  background: var(--ytj-track);
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+
+.rp-switch.is-on {
+  background: color-mix(in srgb, var(--ytj-accent) 78%, transparent);
+  border-color: color-mix(in srgb, var(--ytj-accent) 92%, transparent);
+}
+
+.rp-switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.32);
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.rp-switch.is-on .rp-switch-knob {
+  transform: translateX(14px);
+}
+
+/* 内凹三段分段器 */
+.rp-set-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--ytj-bg-input);
+  border: 1px solid var(--ytj-border);
+}
+
+.rp-seg-btn {
+  height: 20px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ytj-muted);
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.rp-seg-btn:hover {
+  color: var(--ytj-fg);
+}
+
+.rp-seg-btn.rp-active {
+  background: color-mix(in srgb, var(--ytj-accent) 18%, transparent);
+  color: var(--ytj-accent-tx);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ytj-accent) 44%, transparent);
   font-weight: 600;
+}
+
+/* 轻量幽灵按钮 */
+.rp-set-ghost-btn {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ytj-muted);
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.rp-set-ghost-btn:hover {
+  background: var(--ytj-bg-hover);
+  border-color: var(--ytj-border);
+  color: var(--ytj-fg);
 }
 
 .rp-input {
@@ -1598,21 +1700,43 @@ body {
   font-family: inherit;
 }
 
+.rp-settings .rp-input {
+  height: 26px;
+  font-size: 12.5px;
+  border-radius: 6px;
+  border: 1px solid var(--ytj-border);
+  padding: 0 8px;
+}
+
 .rp-mini-btn {
   flex: 0 0 auto;
-  border: 1px solid var(--ytj-border-strong);
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--ytj-border);
   background: var(--ytj-bg-chip);
-  color: var(--ytj-fg);
-  border-radius: 5px;
-  padding: 4px 9px;
+  color: var(--ytj-fg-soft);
   font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   cursor: pointer;
   font-family: inherit;
   white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
 }
 
 .rp-mini-btn:hover {
   background: var(--ytj-bg-chip-hover);
+  border-color: var(--ytj-border-strong);
+  color: var(--ytj-fg);
+}
+
+.rp-mini-btn:active:not(:disabled) {
+  transform: translateY(0.5px);
+  opacity: 0.9;
 }
 
 .rp-mini-btn:disabled {
@@ -1765,9 +1889,9 @@ body {
 }
 
 .rp-confirm-ok {
-  background: var(--ytj-accent);
-  border-color: transparent;
-  color: #fff;
+  background: color-mix(in srgb, var(--ytj-accent) 22%, transparent);
+  border-color: color-mix(in srgb, var(--ytj-accent) 48%, transparent);
+  color: var(--ytj-accent-tx);
   font-weight: 600;
 }
 
