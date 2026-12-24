@@ -124,6 +124,7 @@ export const ipc = {
     invoke<void>('web_player_cmd', { cmd, arg: arg ?? null }),
   openYoutubeLogin: () => invoke<void>('open_youtube_login'),
   openBilibiliLogin: () => invoke<void>('open_bilibili_login'),
+  openDataDir: () => invoke<void>('open_data_dir'),
   logFrontendDiag: (windowLabel: string, message: string) =>
     invoke<void>('log_frontend_diag', { windowLabel, message }).catch(() => {}),
   quitApp: () => invoke<void>('quit_app'),

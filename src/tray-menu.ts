@@ -23,10 +23,6 @@ const ICON_PANEL =
   '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/></svg>';
 const ICON_RESET =
   '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/></svg>';
-const ICON_USER =
-  '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>';
-const ICON_FOLDER =
-  '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>';
 const ICON_LOGOUT =
   '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>';
 const ICON_PET_SWAP =
@@ -190,19 +186,7 @@ function render(): void {
       <div class="tm-group">
         <button class="tm-item" type="button" data-action="proxy_settings" role="menuitem">
           <span class="tm-ico">${ICON_SLIDERS}</span>
-          <span class="tm-label">网络代理与设置</span>
-        </button>
-        <button class="tm-item" type="button" data-action="bilibili_login" role="menuitem">
-          <span class="tm-ico">${ICON_USER}</span>
-          <span class="tm-label">登录哔哩哔哩账号</span>
-        </button>
-        <button class="tm-item" type="button" data-action="youtube_login" role="menuitem">
-          <span class="tm-ico">${ICON_USER}</span>
-          <span class="tm-label">登录 YouTube 账号</span>
-        </button>
-        <button class="tm-item" type="button" data-action="open_data_dir" role="menuitem">
-          <span class="tm-ico">${ICON_FOLDER}</span>
-          <span class="tm-label">打开诊断日志目录</span>
+          <span class="tm-label">设置</span>
         </button>
       </div>
 

@@ -522,6 +522,13 @@ async function bootstrap(): Promise<void> {
         showToast(`打开 B站登录窗口失败：${String(e)}`, 'error');
       }
     },
+    onOpenDataDir: async () => {
+      try {
+        await ipc.openDataDir();
+      } catch (e) {
+        showToast(`打开诊断日志目录失败：${String(e)}`, 'error');
+      }
+    },
     onTestProxy: (pm, cp) => ipc.testProxy(pm, cp),
     onExportBackup: async () => {
       const json = await ipc.exportBackup();

@@ -38,7 +38,7 @@ pub const PANEL_WIDTH: f64 = 384.0; // 360px 卡片 + 左右各 12px 阴影留�
 pub const HUD_WIDTH: f64 = 268.0;
 pub const HUD_HEIGHT: f64 = 46.0;
 pub const TRAY_MENU_WIDTH: f64 = 308.0;
-pub const TRAY_MENU_HEIGHT: f64 = 640.0;
+pub const TRAY_MENU_HEIGHT: f64 = 538.0;
 pub const GAP: f64 = 8.0;
 pub const SECONDARY_MONITOR_UI_ZOOM: f64 = 0.83;
 

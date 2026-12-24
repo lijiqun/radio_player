@@ -54,6 +54,7 @@ export interface SearchPanelHandlers {
   }) => void;
   onOpenYoutubeLogin: () => Promise<void>;
   onOpenBilibiliLogin: () => Promise<void>;
+  onOpenDataDir: () => Promise<void>;
   onTestProxy: (proxyMode: ProxyMode, customProxy: string) => Promise<{ ok: boolean; message: string }>;
   onExportBackup: () => Promise<void>;
   onImportBackup: (json: string) => Promise<void>;
@@ -245,6 +246,10 @@ export class SearchPanel {
           <button class="rp-mini-btn rp-exp-btn">导出</button>
           <button class="rp-mini-btn rp-imp-btn">导入</button>
           <input class="rp-imp-file" type="file" accept=".json" style="display:none" />
+        </div>
+        <div class="rp-set-row">
+          <span class="rp-set-label">诊断日志</span>
+          <button class="rp-mini-btn rp-open-data-dir" type="button">打开日志目录</button>
         </div>
       </div>
     `;
@@ -644,6 +649,9 @@ export class SearchPanel {
     });
     this.settingsEl.querySelector('.rp-bili-login')!.addEventListener('click', () => {
       void this.handlers.onOpenBilibiliLogin();
+    });
+    this.settingsEl.querySelector('.rp-open-data-dir')!.addEventListener('click', () => {
+      void this.handlers.onOpenDataDir();
     });
     this.settingsEl.querySelector('.rp-exp-btn')!.addEventListener('click', () => {
       void this.handlers.onExportBackup();

@@ -364,6 +364,7 @@ pub fn run() {
             commands::web_player_cmd,
             commands::open_youtube_login,
             commands::open_bilibili_login,
+            commands::open_data_dir,
             commands::log_frontend_diag,
             commands::quit_app,
         ])

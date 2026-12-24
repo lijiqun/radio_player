@@ -1910,6 +1910,23 @@ pub async fn open_bilibili_login(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub async fn open_data_dir(state: State<'_, AppState>) -> Result<(), String> {
+    let dir = state.app_data_dir.clone();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("创建数据目录失败: {}", e))?;
+    #[cfg(windows)]
+    std::process::Command::new("explorer")
+        .arg(&dir)
+        .spawn()
+        .map_err(|e| format!("打开诊断日志目录失败: {}", e))?;
+    #[cfg(not(windows))]
+    std::process::Command::new("xdg-open")
+        .arg(&dir)
+        .spawn()
+        .map_err(|e| format!("打开诊断日志目录失败: {}", e))?;
+    Ok(())
+}
+
+#[tauri::command]
 pub fn log_frontend_diag(window_label: String, message: String) {
     crate::diag::log(&format!("fe:{}", window_label), &message);
 }

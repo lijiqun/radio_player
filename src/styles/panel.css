@@ -1529,7 +1529,7 @@ body {
   border-top: 1px solid var(--ytj-border);
   background: var(--ytj-surface-sub);
   font-size: 13px;
-  max-height: 410px;
+  max-height: 440px;
   overflow-y: auto;
 }
 
