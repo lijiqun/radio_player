@@ -239,35 +239,37 @@ function buildFullRigMarkup(): string {
             <circle id="pet-ring-dot" class="pet-ring-dot" cx="${RING_CX}" cy="${RING_CY - RING_RADIUS}" r="4.2" fill="var(--pet-accent)" stroke="#FFFFFF" stroke-width="1.6" />
           </svg>
           <div class="play-rig">
-            <img class="rig-layer play-tail" src="${skinDarkTail}" alt="" draggable="false" />
-            <img class="rig-layer play-body" src="${skinDarkBody}" alt="" draggable="false" />
-            <div class="rig-layer play-head">
-              <img class="rig-layer play-head-img" src="${skinDarkHead}" alt="柴音音听歌" draggable="false" />
-              <svg class="rig-layer play-open-eyes" viewBox="0 0 240 240" aria-hidden="true">
-                <defs>
-                  <linearGradient id="play-eye-fur" x1="0" y1="0" x2="0" y2="1">
-                    <stop id="play-eye-fur-top" offset="0%" stop-color="#ECA454" />
-                    <stop id="play-eye-fur-bot" offset="100%" stop-color="#EAA659" />
-                  </linearGradient>
-                  <radialGradient id="play-eye-iris" cx="42%" cy="38%" r="68%">
-                    <stop offset="0%" stop-color="#5E3219" />
-                    <stop offset="62%" stop-color="#3A1B0B" />
-                    <stop offset="100%" stop-color="#281105" />
-                  </radialGradient>
-                </defs>
-                <g id="play-eye-l" transform="translate(84 83.5)">
-                  <ellipse cx="0" cy="0" rx="11.5" ry="6.8" fill="url(#play-eye-fur)" />
-                  <ellipse cx="0" cy="0.2" rx="7.4" ry="7.8" fill="url(#play-eye-iris)" stroke="#3A1B0B" stroke-width="0.6" />
-                  <circle cx="-2.4" cy="-2.7" r="2.55" fill="#FFFFFF" />
-                  <circle cx="2.4" cy="2.4" r="1.15" fill="#FFFFFF" opacity="0.92" />
-                </g>
-                <g id="play-eye-r" transform="translate(131.5 86)">
-                  <ellipse cx="0" cy="0" rx="11.5" ry="6.8" fill="url(#play-eye-fur)" />
-                  <ellipse cx="0" cy="0.2" rx="7.4" ry="7.8" fill="url(#play-eye-iris)" stroke="#3A1B0B" stroke-width="0.6" />
-                  <circle cx="-2.4" cy="-2.7" r="2.55" fill="#FFFFFF" />
-                  <circle cx="2.4" cy="2.4" r="1.15" fill="#FFFFFF" opacity="0.92" />
-                </g>
-              </svg>
+            <div class="rig-layer play-shiba">
+              <img class="rig-layer play-tail" src="${skinDarkTail}" alt="" draggable="false" />
+              <img class="rig-layer play-body" src="${skinDarkBody}" alt="" draggable="false" />
+              <div class="rig-layer play-head">
+                <img class="rig-layer play-head-img" src="${skinDarkHead}" alt="柴音音听歌" draggable="false" />
+                <svg class="rig-layer play-open-eyes" viewBox="0 0 240 240" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="play-eye-fur" x1="0" y1="0" x2="0" y2="1">
+                      <stop id="play-eye-fur-top" offset="0%" stop-color="#ECA454" />
+                      <stop id="play-eye-fur-bot" offset="100%" stop-color="#EAA659" />
+                    </linearGradient>
+                    <radialGradient id="play-eye-iris" cx="42%" cy="38%" r="68%">
+                      <stop offset="0%" stop-color="#5E3219" />
+                      <stop offset="62%" stop-color="#3A1B0B" />
+                      <stop offset="100%" stop-color="#281105" />
+                    </radialGradient>
+                  </defs>
+                  <g id="play-eye-l" transform="translate(84 83.5)">
+                    <ellipse cx="0" cy="0" rx="11.5" ry="6.8" fill="url(#play-eye-fur)" />
+                    <ellipse cx="0" cy="0.2" rx="7.4" ry="7.8" fill="url(#play-eye-iris)" stroke="#3A1B0B" stroke-width="0.6" />
+                    <circle cx="-2.4" cy="-2.7" r="2.55" fill="#FFFFFF" />
+                    <circle cx="2.4" cy="2.4" r="1.15" fill="#FFFFFF" opacity="0.92" />
+                  </g>
+                  <g id="play-eye-r" transform="translate(131.5 86)">
+                    <ellipse cx="0" cy="0" rx="11.5" ry="6.8" fill="url(#play-eye-fur)" />
+                    <ellipse cx="0" cy="0.2" rx="7.4" ry="7.8" fill="url(#play-eye-iris)" stroke="#3A1B0B" stroke-width="0.6" />
+                    <circle cx="-2.4" cy="-2.7" r="2.55" fill="#FFFFFF" />
+                    <circle cx="2.4" cy="2.4" r="1.15" fill="#FFFFFF" opacity="0.92" />
+                  </g>
+                </svg>
+              </div>
             </div>
             <img class="rig-layer play-notes" src="${skinDarkNotes}" alt="" draggable="false" />
             <div class="play-props" aria-hidden="true">

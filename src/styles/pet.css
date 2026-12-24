@@ -540,13 +540,13 @@ body {
 }
 
 .chiba-stage[data-pet-style='full'][data-display='playing'] .play-head {
-  transform-origin: 46% 54%;
+  transform-origin: 48% 55%;
   animation: headGroove 1.9s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
 }
 
-.chiba-stage[data-pet-style='full'][data-display='playing'] .play-body {
+.chiba-stage[data-pet-style='full'][data-display='playing'] .play-shiba {
   transform-origin: 50% 92%;
-  animation: bodyGroove 1.9s cubic-bezier(0.45, 0.05, 0.55, 0.95) 0.14s infinite;
+  animation: bodyGroove 1.9s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
 }
 
 .chiba-stage[data-pet-style='full'][data-display='playing'] .play-tail {
@@ -563,7 +563,7 @@ body {
   animation: headNodBeat 3.2s ease-in-out infinite;
 }
 
-.chiba-stage[data-preview='1'] .play-body,
+.chiba-stage[data-preview='1'] .play-shiba,
 .chiba-stage[data-preview='1'] .play-tail {
   animation: none;
 }
@@ -672,7 +672,7 @@ body {
   animation: yarnHeadTrack 3.6s ease-in-out forwards;
 }
 
-.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-yarn'] .play-body {
+.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-yarn'] .play-shiba {
   animation: yarnBodyPounce 3.6s ease-in-out forwards;
 }
 
@@ -693,7 +693,7 @@ body {
   animation: tiltHeadCute 2.8s cubic-bezier(0.34, 1.35, 0.64, 1) forwards;
 }
 
-.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-tilt'] .play-body {
+.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-tilt'] .play-shiba {
   animation: tiltBodyLean 2.8s ease-in-out forwards;
 }
 
@@ -705,13 +705,13 @@ body {
   animation: sparklePop 2.6s ease-out forwards;
 }
 
-/* 3. 开心小跳（2.2s）：预备下蹲 -> 连跳两下 + 滞后惯性点头 + 双音符 */
-.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-bounce'] .play-body {
+/* 3. 开心小跳（2.2s）：预备下蹲 -> 连跳两下 + 同步点头 + 双音符 */
+.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-bounce'] .play-shiba {
   animation: bounceBodyJoy 2.2s cubic-bezier(0.28, 0.84, 0.42, 1) forwards;
 }
 
 .chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-bounce'] .play-head {
-  animation: bounceHeadJoy 2.2s cubic-bezier(0.28, 0.84, 0.42, 1) 0.05s forwards;
+  animation: bounceHeadJoy 2.2s cubic-bezier(0.28, 0.84, 0.42, 1) forwards;
 }
 
 .chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-bounce'] .play-tail {
@@ -731,7 +731,7 @@ body {
   animation: butterflyHeadTrack 3.4s ease-in-out forwards;
 }
 
-.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-butterfly'] .play-body {
+.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-butterfly'] .play-shiba {
   animation: butterflyBodyEager 3.4s ease-in-out forwards;
 }
 
@@ -753,7 +753,7 @@ body {
   animation: snuggleHeadSway 2.8s ease-in-out forwards;
 }
 
-.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-snuggle'] .play-body {
+.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-snuggle'] .play-shiba {
   animation: snuggleBodySway 2.8s ease-in-out forwards;
 }
 
@@ -771,6 +771,7 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .chiba-stage[data-pet-style='full'][data-display='playing'] .play-head,
+  .chiba-stage[data-pet-style='full'][data-display='playing'] .play-shiba,
   .chiba-stage[data-pet-style='full'][data-display='playing'] .play-body,
   .chiba-stage[data-pet-style='full'][data-display='playing'] .play-tail,
   .chiba-stage[data-pet-style='full'][data-display='playing'] .play-notes,
@@ -808,7 +809,7 @@ body {
   animation: yawnHeadTilt 3s ease-in-out forwards;
 }
 
-.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-yawn'] .play-body {
+.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-yawn'] .play-shiba {
   animation: yawnBodyStretch 3s ease-in-out forwards;
 }
 
@@ -848,7 +849,7 @@ body {
   animation: cheerHeadBeat 2.6s ease-in-out forwards;
 }
 
-.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-cheer'] .play-body {
+.chiba-stage[data-pet-style='full'][data-display='playing'][data-action='act-cheer'] .play-shiba {
   animation: bounceBodyJoy 2.6s cubic-bezier(0.28, 0.84, 0.42, 1) forwards;
 }
 
@@ -907,26 +908,26 @@ body {
     transform: translateY(0) rotate(0deg);
   }
   26% {
-    transform: translateY(-2.4px) rotate(-5deg) scale(1.02, 1.04);
+    transform: translateY(0.7px) rotate(-4.5deg);
   }
   54% {
-    transform: translateY(-1.8px) rotate(4deg) scale(1.03, 1.05);
+    transform: translateY(0.6px) rotate(4deg);
   }
   80% {
-    transform: translateY(1.2px) rotate(-1deg) scale(0.99, 0.98);
+    transform: translateY(1.2px) rotate(-1deg);
   }
 }
 
 @keyframes yawnBodyStretch {
   0%,
   100% {
-    transform: scale(1, 1);
+    transform: translateY(0) scale(1, 1);
   }
   38% {
-    transform: scale(0.97, 1.045);
+    transform: translateY(-1.2px) scale(0.97, 1.05);
   }
   75% {
-    transform: scale(1.025, 0.98);
+    transform: translateY(0.4px) scale(1.025, 0.98);
   }
 }
 
@@ -955,19 +956,19 @@ body {
     transform: rotate(0deg) translateY(0);
   }
   16% {
-    transform: rotate(-6deg) translateY(-1.5px);
+    transform: rotate(-5.5deg) translateY(0.9px);
   }
   34% {
-    transform: rotate(6deg) translateY(-1px);
+    transform: rotate(5.5deg) translateY(0.9px);
   }
   52% {
-    transform: rotate(-6deg) translateY(-1.5px);
+    transform: rotate(-5.5deg) translateY(0.9px);
   }
   70% {
-    transform: rotate(5deg) translateY(-1px);
+    transform: rotate(4.5deg) translateY(0.8px);
   }
   86% {
-    transform: rotate(-2deg) translateY(0);
+    transform: rotate(-2deg) translateY(0.4px);
   }
 }
 
@@ -1317,7 +1318,7 @@ body {
     transform: translateY(1px) rotate(-3deg);
   }
   70% {
-    transform: translateY(-1px) rotate(3deg);
+    transform: translateY(0.6px) rotate(3deg);
   }
 }
 
@@ -1325,16 +1326,14 @@ body {
 @keyframes headGroove {
   0%,
   100% {
-    transform: translateY(0px) rotate(-3.2deg);
+    transform: translateY(0.2px) rotate(-3deg);
   }
-  25% {
-    transform: translateY(1.8px) rotate(0deg);
+  25%,
+  75% {
+    transform: translateY(1.6px) rotate(0deg);
   }
   50% {
-    transform: translateY(0px) rotate(3.2deg);
-  }
-  75% {
-    transform: translateY(1.8px) rotate(0deg);
+    transform: translateY(0.2px) rotate(3deg);
   }
 }
 
@@ -1469,25 +1468,25 @@ body {
 @keyframes yarnHeadTrack {
   0%,
   100% {
-    transform: translateY(0) rotate(0deg);
+    transform: translate(0, 0) rotate(0deg);
   }
   16% {
-    transform: translate(-1.5px, 2.5px) rotate(-8deg);
+    transform: translate(-0.6px, 1.8px) rotate(-5.5deg);
   }
   28% {
-    transform: translate(-1px, 3px) rotate(-5deg);
+    transform: translate(-0.4px, 2.2px) rotate(-4deg);
   }
   46% {
-    transform: translate(1.8px, 1px) rotate(7deg);
+    transform: translate(0.6px, 1.1px) rotate(5deg);
   }
   62% {
-    transform: translate(2px, 2.2px) rotate(9deg);
+    transform: translate(0.8px, 1.5px) rotate(6deg);
   }
   78% {
-    transform: translate(-1.2px, 3px) rotate(-7deg);
+    transform: translate(-0.5px, 2px) rotate(-5deg);
   }
   92% {
-    transform: translate(2.2px, 1.4px) rotate(8deg);
+    transform: translate(0.6px, 1.2px) rotate(5.5deg);
   }
 }
 
@@ -1517,21 +1516,21 @@ body {
 @keyframes tiltHeadCute {
   0%,
   100% {
-    transform: translateY(0) rotate(0deg);
+    transform: translate(0, 0) rotate(0deg);
   }
   12% {
-    transform: translateY(1px) rotate(-3deg);
+    transform: translate(0, 0.8px) rotate(-2.5deg);
   }
   28%,
   46% {
-    transform: translate(1.8px, 0.5px) rotate(14deg);
+    transform: translate(0.6px, 1.2px) rotate(7.5deg);
   }
   64%,
   80% {
-    transform: translate(-1.8px, 0.6px) rotate(-11deg);
+    transform: translate(-0.6px, 1.1px) rotate(-6.8deg);
   }
   92% {
-    transform: translateY(0.8px) rotate(3deg);
+    transform: translate(0, 0.6px) rotate(2.5deg);
   }
 }
 
@@ -1542,11 +1541,11 @@ body {
   }
   34%,
   46% {
-    transform: rotate(3.2deg) scale(1.02, 0.98);
+    transform: rotate(4.5deg) scale(1.02, 0.98);
   }
   68%,
   80% {
-    transform: rotate(-2.8deg) scale(1.02, 0.98);
+    transform: rotate(-4deg) scale(1.02, 0.98);
   }
 }
 
@@ -1582,22 +1581,22 @@ body {
     transform: translateY(0) scale(1, 1);
   }
   12% {
-    transform: translateY(1.2px) scale(1.07, 0.92);
+    transform: translateY(1.2px) scale(1.06, 0.93);
   }
   28% {
-    transform: translateY(-5.5px) scale(0.95, 1.06);
+    transform: translateY(-5px) scale(0.96, 1.05);
   }
   44% {
-    transform: translateY(1px) scale(1.06, 0.93);
+    transform: translateY(1px) scale(1.05, 0.94);
   }
   58% {
-    transform: translateY(-3.5px) scale(0.97, 1.04);
+    transform: translateY(-3.2px) scale(0.97, 1.03);
   }
   74% {
-    transform: translateY(0.8px) scale(1.04, 0.96);
+    transform: translateY(0.7px) scale(1.03, 0.97);
   }
   88% {
-    transform: translateY(-0.5px) scale(0.99, 1.01);
+    transform: translateY(-0.4px) scale(0.99, 1.01);
   }
 }
 
@@ -1607,19 +1606,19 @@ body {
     transform: translateY(0) rotate(0deg);
   }
   12% {
-    transform: translateY(2px) rotate(-2deg);
+    transform: translateY(1.2px) rotate(-2.5deg);
   }
   28% {
-    transform: translateY(-6px) rotate(4deg);
+    transform: translateY(0.5px) rotate(3.5deg);
   }
   44% {
-    transform: translateY(1.6px) rotate(-3deg);
+    transform: translateY(1.2px) rotate(-3deg);
   }
   58% {
-    transform: translateY(-4px) rotate(3.5deg);
+    transform: translateY(0.4px) rotate(3deg);
   }
   74% {
-    transform: translateY(1.2px) rotate(-2deg);
+    transform: translateY(0.8px) rotate(-2deg);
   }
 }
 
@@ -1695,19 +1694,19 @@ body {
 @keyframes butterflyHeadTrack {
   0%,
   100% {
-    transform: translateY(0) rotate(0deg);
+    transform: translate(0, 0) rotate(0deg);
   }
   18% {
-    transform: translate(-1.8px, -0.5px) rotate(-8deg);
+    transform: translate(-0.6px, 0.9px) rotate(-5.5deg);
   }
   42% {
-    transform: translate(0px, 1.8px) rotate(-2deg);
+    transform: translate(0, 1.4px) rotate(-2deg);
   }
   62% {
-    transform: translate(1.8px, 0.2px) rotate(7deg);
+    transform: translate(0.6px, 0.9px) rotate(5.5deg);
   }
   84% {
-    transform: translate(2.2px, -1.2px) rotate(10deg);
+    transform: translate(0.7px, 1.1px) rotate(6.5deg);
   }
 }
 
@@ -1717,10 +1716,10 @@ body {
     transform: rotate(0deg) scale(1, 1);
   }
   36% {
-    transform: translateY(-0.5px) rotate(-2deg) scale(1.02, 0.99);
+    transform: translateY(-0.6px) rotate(-2.5deg) scale(1.01, 0.99);
   }
   68% {
-    transform: translateY(-1px) rotate(2.5deg) scale(0.99, 1.02);
+    transform: translateY(-1.2px) rotate(3.5deg) scale(0.99, 1.02);
   }
 }
 
@@ -1731,16 +1730,16 @@ body {
     transform: translate(0, 0) rotate(0deg);
   }
   20% {
-    transform: translate(-1.8px, 1.4px) rotate(-6.5deg);
+    transform: translate(-0.5px, 1.1px) rotate(-5deg);
   }
   40% {
-    transform: translate(1.8px, 1px) rotate(6.5deg);
+    transform: translate(0.5px, 1px) rotate(5deg);
   }
   60% {
-    transform: translate(-1.6px, 1.5px) rotate(-5.5deg);
+    transform: translate(-0.4px, 1.1px) rotate(-4.5deg);
   }
   80% {
-    transform: translate(1.6px, 1.1px) rotate(5.5deg);
+    transform: translate(0.4px, 1px) rotate(4.5deg);
   }
 }
 

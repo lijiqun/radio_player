@@ -2,6 +2,13 @@
 
 All notable changes to **柴音音 (`radio_player`)** are documented in this file.
 
+## [1.4.7] - 2026-12-24
+
+### Fixed
+- **修复大柴犬听歌态跳跃/摆动时头身分离问题**：
+  - 在 `play-rig` 内新增统一父容器 `.play-shiba` 包裹 `.play-tail`、`.play-body` 与 `.play-head`，将常驻律动及 7 个小剧场的整体躯干动画（跳跃、前扑、倾斜、伸懒腰、摇摆）迁移至 `.play-shiba`，消除平级 DOM 骨骼与延迟相位差造成的身首错位及尾巴滞留。
+  - 校准 `.play-head` 枢轴至 `48% 55%`，移除 `act-bounce` 头部 `0.05s` 延迟及所有相对头部动作的负向 `translateY`，旋转时配套微量下压贴合，确保 10 套皮肤在窄颈部重叠裕量下无缝衔接。
+
 ## [1.4.6] - 2026-12-24
 
 ### Changed
