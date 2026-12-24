@@ -51,7 +51,6 @@ body {
 .rp-popup-slot > .rp-card > .rp-ep-searchwrap,
 .rp-popup-slot > .rp-card > .rp-list-searchwrap,
 .rp-popup-slot > .rp-card > .rp-local-toolbar,
-.rp-popup-slot > .rp-card > .rp-local-subtabs,
 .rp-popup-slot > .rp-card > .rp-local-dirbar,
 .rp-popup-slot > .rp-card > .rp-sortbar,
 .rp-popup-slot > .rp-card > .rp-swatchgrid {
@@ -772,15 +771,11 @@ body {
   height: 26px;
 }
 
-.rp-local-subtabs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 3px;
-  margin: 6px 12px 0;
-  padding: 2px;
-  background: var(--ytj-bg-chip);
-  border: 1px solid var(--ytj-border);
-  border-radius: 6px;
+.rp-local-sep {
+  height: 1px;
+  margin: 5px 8px;
+  background: var(--ytj-border);
+  opacity: 0.7;
 }
 
 .rp-local-searchwrap {
@@ -984,6 +979,31 @@ body {
   max-height: 260px;
 }
 
+.rp-pod-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 12px 4px;
+  border-top: 1px solid color-mix(in srgb, var(--ytj-border) 70%, transparent);
+}
+
+.rp-pod-pbtn {
+  height: 24px;
+  padding: 0 7px;
+  font-size: 11.5px;
+  flex: 0 0 auto;
+}
+
+.rp-pod-pageinfo {
+  font-size: 11.5px;
+  color: var(--ytj-muted);
+  font-family: var(--ytj-num-font);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  padding: 0 4px;
+}
+
 .rp-opml-row input[type='checkbox'] {
   flex: 0 0 auto;
   accent-color: var(--ytj-accent);
@@ -992,7 +1012,6 @@ body {
 
 .rp-card.rp-settings-open .rp-src-tabs,
 .rp-card.rp-settings-open .rp-local-toolbar,
-.rp-card.rp-settings-open .rp-local-subtabs,
 .rp-card.rp-settings-open .rp-local-dirbar,
 .rp-card.rp-settings-open .rp-local-searchwrap,
 .rp-card.rp-settings-open .rp-local-list,

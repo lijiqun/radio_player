@@ -13,6 +13,7 @@ export interface Track {
   thumb?: string;
   page?: number;
   localPath?: string;
+  localFolder?: string;
   audioUrl?: string;
   feedUrl?: string;
 }

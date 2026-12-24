@@ -31,6 +31,8 @@ const KIND_LABELS: Record<string, string> = {
   xiaoyuzhou: '小宇宙',
 };
 
+const POD_PAGE_SIZE = 20;
+
 function episodeToTrack(ep: PodcastEpisodeItem): Track & { durationSecs: number; chapters: Chapter[] } {
   return {
     videoId: ep.videoId,
@@ -79,6 +81,12 @@ export class PodcastPane {
   private opmlBarEl: HTMLElement;
   private opmlConfirmBtn: HTMLButtonElement;
   private listEl: HTMLElement;
+  private pagerEl: HTMLElement;
+  private pagerFirstBtn: HTMLButtonElement;
+  private pagerPrevBtn: HTMLButtonElement;
+  private pagerInfoEl: HTMLElement;
+  private pagerNextBtn: HTMLButtonElement;
+  private pagerLastBtn: HTMLButtonElement;
 
   private handlers: PodcastPaneHandlers;
   private overview: PodcastOverview = { feeds: [], recentItems: [] };
@@ -86,6 +94,8 @@ export class PodcastPane {
   private activeFeedEpisodes: PodcastEpisodeItem[] = [];
   private opmlCandidates: OpmlCandidate[] = [];
   private filterQuery = '';
+  private epPage = 1;
+  private epTotalPages = 1;
   private loadedOnce = false;
   private refreshing = false;
 
@@ -125,6 +135,13 @@ export class PodcastPane {
         <button class="rp-btn rp-list-qclear rp-pod-fclear" type="button" title="清空筛选">${ICON_X}</button>
       </div>
       <div class="rp-list rp-pod-list"></div>
+      <div class="rp-pod-pager" style="display:none">
+        <button class="rp-mini-btn rp-pod-pbtn rp-pod-first" type="button" title="第一页">«</button>
+        <button class="rp-mini-btn rp-pod-pbtn rp-pod-prev" type="button">上一页</button>
+        <span class="rp-pod-pageinfo">1 / 1</span>
+        <button class="rp-mini-btn rp-pod-pbtn rp-pod-next" type="button">下一页</button>
+        <button class="rp-mini-btn rp-pod-pbtn rp-pod-last" type="button" title="最后一页">»</button>
+      </div>
     `;
 
     this.inputEl = this.el.querySelector('.rp-pod-in')!;
@@ -144,6 +161,12 @@ export class PodcastPane {
     this.opmlBarEl = this.el.querySelector('.rp-pod-opmlbar')!;
     this.opmlConfirmBtn = this.el.querySelector('.rp-opml-ok')!;
     this.listEl = this.el.querySelector('.rp-pod-list')!;
+    this.pagerEl = this.el.querySelector('.rp-pod-pager')!;
+    this.pagerFirstBtn = this.el.querySelector('.rp-pod-first')!;
+    this.pagerPrevBtn = this.el.querySelector('.rp-pod-prev')!;
+    this.pagerInfoEl = this.el.querySelector('.rp-pod-pageinfo')!;
+    this.pagerNextBtn = this.el.querySelector('.rp-pod-next')!;
+    this.pagerLastBtn = this.el.querySelector('.rp-pod-last')!;
 
     this.bindEvents();
   }
@@ -186,6 +209,7 @@ export class PodcastPane {
 
     this.el.querySelector('.rp-pod-back')!.addEventListener('click', () => {
       this.activeFeed = null;
+      this.epPage = 1;
       this.filterQuery = '';
       this.filterInputEl.value = '';
       this.render();
@@ -236,18 +260,33 @@ export class PodcastPane {
 
     this.filterInputEl.addEventListener('input', () => {
       this.filterQuery = this.filterInputEl.value;
+      this.epPage = 1;
       this.render();
       this.listEl.scrollTop = 0;
       this.handlers.onLayoutChanged();
     });
     this.filterClearBtn.addEventListener('click', () => {
       this.filterQuery = '';
+      this.epPage = 1;
       this.filterInputEl.value = '';
       this.render();
       this.listEl.scrollTop = 0;
       this.handlers.onLayoutChanged();
       this.filterInputEl.focus();
     });
+
+    const goPage = (target: number) => {
+      const next = Math.min(this.epTotalPages, Math.max(1, target));
+      if (next === this.epPage) return;
+      this.epPage = next;
+      this.render();
+      this.listEl.scrollTop = 0;
+      this.handlers.onLayoutChanged();
+    };
+    this.pagerFirstBtn.addEventListener('click', () => goPage(1));
+    this.pagerPrevBtn.addEventListener('click', () => goPage(this.epPage - 1));
+    this.pagerNextBtn.addEventListener('click', () => goPage(this.epPage + 1));
+    this.pagerLastBtn.addEventListener('click', () => goPage(this.epTotalPages));
   }
 
   async open(): Promise<void> {
@@ -405,6 +444,7 @@ export class PodcastPane {
 
     if (inOpml) {
       this.filterWrapEl.style.display = 'none';
+      this.pagerEl.style.display = 'none';
       const selectedCount = this.opmlCandidates.filter((c) => c.selected).length;
       this.opmlConfirmBtn.textContent = `导入 (${selectedCount})`;
       const frag = document.createDocumentFragment();
@@ -446,6 +486,7 @@ export class PodcastPane {
     }
 
     this.filterWrapEl.style.display = 'none';
+    this.pagerEl.style.display = 'none';
     if (!this.overview.feeds.length) {
       const s = document.createElement('div');
       s.className = 'rp-status';
@@ -514,6 +555,7 @@ export class PodcastPane {
         const hadUnread = (f.unreadCount || 0) > 0;
         f.unreadCount = 0;
         this.activeFeed = f;
+        this.epPage = 1;
         this.filterQuery = '';
         this.filterInputEl.value = '';
         const [eps, updatedOverview] = await Promise.all([
@@ -540,6 +582,7 @@ export class PodcastPane {
     this.filterStatEl.classList.toggle('rp-show', !!q);
 
     if (!eps.length) {
+      this.pagerEl.style.display = 'none';
       const s = document.createElement('div');
       s.className = 'rp-status';
       s.textContent = this.overview.feeds.length
@@ -549,11 +592,12 @@ export class PodcastPane {
       return;
     }
 
-    const tracks = eps.map(episodeToTrack);
-    const results = searchTracks(tracks, q);
-    this.filterStatEl.textContent = q ? `${results.length}/${tracks.length}` : '';
+    const allTracks = eps.map(episodeToTrack);
+    const results = searchTracks(allTracks, q);
+    this.filterStatEl.textContent = q ? `${results.length}/${allTracks.length}` : '';
 
     if (!results.length) {
+      this.pagerEl.style.display = 'none';
       const s = document.createElement('div');
       s.className = 'rp-status';
       s.textContent = '没有匹配的单集';
@@ -561,10 +605,29 @@ export class PodcastPane {
       return;
     }
 
+    const totalPages = Math.max(1, Math.ceil(results.length / POD_PAGE_SIZE));
+    this.epTotalPages = totalPages;
+    if (this.epPage > totalPages) this.epPage = totalPages;
+    if (this.epPage < 1) this.epPage = 1;
+
+    if (totalPages > 1) {
+      this.pagerEl.style.display = 'flex';
+      this.pagerInfoEl.textContent = `${this.epPage} / ${totalPages} · 共 ${results.length} 条`;
+      this.pagerFirstBtn.disabled = this.epPage <= 1;
+      this.pagerPrevBtn.disabled = this.epPage <= 1;
+      this.pagerNextBtn.disabled = this.epPage >= totalPages;
+      this.pagerLastBtn.disabled = this.epPage >= totalPages;
+    } else {
+      this.pagerEl.style.display = 'none';
+    }
+
+    const start = (this.epPage - 1) * POD_PAGE_SIZE;
+    const pageResults = results.slice(start, start + POD_PAGE_SIZE);
+
     const frag = document.createDocumentFragment();
-    for (const r of results) {
+    for (const r of pageResults) {
       const ep = eps[r.origIdx];
-      const tr = tracks[r.origIdx];
+      const tr = allTracks[r.origIdx];
       const st = this.handlers.getRowState(tr.videoId);
       const row = document.createElement('div');
       row.className = 'rp-item' + (st === 'playing' || st === 'loading' ? ' rp-rowplaying' : '');
@@ -585,7 +648,8 @@ export class PodcastPane {
       if (st === 'playing') parts.push('正在播放');
       else if (st === 'loading') parts.push('加载中…');
       else if (ep.feedTitle && !injectFeedList) parts.push(ep.feedTitle);
-      if (ep.pubText) parts.push(ep.pubText);
+      const pubLabel = ep.pubTs > 0 ? formatRelativePubTs(ep.pubTs) : ep.pubText;
+      if (pubLabel) parts.push(pubLabel);
       if (ep.duration) parts.push(ep.duration);
       sub.textContent = parts.filter(Boolean).join(' · ');
 
@@ -604,7 +668,7 @@ export class PodcastPane {
       row.appendChild(main);
       row.appendChild(addBtn);
       row.addEventListener('click', () => {
-        const listForPopup = injectFeedList && tr.source === 'podcast' ? tracks : [];
+        const listForPopup = injectFeedList && tr.source === 'podcast' ? allTracks : [];
         this.handlers.onPlayEpisode(tr, listForPopup, ep.chapters || []);
       });
       frag.appendChild(row);

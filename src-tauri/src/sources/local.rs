@@ -101,6 +101,58 @@ pub fn scan_audio_paths(inputs: &[PathBuf]) -> Vec<PathBuf> {
     out
 }
 
+fn collect_recursive_entries(
+    dir: &Path,
+    depth: usize,
+    out: &mut Vec<(PathBuf, String)>,
+    seen: &mut HashSet<String>,
+) {
+    if depth > MAX_SCAN_DEPTH || out.len() >= MAX_SCAN_FILES {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut paths: Vec<PathBuf> = entries.filter_map(|e| e.ok().map(|x| x.path())).collect();
+    paths.sort();
+    for p in paths {
+        if out.len() >= MAX_SCAN_FILES {
+            break;
+        }
+        if p.is_dir() {
+            collect_recursive_entries(&p, depth + 1, out, seen);
+        } else if p.is_file() && is_supported_audio_path(&p) {
+            let key = stable_local_id(&p);
+            if seen.insert(key) {
+                let folder = p
+                    .parent()
+                    .map(|parent| parent.to_string_lossy().to_string())
+                    .unwrap_or_default();
+                out.push((p, folder));
+            }
+        }
+    }
+}
+
+pub fn scan_audio_entries(inputs: &[PathBuf]) -> Vec<(PathBuf, String)> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    for input in inputs {
+        if out.len() >= MAX_SCAN_FILES {
+            break;
+        }
+        if input.is_dir() {
+            collect_recursive_entries(input, 0, &mut out, &mut seen);
+        } else if input.is_file() && is_supported_audio_path(input) {
+            let key = stable_local_id(input);
+            if seen.insert(key) {
+                out.push((input.clone(), String::new()));
+            }
+        }
+    }
+    out
+}
+
 pub fn read_duration_secs(path: &Path) -> u64 {
     Probe::open(path)
         .and_then(|p| p.read())
@@ -151,6 +203,7 @@ pub fn track_from_local_path(path: &Path) -> Option<Track> {
         thumb: String::new(),
         page: None,
         local_path: Some(path.to_string_lossy().to_string()),
+        local_folder: None,
         audio_url: None,
         feed_url: None,
     })
@@ -224,5 +277,35 @@ mod tests {
 
         let _ = fs::remove_dir_all(&dir);
         assert_eq!(check_missing_ids(&[track]), vec![stable_local_id(&mp3)]);
+    }
+
+    #[test]
+    fn scan_audio_entries_distinguishes_folder_and_loose_files() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("rp_local_entries_{}", nonce));
+        let sub = dir.join("album");
+        let loose_dir = std::env::temp_dir().join(format!("rp_local_loose_{}", nonce));
+        fs::create_dir_all(&sub).unwrap();
+        fs::create_dir_all(&loose_dir).unwrap();
+        let in_dir = sub.join("track1.mp3");
+        let loose = loose_dir.join("single.mp3");
+        fs::write(&in_dir, b"fake").unwrap();
+        fs::write(&loose, b"fake").unwrap();
+
+        let entries = scan_audio_entries(&[dir.clone(), loose.clone()]);
+        assert_eq!(entries.len(), 2);
+
+        let dir_entry = entries.iter().find(|(p, _)| p == &in_dir).unwrap();
+        assert!(!dir_entry.1.is_empty());
+        assert_eq!(dir_entry.1, sub.to_string_lossy().to_string());
+
+        let loose_entry = entries.iter().find(|(p, _)| p == &loose).unwrap();
+        assert_eq!(loose_entry.1, "");
+
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&loose_dir);
     }
 }

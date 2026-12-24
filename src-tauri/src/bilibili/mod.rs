@@ -434,6 +434,7 @@ fn parse_search_items(data: &Value) -> (Vec<Track>, u64) {
                 thumb,
                 page: None,
                 local_path: None,
+                local_folder: None,
                 audio_url: None,
                 feed_url: None,
             });

@@ -1166,10 +1166,11 @@ pub async fn merge_local_paths(
     paths: Vec<std::path::PathBuf>,
 ) -> Result<crate::models::LocalImportResult, String> {
     let scanned = tokio::task::spawn_blocking(move || {
-        let files = crate::sources::local::scan_audio_paths(&paths);
+        let entries = crate::sources::local::scan_audio_entries(&paths);
         let mut tracks = Vec::new();
-        for p in files {
-            if let Some(t) = crate::sources::local::track_from_local_path(&p) {
+        for (p, folder) in entries {
+            if let Some(mut t) = crate::sources::local::track_from_local_path(&p) {
+                t.local_folder = Some(folder);
                 tracks.push(t);
             }
         }
@@ -1179,22 +1180,37 @@ pub async fn merge_local_paths(
     .map_err(|e| format!("扫描本地音频失败: {}", e))?;
 
     let mut guard = state.persisted.lock().await;
-    let mut existing: std::collections::HashSet<String> = guard
+    let mut index_by_id: std::collections::HashMap<String, usize> = guard
         .local_library
         .iter()
-        .map(|t| t.video_id.clone())
+        .enumerate()
+        .map(|(i, t)| (t.video_id.clone(), i))
         .collect();
     let mut added = 0usize;
     let mut skipped = 0usize;
+    let mut dirty = false;
     for t in scanned {
-        if existing.insert(t.video_id.clone()) {
+        if let Some(&idx) = index_by_id.get(&t.video_id) {
+            let incoming_folder = t.local_folder.as_deref().unwrap_or("");
+            let existing = &mut guard.local_library[idx];
+            let existing_empty = existing
+                .local_folder
+                .as_deref()
+                .map(|s| s.is_empty())
+                .unwrap_or(true);
+            if existing_empty && !incoming_folder.is_empty() {
+                existing.local_folder = Some(incoming_folder.to_string());
+                dirty = true;
+            }
+            skipped += 1;
+        } else {
+            index_by_id.insert(t.video_id.clone(), guard.local_library.len());
             guard.local_library.push(t);
             added += 1;
-        } else {
-            skipped += 1;
+            dirty = true;
         }
     }
-    if added > 0 {
+    if dirty {
         storage::save_state_atomic(&state.state_path, &guard)?;
     }
     Ok(crate::models::LocalImportResult {
@@ -1523,39 +1539,41 @@ pub async fn subscribe_podcast_input(
     let dir = state.app_data_dir.clone();
     let fid = feed.id.clone();
     let items_clone = items.clone();
-    let (cache, had_prev_cache, added_count) = tokio::task::spawn_blocking(move || {
-        let mut c = crate::sources::podcast::load_cache(&dir);
-        let prev_ids: std::collections::HashSet<String> = c
-            .feeds
-            .get(&fid)
-            .map(|l| l.iter().map(|i| i.video_id.clone()).collect())
-            .unwrap_or_default();
-        let had_prev = !prev_ids.is_empty();
-        let added = items_clone
-            .iter()
-            .filter(|it| !prev_ids.contains(&it.video_id))
-            .count();
-        c.feeds.insert(fid, items_clone);
-        let _ = crate::sources::podcast::save_cache_atomic(&dir, &c);
-        (c, had_prev, added)
-    })
-    .await
-    .map_err(|e| format!("保存播客缓存失败: {}", e))?;
+    let (cache, had_prev_cache, added_count, merged_len, merged_latest_pub_ts) =
+        tokio::task::spawn_blocking(move || {
+            let mut c = crate::sources::podcast::load_cache(&dir);
+            let existing_items = c.feeds.get(&fid).map(|v| v.as_slice()).unwrap_or(&[]);
+            let had_prev = !existing_items.is_empty();
+            let (merged, added) =
+                crate::sources::podcast::merge_feed_episodes(existing_items, items_clone);
+            let m_len = merged.len();
+            let m_latest = merged.iter().map(|i| i.pub_ts).max().unwrap_or(0);
+            c.feeds.insert(fid, merged);
+            let _ = crate::sources::podcast::save_cache_atomic(&dir, &c);
+            (c, had_prev, added, m_len, m_latest)
+        })
+        .await
+        .map_err(|e| format!("保存播客缓存失败: {}", e))?;
 
     let mut guard = state.persisted.lock().await;
-    if let Some(existing) = guard.podcast_feeds.iter_mut().find(|f| f.id == feed.id || f.feed_url == feed.feed_url) {
+    let mut updated = feed;
+    updated.item_count = merged_len;
+    updated.latest_pub_ts = merged_latest_pub_ts.max(updated.latest_pub_ts);
+    if let Some(existing) = guard
+        .podcast_feeds
+        .iter_mut()
+        .find(|f| f.id == updated.id || f.feed_url == updated.feed_url)
+    {
         let had_baseline = had_prev_cache || existing.last_fetched_at > 0;
-        let next_unread = crate::sources::podcast::compute_updated_unread_count(
+        updated.unread_count = crate::sources::podcast::compute_updated_unread_count(
             existing.unread_count,
             had_baseline,
             added_count,
-            feed.item_count,
+            merged_len,
         );
-        let mut updated = feed;
-        updated.unread_count = next_unread;
         *existing = updated;
     } else {
-        guard.podcast_feeds.insert(0, feed);
+        guard.podcast_feeds.insert(0, updated);
     }
     storage::save_state_atomic(&state.state_path, &guard)?;
     Ok(build_podcast_overview(&guard.podcast_feeds, &cache))
@@ -1617,18 +1635,22 @@ pub async fn refresh_podcasts(
                 }
             }
             Ok(Some((new_feed, items))) => {
-                let prev_ids: std::collections::HashSet<String> = cache
-                    .feeds
-                    .get(&fid)
-                    .map(|l| l.iter().map(|i| i.video_id.clone()).collect())
-                    .unwrap_or_default();
-                let feed_new_count = items
-                    .iter()
-                    .filter(|it| !prev_ids.contains(&it.video_id))
-                    .count();
+                let (merged, feed_new_count, had_prev_cache) = {
+                    let existing_items = cache.feeds.get(&fid).map(|v| v.as_slice()).unwrap_or(&[]);
+                    let had_prev = !existing_items.is_empty();
+                    let (m, cnt) =
+                        crate::sources::podcast::merge_feed_episodes(existing_items, items);
+                    (m, cnt, had_prev)
+                };
                 new_items += feed_new_count;
+                let merged_len = merged.len();
+                let merged_latest_pub_ts = merged
+                    .iter()
+                    .map(|i| i.pub_ts)
+                    .max()
+                    .unwrap_or(new_feed.latest_pub_ts);
                 if let Some(f) = guard.podcast_feeds.iter_mut().find(|x| x.id == fid) {
-                    let had_baseline = !prev_ids.is_empty() || f.last_fetched_at > 0;
+                    let had_baseline = had_prev_cache || f.last_fetched_at > 0;
                     f.title = if !new_feed.title.is_empty() { new_feed.title } else { f.title.clone() };
                     f.kind = new_feed.kind;
                     f.author = new_feed.author;
@@ -1642,17 +1664,17 @@ pub async fn refresh_podcasts(
                     if new_feed.last_modified.is_some() {
                         f.last_modified = new_feed.last_modified;
                     }
-                    f.latest_pub_ts = new_feed.latest_pub_ts;
-                    f.item_count = items.len();
+                    f.latest_pub_ts = merged_latest_pub_ts;
+                    f.item_count = merged_len;
                     f.unread_count = crate::sources::podcast::compute_updated_unread_count(
                         f.unread_count,
                         had_baseline,
                         feed_new_count,
-                        items.len(),
+                        merged_len,
                     );
                     state_dirty = true;
                 }
-                cache.feeds.insert(fid, items);
+                cache.feeds.insert(fid, merged);
                 cache_dirty = true;
                 updated_feeds += 1;
             }

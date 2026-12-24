@@ -250,6 +250,7 @@ mod tests {
             thumb: String::new(),
             page: None,
             local_path: None,
+            local_folder: None,
             audio_url: None,
             feed_url: None,
         });
@@ -361,6 +362,7 @@ mod tests {
             thumb: String::new(),
             page: None,
             local_path: None,
+            local_folder: None,
             audio_url: None,
             feed_url: None,
         };
@@ -413,6 +415,7 @@ mod tests {
             thumb: String::new(),
             page: None,
             local_path: Some("C:/Music/a.mp3".to_string()),
+            local_folder: None,
             audio_url: None,
             feed_url: None,
         };

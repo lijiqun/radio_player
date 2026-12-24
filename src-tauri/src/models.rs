@@ -30,6 +30,8 @@ pub struct Track {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_folder: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub feed_url: Option<String>,

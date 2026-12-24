@@ -173,7 +173,7 @@ function measureDesiredPanelHeight(app: HTMLElement): number {
             ? Math.min(child.scrollHeight, maxH)
             : child.scrollHeight) + marginY;
       } else if (child.classList.contains('rp-podcast-pane')) {
-        cardContent += Math.min(child.scrollHeight || 220, 390) + marginY;
+        cardContent += Math.min(child.scrollHeight || 220, 420) + marginY;
       } else {
         cardContent += child.getBoundingClientRect().height + marginY;
       }

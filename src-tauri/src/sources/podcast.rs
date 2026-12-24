@@ -13,6 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::Semaphore;
 
 pub const MAX_EPISODES_PER_FEED: usize = 100;
+pub const MAX_CACHED_EPISODES_PER_FEED: usize = 2000;
 pub const RECENT_TIMELINE_LIMIT: usize = 50;
 pub const REFRESH_COOLDOWN_SECS: u64 = 1800;
 
@@ -1107,6 +1108,36 @@ pub async fn fetch_xiaoyuzhou_podcast(
     Ok((feed, items))
 }
 
+pub fn merge_feed_episodes(
+    existing: &[PodcastEpisodeItem],
+    incoming: Vec<PodcastEpisodeItem>,
+) -> (Vec<PodcastEpisodeItem>, usize) {
+    let prev_ids: HashSet<&str> = existing.iter().map(|i| i.video_id.as_str()).collect();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut merged: Vec<PodcastEpisodeItem> = Vec::with_capacity(existing.len() + incoming.len());
+    let mut new_count = 0usize;
+
+    // 新拉取的条目优先保留（元数据/链接最新），并统计真正新增条数
+    for item in incoming {
+        if !seen.insert(item.video_id.clone()) {
+            continue;
+        }
+        if !prev_ids.contains(item.video_id.as_str()) {
+            new_count += 1;
+        }
+        merged.push(item);
+    }
+    // 追加旧缓存中已被源站挤出的历史单集
+    for old in existing {
+        if seen.insert(old.video_id.clone()) {
+            merged.push(old.clone());
+        }
+    }
+    merged.sort_by(|a, b| b.pub_ts.cmp(&a.pub_ts));
+    merged.truncate(MAX_CACHED_EPISODES_PER_FEED);
+    (merged, new_count)
+}
+
 pub fn compute_updated_unread_count(
     prev_unread: usize,
     had_baseline: bool,
@@ -1494,6 +1525,7 @@ mod tests {
             thumb: String::new(),
             page: None,
             local_path: None,
+            local_folder: None,
             audio_url: Some("https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg".to_string()),
             feed_url: Some("https://rsshub.example.com/youtube/playlist/PLexample123".to_string()),
         };
@@ -1560,5 +1592,34 @@ mod tests {
         sort_podcast_feeds(&mut feeds);
         let ids_after: Vec<&str> = feeds.iter().map(|f| f.id.as_str()).collect();
         assert_eq!(ids_after, vec!["c", "a", "b", "d"]);
+    }
+
+    #[test]
+    fn podcast_merge_accumulates_history_without_losing_evicted_items() {
+        let mk_ep = |idx: u64| PodcastEpisodeItem {
+            video_id: format!("ep:{}", idx),
+            title: format!("Episode {}", idx),
+            feed_id: "feed:1".to_string(),
+            feed_title: "Test Feed".to_string(),
+            channel: "Host".to_string(),
+            duration: "10:00".to_string(),
+            duration_secs: 600,
+            pub_text: String::new(),
+            pub_ts: 1000 + idx,
+            source: "podcast".to_string(),
+            audio_url: format!("https://example.com/{}.mp3", idx),
+            feed_url: "https://example.com/feed.xml".to_string(),
+            thumb: String::new(),
+            chapters: vec![],
+        };
+        let day1: Vec<PodcastEpisodeItem> = (1..=15).rev().map(mk_ep).collect();
+        let day2: Vec<PodcastEpisodeItem> = (2..=16).rev().map(mk_ep).collect();
+
+        let (merged, new_count) = merge_feed_episodes(&day1, day2);
+        assert_eq!(new_count, 1);
+        assert_eq!(merged.len(), 16);
+        assert_eq!(merged.first().unwrap().video_id, "ep:16");
+        assert_eq!(merged.last().unwrap().video_id, "ep:1");
+        assert!(merged.windows(2).all(|w| w[0].pub_ts >= w[1].pub_ts));
     }
 }

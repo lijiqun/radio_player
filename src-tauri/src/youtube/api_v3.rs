@@ -88,6 +88,7 @@ pub async fn search_api_v3(
                 thumb: String::new(),
                 page: None,
                 local_path: None,
+                local_folder: None,
                 audio_url: None,
                 feed_url: None,
             });
