@@ -2,6 +2,11 @@
 
 All notable changes to **柴音音 (`radio_player`)** are documented in this file.
 
+## [1.4.13] - 2026-12-24
+
+### Fixed
+- **桌宠左键单击行为调整**：暂停状态下左键单击桌宠不再直接恢复播放，统一改为打开/收起主面板（♥ 弹跳动画保留）；播放/暂停仅通过播放坞按钮、全局热键（`Ctrl+Alt+Space`）、托盘与 HUD 媒体命令触发。
+
 ## [1.4.12] - 2026-12-24
 
 ### Performance

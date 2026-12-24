@@ -941,11 +941,6 @@ function bindPetInteractions(container: HTMLElement): void {
         void ipc.setPetEdgeDock(false);
         return;
       }
-      if (currentStatus === 'paused' && currentItem) {
-        pet.triggerBounce('♪');
-        handleTogglePlay();
-        return;
-      }
       pet.triggerBounce('♥');
       void ipc.togglePanel();
       return;
