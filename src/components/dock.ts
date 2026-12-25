@@ -1,7 +1,7 @@
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { emit } from '@tauri-apps/api/event';
 import { ipc } from '../services/ipc';
-import type { PlaybackSnapshot, SpectrumPayload, Track } from '../types/models';
+import type { PlaybackSnapshot, Track } from '../types/models';
 import {
   fmtTime,
   getThemeMeta,
@@ -90,10 +90,6 @@ export class PlayerDock {
   private engineTextEl: HTMLElement;
   private ambPillBtn: HTMLButtonElement;
   private ambPillTxEl: HTMLElement;
-  private specWrapEl: HTMLElement;
-  private specCanvasEl: HTMLCanvasElement;
-  private specCtx: CanvasRenderingContext2D | null;
-  private specVisible = false;
 
   private searchBtn: HTMLButtonElement;
   private favOpenBtn: HTMLButtonElement;
@@ -156,9 +152,6 @@ export class PlayerDock {
           <button class="rp-btn rp-themebtn" title="外观皮肤">${ICON_PALETTE}</button>
         </div>
       </div>
-      <div class="rp-dock-spec-wrap" style="display:none">
-        <canvas class="rp-dock-spec" width="276" height="16"></canvas>
-      </div>
       <div class="rp-dock-foot">
         <span class="rp-engine-pill"><i></i><span class="rp-engine-tx">待命</span></span>
         <button class="rp-amb-pill" type="button" title="打开/收起氛围白噪音混音台"><i></i><span class="rp-amb-pill-tx">声景</span></button>
@@ -195,9 +188,6 @@ export class PlayerDock {
     this.engineTextEl = this.el.querySelector('.rp-engine-tx')!;
     this.ambPillBtn = this.el.querySelector('.rp-amb-pill')!;
     this.ambPillTxEl = this.el.querySelector('.rp-amb-pill-tx')!;
-    this.specWrapEl = this.el.querySelector('.rp-dock-spec-wrap')!;
-    this.specCanvasEl = this.el.querySelector('.rp-dock-spec')!;
-    this.specCtx = this.specCanvasEl.getContext('2d');
 
     this.searchBtn = this.el.querySelector('.rp-act-search')!;
     this.favOpenBtn = this.el.querySelector('.rp-act-fav')!;
@@ -397,33 +387,6 @@ export class PlayerDock {
   syncAmbientState(running: boolean): void {
     this.ambPillBtn.classList.toggle('is-running', running);
     this.ambPillTxEl.textContent = running ? '声景开' : '声景';
-  }
-
-  renderSpectrum(payload: SpectrumPayload | null, enabled: boolean): void {
-    const show = !!(enabled && payload && payload.live && payload.bars.length > 0);
-    if (show !== this.specVisible) {
-      this.specVisible = show;
-      this.specWrapEl.style.display = show ? 'flex' : 'none';
-      this.handlers.onLayoutChanged();
-    }
-    if (!show || !this.specCtx || !payload) return;
-    const w = this.specCanvasEl.width;
-    const h = this.specCanvasEl.height;
-    this.specCtx.clearRect(0, 0, w, h);
-    const accent =
-      getComputedStyle(document.documentElement).getPropertyValue('--ytj-accent').trim() ||
-      '#06a7ff';
-    this.specCtx.fillStyle = accent;
-    const bars = 16;
-    const gap = 4;
-    const bw = (w - gap * (bars - 1)) / bars;
-    for (let i = 0; i < bars; i++) {
-      const v = Math.min(1, Math.max(0, payload.bars[i] || 0));
-      const bh = Math.max(2, Math.round(v * (h - 2)));
-      this.specCtx.globalAlpha = 0.36 + v * 0.64;
-      this.specCtx.fillRect(i * (bw + gap), h - bh, bw, bh);
-    }
-    this.specCtx.globalAlpha = 1;
   }
 
   syncThemeTitle(themeId: string): void {

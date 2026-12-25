@@ -30,7 +30,6 @@ interface YtWebStatePayload {
 export interface AudioProcessingOptions {
   enableLoudnessNorm: boolean;
   enableAudioFade: boolean;
-  enableSpectrum?: boolean;
 }
 
 const FADE_IN_SEC = 0.48;
@@ -62,13 +61,11 @@ export class DualAudioEngine {
   private status: PlaybackStatus = 'idle';
   private enableLoudnessNorm = true;
   private enableAudioFade = true;
-  private enableSpectrum = true;
   private audioCtx: AudioContext | null = null;
   private sourceNode: MediaElementAudioSourceNode | null = null;
   private compressorNode: DynamicsCompressorNode | null = null;
   private makeupGainNode: GainNode | null = null;
   private fadeGainNode: GainNode | null = null;
-  private analyserNode: AnalyserNode | null = null;
   private webAudioFailed = false;
   private graphConnectedMode: 'none' | 'norm' | 'bypass' = 'none';
   private fadeOpSeq = 0;
@@ -408,16 +405,11 @@ export class DualAudioEngine {
         const fade = ctx.createGain();
         fade.gain.value = this.targetLinearGain();
 
-        const analyser = ctx.createAnalyser();
-        analyser.fftSize = 64;
-        analyser.smoothingTimeConstant = 0.72;
-
         this.audioCtx = ctx;
         this.sourceNode = source;
         this.compressorNode = compressor;
         this.makeupGainNode = makeup;
         this.fadeGainNode = fade;
-        this.analyserNode = analyser;
         this.graphConnectedMode = 'none';
       }
       this.rewireAudioGraph();
@@ -437,7 +429,6 @@ export class DualAudioEngine {
       this.compressorNode = null;
       this.makeupGainNode = null;
       this.fadeGainNode = null;
-      this.analyserNode = null;
       this.cb.onDiag?.(`Web Audio init failed, fallback to native audio: ${String(err)}`);
       this.applyAudioVolume();
       return false;
@@ -470,11 +461,6 @@ export class DualAudioEngine {
     } catch {
       // ignore
     }
-    try {
-      this.analyserNode?.disconnect();
-    } catch {
-      // ignore
-    }
     if (desired === 'norm') {
       this.sourceNode.connect(this.compressorNode);
       this.compressorNode.connect(this.makeupGainNode);
@@ -483,9 +469,6 @@ export class DualAudioEngine {
     } else {
       this.sourceNode.connect(this.fadeGainNode);
       this.fadeGainNode.connect(this.audioCtx.destination);
-    }
-    if (this.analyserNode) {
-      this.fadeGainNode.connect(this.analyserNode);
     }
     this.graphConnectedMode = desired;
   }
@@ -575,15 +558,12 @@ export class DualAudioEngine {
   setAudioProcessing(opts: AudioProcessingOptions): void {
     this.enableLoudnessNorm = !!opts.enableLoudnessNorm;
     this.enableAudioFade = !!opts.enableAudioFade;
-    if (opts.enableSpectrum !== undefined) {
-      this.enableSpectrum = !!opts.enableSpectrum;
-    }
     if (this.audioCtx && !this.webAudioFailed) {
       this.rewireAudioGraph();
     } else if (
       this.mode === 'direct-audio' &&
       this.status === 'playing' &&
-      (this.enableLoudnessNorm || this.enableAudioFade || this.enableSpectrum)
+      (this.enableLoudnessNorm || this.enableAudioFade)
     ) {
       if (this.ensureWebAudioGraph()) {
         this.cancelCtxSuspend();
@@ -593,21 +573,6 @@ export class DualAudioEngine {
     if (this.mode === 'web') {
       void ipc.webPlayerCmd('setFade', this.enableAudioFade ? 1 : 0).catch(() => {});
     }
-  }
-
-  sampleSpectrumBins(out: Uint8Array<ArrayBuffer>): boolean {
-    if (
-      !this.enableSpectrum ||
-      this.mode !== 'direct-audio' ||
-      this.status !== 'playing' ||
-      !this.analyserNode ||
-      !this.audioCtx ||
-      this.audioCtx.state !== 'running'
-    ) {
-      return false;
-    }
-    this.analyserNode.getByteFrequencyData(out);
-    return true;
   }
 
   private tryApplyPendingStart(): void {
@@ -651,8 +616,7 @@ export class DualAudioEngine {
       this.cb.onMeta(videoId, '', '', duration);
     }
     const useWebAudio =
-      (this.enableLoudnessNorm || this.enableAudioFade || this.enableSpectrum) &&
-      this.ensureWebAudioGraph();
+      (this.enableLoudnessNorm || this.enableAudioFade) && this.ensureWebAudioGraph();
     if (useWebAudio) {
       this.cancelCtxSuspend();
       this.cancelPendingFade();
@@ -852,8 +816,7 @@ export class DualAudioEngine {
         }
       }
       const useWebAudio =
-        (this.enableLoudnessNorm || this.enableAudioFade || this.enableSpectrum) &&
-        this.ensureWebAudioGraph();
+        (this.enableLoudnessNorm || this.enableAudioFade) && this.ensureWebAudioGraph();
       if (useWebAudio) {
         this.cancelCtxSuspend();
         if (this.enableAudioFade && this.targetLinearGain() > 0.001) {

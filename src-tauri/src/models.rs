@@ -354,8 +354,6 @@ pub struct AppSettings {
     pub enable_audio_fade: bool,
     #[serde(default = "default_true")]
     pub enable_pet_easter_eggs: bool,
-    #[serde(default = "default_true")]
-    pub enable_spectrum: bool,
     #[serde(default)]
     pub ambient: AmbientSettings,
 }
@@ -386,7 +384,6 @@ impl Default for AppSettings {
             enable_loudness_norm: true,
             enable_audio_fade: true,
             enable_pet_easter_eggs: true,
-            enable_spectrum: true,
             ambient: AmbientSettings::default(),
         }
     }

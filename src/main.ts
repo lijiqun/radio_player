@@ -25,7 +25,6 @@ import {
   type PlaylistColor,
   type PlayMode,
   type RowState,
-  type SpectrumPayload,
   type ToastPayload,
   type Track,
 } from './types/models';
@@ -642,7 +641,6 @@ async function bootstrap(): Promise<void> {
       enableLoudnessNorm: state.settings.enableLoudnessNorm !== false,
       enableAudioFade: state.settings.enableAudioFade !== false,
       enablePetEasterEggs: state.settings.enablePetEasterEggs !== false,
-      enableSpectrum: state.settings.enableSpectrum !== false,
     }),
     onSaveSettingsPartial: (partial) => {
       Object.assign(state.settings, partial);
@@ -1196,10 +1194,6 @@ async function bootstrap(): Promise<void> {
     ambientPanel.render(ambientState);
     dock.syncAmbientState(!!ambientState.running);
   });
-  await listen<SpectrumPayload>('audio:spectrum', (ev) => {
-    if (!panelVisible) return;
-    dock.renderSpectrum(ev.payload || null, state.settings.enableSpectrum !== false);
-  });
   await listen<string>('theme:changed', (ev) => {
     state.settings.theme = ev.payload;
     applyTheme(ev.payload);
@@ -1245,7 +1239,6 @@ async function bootstrap(): Promise<void> {
   await listen<boolean>('panel:visibility-changed', (ev) => {
     panelVisible = !!ev.payload;
     if (!panelVisible) {
-      dock.renderSpectrum(null, false);
       // 取消挂起的 resize，避免隐藏瞬间对 DWM/WebView2 触发闪烁残影；
       // 仅向后端同步纯播放坞期望高度供下次展开使用，待窗口彻底隐藏后再静默卸载浮窗 DOM
       cancelPendingResize();

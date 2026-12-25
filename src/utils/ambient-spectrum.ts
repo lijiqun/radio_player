@@ -41,28 +41,3 @@ export function isAmbientAudible(st: {
     clampPercent(st.vinyl) > 0
   );
 }
-
-function unit(v: number): number {
-  if (!Number.isFinite(v)) return 0;
-  return Math.min(1, Math.max(0, v));
-}
-
-export function computeSpectrumFrame(
-  bins: Uint8Array,
-  prev: { bass: number; mid: number; high: number }
-): { bass: number; mid: number; high: number; bars: number[] } {
-  const read = (i: number) => unit((bins[i] || 0) / 255);
-  const rawBass = (read(0) + read(1) + read(2)) / 3;
-  const rawMid = (read(4) + read(5) + read(6) + read(7)) / 4;
-  const rawHigh = (read(10) + read(12) + read(14) + read(16)) / 4;
-
-  const bass = unit(prev.bass * 0.65 + rawBass * 0.35);
-  const mid = unit(prev.mid * 0.65 + rawMid * 0.35);
-  const high = unit(prev.high * 0.65 + rawHigh * 0.35);
-
-  const bars: number[] = [];
-  for (let i = 0; i < 16; i++) {
-    bars.push(read(i));
-  }
-  return { bass, mid, high, bars };
-}

@@ -17,12 +17,10 @@ import {
   type PetStyle,
   type PlaybackSnapshot,
   type PlaybackStatus,
-  type SpectrumPayload,
   type ToastPayload,
   type Track,
   type TrayIconId,
 } from './types/models';
-import { computeSpectrumFrame } from './utils/ambient-spectrum';
 import { fmtTime, resolveTrackSource, trackIdentityKey } from './utils/format';
 import { shouldAutoMarkPodcastPlayed } from './utils/playlist-podcast';
 
@@ -30,12 +28,6 @@ let state: PersistedState = createDefaultPersistedState();
 let engine: DualAudioEngine | null = null;
 let ambientEngine: AmbientAudioEngine | null = null;
 let ambientSaveTimer: number | null = null;
-let petVisible = true;
-let specTimer: number | null = null;
-let lastSpecEmitAt = 0;
-let lastSpecLiveEmitted = false;
-let specSmooth = { bass: 0, mid: 0, high: 0 };
-const fftBins = new Uint8Array(new ArrayBuffer(32));
 let pet: ChibaPet;
 let activeTheme = 'dark';
 let activePetStyle: PetStyle = 'mini';
@@ -1179,67 +1171,6 @@ function scheduleAmbientSave(): void {
   }, 450);
 }
 
-function stopSpectrumSampler(): void {
-  if (specTimer !== null) {
-    window.clearInterval(specTimer);
-    specTimer = null;
-  }
-  specSmooth = { bass: 0, mid: 0, high: 0 };
-  pet.setSpectrumEnergy(null);
-  if (lastSpecLiveEmitted) {
-    lastSpecLiveEmitted = false;
-    const offPayload: SpectrumPayload = { bass: 0, mid: 0, high: 0, bars: [], live: false };
-    void emit('audio:spectrum', offPayload);
-  }
-}
-
-function syncSpectrumSampler(): void {
-  const shouldRun =
-    state.settings.enableSpectrum !== false &&
-    currentStatus === 'playing' &&
-    engine?.getActiveEngine() === 'stream' &&
-    (petVisible || panelOpen);
-  if (!shouldRun) {
-    stopSpectrumSampler();
-    return;
-  }
-  if (specTimer !== null) return;
-  specTimer = window.setInterval(() => {
-    if (
-      !engine ||
-      state.settings.enableSpectrum === false ||
-      currentStatus !== 'playing' ||
-      engine.getActiveEngine() !== 'stream' ||
-      (!petVisible && !panelOpen)
-    ) {
-      stopSpectrumSampler();
-      return;
-    }
-    if (!engine.sampleSpectrumBins(fftBins)) {
-      stopSpectrumSampler();
-      return;
-    }
-    const frame = computeSpectrumFrame(fftBins, specSmooth);
-    specSmooth = { bass: frame.bass, mid: frame.mid, high: frame.high };
-    if (petVisible) {
-      pet.setSpectrumEnergy(specSmooth);
-    }
-    const now = Date.now();
-    if (panelOpen && now - lastSpecEmitAt >= 60) {
-      lastSpecEmitAt = now;
-      lastSpecLiveEmitted = true;
-      const payload: SpectrumPayload = {
-        bass: frame.bass,
-        mid: frame.mid,
-        high: frame.high,
-        bars: frame.bars,
-        live: true,
-      };
-      void emit('audio:spectrum', payload);
-    }
-  }, 42);
-}
-
   engine = new DualAudioEngine({
     onStatus: (st) => {
       currentStatus = st;
@@ -1254,7 +1185,6 @@ function syncSpectrumSampler(): void {
         saveCurrentPlaybackPosition();
       }
       syncVisualState();
-      syncSpectrumSampler();
       pushSnapshot(true);
     },
     onProgress: (cur, dur) => {
@@ -1379,11 +1309,9 @@ function syncSpectrumSampler(): void {
   engine.setAudioProcessing({
     enableLoudnessNorm: state.settings.enableLoudnessNorm !== false,
     enableAudioFade: state.settings.enableAudioFade !== false,
-    enableSpectrum: state.settings.enableSpectrum !== false,
   });
   ambientEngine = new AmbientAudioEngine(state.settings.ambient);
   void emit('ambient:state', ambientEngine.getState());
-  syncSpectrumSampler();
 
   pushSnapshot(true);
 
@@ -1567,26 +1495,15 @@ function syncSpectrumSampler(): void {
     engine?.setAudioProcessing({
       enableLoudnessNorm: state.settings.enableLoudnessNorm !== false,
       enableAudioFade: state.settings.enableAudioFade !== false,
-      enableSpectrum: state.settings.enableSpectrum !== false,
     });
     if (ev.payload.settings.ambient && ambientEngine) {
       const nextSt = ambientEngine.applyState({ ...ev.payload.settings.ambient, enabled: false });
       void emit('ambient:state', nextSt);
     }
-    syncSpectrumSampler();
   });
   await listen<boolean>('settings:pet-easter-changed', (ev) => {
     state.settings.enablePetEasterEggs = !!ev.payload;
     pet.setEasterEggsEnabled(!!ev.payload);
-  });
-  await listen<boolean>('settings:spectrum-changed', (ev) => {
-    state.settings.enableSpectrum = !!ev.payload;
-    engine?.setAudioProcessing({
-      enableLoudnessNorm: state.settings.enableLoudnessNorm !== false,
-      enableAudioFade: state.settings.enableAudioFade !== false,
-      enableSpectrum: state.settings.enableSpectrum,
-    });
-    syncSpectrumSampler();
   });
   await listen<Partial<AmbientRuntimeState>>('ambient:update', (ev) => {
     if (!ambientEngine || !ev.payload) return;
@@ -1605,7 +1522,6 @@ function syncSpectrumSampler(): void {
     engine?.setAudioProcessing({
       enableLoudnessNorm: state.settings.enableLoudnessNorm,
       enableAudioFade: state.settings.enableAudioFade,
-      enableSpectrum: state.settings.enableSpectrum !== false,
     });
   });
   await listen<string>('pet:style-changed', (ev) => {
@@ -1656,14 +1572,9 @@ function syncSpectrumSampler(): void {
     isEdgeDocked = !!ev.payload;
     syncVisualState();
   });
-  await listen<boolean>('pet:visibility-changed', (ev) => {
-    petVisible = !!ev.payload;
-    syncSpectrumSampler();
-  });
   await listen<boolean>('panel:visibility-changed', (ev) => {
     panelOpen = !!ev.payload;
     anyUiVisible = panelOpen || hudOpen;
-    syncSpectrumSampler();
   });
   await listen<boolean>('hud:visibility-changed', (ev) => {
     hudOpen = !!ev.payload;

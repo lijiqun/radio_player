@@ -408,12 +408,9 @@ export class ChibaPet {
   private fullRigMounted = false;
   private lastProgress = 0;
   private playHeadEl: HTMLImageElement | null = null;
-  private playShibaEl: HTMLElement | null = null;
   private playBodyEl: HTMLImageElement | null = null;
   private playTailEl: HTMLImageElement | null = null;
   private playNotesEl: HTMLImageElement | null = null;
-  private miniBallEl: HTMLElement | null;
-  private miniEqRects: SVGRectElement[];
   private playEyeL: SVGGElement | null = null;
   private playEyeR: SVGGElement | null = null;
   private playEyeFurTop: SVGStopElement | null = null;
@@ -457,8 +454,6 @@ export class ChibaPet {
     this.miniIconEl = container.querySelector('.mini-icon-img');
     this.miniEdgeIconEl = container.querySelector('.mini-edge-img');
     this.miniRingFg = container.querySelector('#mini-ring-fg');
-    this.miniBallEl = container.querySelector('.mini-jukebox-ball');
-    this.miniEqRects = Array.from(container.querySelectorAll<SVGRectElement>('.mini-jb-eq rect'));
     this.miniEdgeBar = container.querySelector('#mini-edge-prog-bar');
     this.pokeFxEl = container.querySelector('#pet-poke-fx');
     this.stage.style.setProperty('--drag-tilt', '0deg');
@@ -469,7 +464,6 @@ export class ChibaPet {
     if (!this.fullRigHost) return;
     if (this.petStyle === 'full' && !this.fullRigMounted) {
       this.fullRigHost.innerHTML = buildFullRigMarkup();
-      this.playShibaEl = this.fullRigHost.querySelector('.play-shiba');
       this.playHeadEl = this.fullRigHost.querySelector('.play-head-img');
       this.playBodyEl = this.fullRigHost.querySelector('.play-body');
       this.playTailEl = this.fullRigHost.querySelector('.play-tail');
@@ -485,7 +479,6 @@ export class ChibaPet {
       this.setProgress(this.lastProgress);
     } else if (this.petStyle === 'mini' && this.fullRigMounted) {
       this.fullRigHost.textContent = '';
-      this.playShibaEl = null;
       this.playHeadEl = null;
       this.playBodyEl = null;
       this.playTailEl = null;
@@ -967,61 +960,5 @@ export class ChibaPet {
   setBeatEnergy(energy: number): void {
     const clamped = Math.min(1, Math.max(0, energy));
     this.stage.style.setProperty('--beat', clamped.toFixed(3));
-  }
-
-  /**
-   * N7 实时频谱驱动（零外扩阴影；大柴犬严格仅缩放 .play-shiba 统一骨骼容器，禁给 .play-head 加负向 translateY）
-   */
-  setSpectrumEnergy(energy: { bass: number; mid: number; high: number } | null): void {
-    if (!energy || this.stage.dataset.display !== 'playing' || this.stage.dataset.preview === '1') {
-      if (this.stage.dataset.liveSpec) {
-        delete this.stage.dataset.liveSpec;
-      }
-      if (this.miniBallEl) this.miniBallEl.style.transform = '';
-      if (this.miniEqRects.length === 3) {
-        this.miniEqRects.forEach((r) => {
-          r.setAttribute('y', '13');
-          r.setAttribute('height', '10');
-        });
-      }
-      if (this.playShibaEl) this.playShibaEl.style.transform = '';
-      if (this.playNotesEl) {
-        this.playNotesEl.style.transform = '';
-        this.playNotesEl.style.opacity = '';
-      }
-      return;
-    }
-
-    const bass = Math.min(1, Math.max(0, energy.bass || 0));
-    const mid = Math.min(1, Math.max(0, energy.mid || 0));
-    const high = Math.min(1, Math.max(0, energy.high || 0));
-    this.stage.dataset.liveSpec = '1';
-
-    if (this.petStyle === 'mini') {
-      const vals = [bass, mid, high];
-      if (this.miniEqRects.length === 3) {
-        for (let i = 0; i < 3; i++) {
-          const h = Math.max(3, Math.min(13, 3 + vals[i] * 10));
-          const y = 18 - h / 2;
-          this.miniEqRects[i].setAttribute('height', h.toFixed(1));
-          this.miniEqRects[i].setAttribute('y', y.toFixed(1));
-        }
-      }
-      if (this.miniBallEl) {
-        this.miniBallEl.style.transform = `scale(${(1 + bass * 0.04).toFixed(3)})`;
-      }
-    } else if (this.petStyle === 'full') {
-      if (this.playShibaEl && !this.activeAction) {
-        const sx = 1 + bass * 0.045;
-        const sy = 1 - bass * 0.032;
-        this.playShibaEl.style.transform = `scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
-      } else if (this.playShibaEl && this.activeAction) {
-        this.playShibaEl.style.transform = '';
-      }
-      if (this.playNotesEl) {
-        this.playNotesEl.style.transform = `translateY(${(-high * 5).toFixed(1)}px)`;
-        this.playNotesEl.style.opacity = (0.55 + mid * 0.45).toFixed(2);
-      }
-    }
   }
 }

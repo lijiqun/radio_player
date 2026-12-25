@@ -50,7 +50,6 @@ export interface SearchPanelHandlers {
     enableLoudnessNorm: boolean;
     enableAudioFade: boolean;
     enablePetEasterEggs: boolean;
-    enableSpectrum: boolean;
   };
   onSaveSettingsPartial: (partial: {
     proxyMode?: ProxyMode;
@@ -60,7 +59,6 @@ export interface SearchPanelHandlers {
     enableLoudnessNorm?: boolean;
     enableAudioFade?: boolean;
     enablePetEasterEggs?: boolean;
-    enableSpectrum?: boolean;
   }) => void;
   onOpenYoutubeLogin: () => Promise<void>;
   onOpenBilibiliLogin: () => Promise<void>;
@@ -238,12 +236,6 @@ export class SearchPanel {
         <div class="rp-set-row rp-set-toggle-row" data-toggle="easter" title="大柴犬形态的深夜行为彩蛋与摸头互动">
           <span class="rp-set-label">大柴彩蛋</span>
           <button class="rp-switch" type="button" role="switch" aria-checked="true" data-setting="easter" aria-label="大柴彩蛋">
-            <span class="rp-switch-knob"></span>
-          </button>
-        </div>
-        <div class="rp-set-row rp-set-toggle-row" data-toggle="spectrum" title="仅对 B站 / 播客 / 本地原生直连流生效，暂停自动停采；播 YouTube 柔和回退">
-          <span class="rp-set-label">真频谱律动</span>
-          <button class="rp-switch" type="button" role="switch" aria-checked="true" data-setting="spectrum" aria-label="真频谱律动">
             <span class="rp-switch-knob"></span>
           </button>
         </div>
@@ -612,11 +604,6 @@ export class SearchPanel {
           this.handlers.onSaveSettingsPartial({ enablePetEasterEggs: next });
           this.syncSettingsUI();
           showToast(next ? '已开启大柴犬时段彩蛋与摸头互动' : '已关闭大柴犬彩蛋与摸头互动', 'info');
-        } else if (key === 'spectrum') {
-          const next = !cur.enableSpectrum;
-          this.handlers.onSaveSettingsPartial({ enableSpectrum: next });
-          this.syncSettingsUI();
-          showToast(next ? '已开启实时频谱与桌宠真律动' : '已关闭实时频谱采样', 'info');
         }
       });
     });
@@ -748,7 +735,6 @@ export class SearchPanel {
       loudness: !!cur.enableLoudnessNorm,
       fade: !!cur.enableAudioFade,
       easter: !!cur.enablePetEasterEggs,
-      spectrum: !!cur.enableSpectrum,
     };
     this.settingsEl.querySelectorAll<HTMLButtonElement>('.rp-switch[data-setting]').forEach((sw) => {
       const on = !!switchMap[sw.dataset.setting || ''];

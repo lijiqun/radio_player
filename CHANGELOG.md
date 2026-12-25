@@ -2,6 +2,12 @@
 
 All notable changes to **柴音音 (`radio_player`)** are documented in this file.
 
+## [1.7.2] - 2026-12-25
+
+### Reverted
+- **移除 N7「真频谱桌宠律动」功能**：完整撤回 `AnalyserNode` 实时频谱采样、播放坞底栏 16 柱频谱条、桌宠频谱缩放覆盖与设置项「真频谱律动」，恢复原生 CSS 柔和律动动画；旧版配置中的 `enableSpectrum` 字段保持静默兼容忽略。
+- **保留** N4「精品 4 轨程序化氛围白噪音混音台」及 `v1.7.1` 片尾卡顿修复。
+
 ## [1.7.1] - 2026-12-25
 
 ### Fixed

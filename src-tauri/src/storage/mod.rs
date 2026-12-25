@@ -793,10 +793,9 @@ mod tests {
     }
 
     #[test]
-    fn spectrum_and_ambient_settings_default_and_persist() {
-        let legacy_json = r#"{"settings":{"theme":"dark"}}"#;
+    fn ambient_settings_default_and_persist() {
+        let legacy_json = r#"{"settings":{"theme":"dark","enableSpectrum":false}}"#;
         let parsed: PersistedState = serde_json::from_str(legacy_json).expect("legacy json");
-        assert!(parsed.settings.enable_spectrum);
         assert_eq!(parsed.settings.ambient.master, 72);
         assert_eq!(parsed.settings.ambient.rain, 0);
         assert!(!parsed.settings.ambient.muted);
@@ -807,7 +806,6 @@ mod tests {
             .as_nanos();
         let path = std::env::temp_dir().join(format!("radio_player_amb_spec_{}.json", nonce));
         let mut st = PersistedState::default();
-        st.settings.enable_spectrum = false;
         st.settings.ambient.rain = 58;
         st.settings.ambient.wind = 18;
         st.settings.ambient.vinyl = 24;
@@ -816,7 +814,6 @@ mod tests {
         save_state_atomic(&path, &st).unwrap();
         let loaded = load_state_from_path(&path);
         let _ = fs::remove_file(&path);
-        assert!(!loaded.settings.enable_spectrum);
         assert_eq!(loaded.settings.ambient.rain, 58);
         assert_eq!(loaded.settings.ambient.wind, 18);
         assert_eq!(loaded.settings.ambient.fire, 0);

@@ -3,7 +3,6 @@ import test from 'node:test';
 import {
   AMBIENT_PRESETS,
   clampPercent,
-  computeSpectrumFrame,
   isAmbientAudible,
 } from '../src/utils/ambient-spectrum.ts';
 
@@ -31,21 +30,4 @@ test('AMBIENT_PRESETS has 3 valid presets within 0..100', () => {
     assert.ok(vals.every((v) => v >= 0 && v <= 100));
     assert.ok(vals.some((v) => v > 0));
   }
-});
-
-test('computeSpectrumFrame smooths energy and outputs 16 clamped bars', () => {
-  const zeros = new Uint8Array(32);
-  const f0 = computeSpectrumFrame(zeros, { bass: 0.5, mid: 0.4, high: 0.3 });
-  assert.equal(f0.bars.length, 16);
-  assert.ok(Math.abs(f0.bass - 0.325) < 1e-6);
-  assert.ok(Math.abs(f0.mid - 0.26) < 1e-6);
-  assert.ok(Math.abs(f0.high - 0.195) < 1e-6);
-  assert.ok(f0.bars.every((b) => b === 0));
-
-  const peaks = new Uint8Array(32).fill(255);
-  const f1 = computeSpectrumFrame(peaks, { bass: 0, mid: 0, high: 0 });
-  assert.ok(Math.abs(f1.bass - 0.35) < 1e-6);
-  assert.ok(Math.abs(f1.mid - 0.35) < 1e-6);
-  assert.ok(Math.abs(f1.high - 0.35) < 1e-6);
-  assert.ok(f1.bars.every((b) => b === 1));
 });
