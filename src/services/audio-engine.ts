@@ -241,10 +241,16 @@ export class DualAudioEngine {
       }
 
       if (typeof msg.t === 'number' || typeof msg.d === 'number') {
-        if (typeof msg.t === 'number') {
-          this.webCurrentTime = Math.max(0, msg.t);
+        const nextT = Number(msg.t) || 0;
+        const nextD = Number(msg.d) || 0;
+        if (msg.ad === 1 && this.webCurrentTime > 0 && nextT <= 0) {
+          // 贴片/中插广告期间忽略归零占位进度，避免 UI 进度条闪回 00:00
+        } else {
+          if (typeof msg.t === 'number') {
+            this.webCurrentTime = Math.max(0, nextT);
+          }
+          this.cb.onProgress(nextT, nextD);
         }
-        this.cb.onProgress(Number(msg.t) || 0, Number(msg.d) || 0);
       }
 
       const key = `${this.currentVideoId}#p${this.currentPage}`;

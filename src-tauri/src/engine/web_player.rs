@@ -614,6 +614,15 @@ const YT_WEB_BRIDGE_JS: &str = r#"
     return;
   }
 
+  try {
+    const nowMs = Date.now();
+    sessionStorage.setItem('yt-player-quality', JSON.stringify({
+      data: JSON.stringify({ quality: 144, previousQuality: 144 }),
+      expiration: nowMs + 30 * 86400 * 1000,
+      creation: nowMs
+    }));
+  } catch (e) {}
+
   let seq = 0;
   const adPrunedCount = 0;
   let adSkippedCount = 0;
@@ -634,8 +643,16 @@ const YT_WEB_BRIDGE_JS: &str = r#"
   let lastSkipClickAt = 0;
   let lastVid = '';
   let lastEndedFor = '';
-  let qualityPlayingFor = '';
   let spaNavigated = false;
+  let lastContentTime = 0;
+  let lastContentDur = 0;
+  let lastContentAt = 0;
+  let adResumeTarget = 0;
+  let adResumeAttempts = 0;
+  let userSeekGraceUntil = 0;
+  let rewindGuardCooldownUntil = 0;
+  let rewindFixCount = 0;
+  let spaStartSec = 0;
   let cachedMetaVid = '';
   let cachedTitle = '';
   let cachedAuthor = '';
@@ -672,35 +689,6 @@ const YT_WEB_BRIDGE_JS: &str = r#"
         try { frame.remove(); } catch (e) {}
       }
     } catch (e) {}
-  }
-
-  function applyLowestQuality(mp) {
-    try {
-      if (!mp || typeof mp.getAvailableQualityLevels !== 'function') return false;
-      const levels = mp.getAvailableQualityLevels();
-      if (!Array.isArray(levels) || !levels.length) return false;
-      let target = '';
-      if (levels.indexOf('tiny') >= 0) {
-        target = 'tiny';
-      } else {
-        for (let i = levels.length - 1; i >= 0; i--) {
-          if (levels[i] && levels[i] !== 'auto') {
-            target = levels[i];
-            break;
-          }
-        }
-      }
-      if (!target) return false;
-      if (typeof mp.setPlaybackQualityRange === 'function') {
-        mp.setPlaybackQualityRange(target, target);
-      }
-      if (typeof mp.setPlaybackQuality === 'function') {
-        mp.setPlaybackQuality(target);
-      }
-      return true;
-    } catch (e) {
-      return false;
-    }
   }
 
   function parseHash() {
@@ -939,6 +927,11 @@ const YT_WEB_BRIDGE_JS: &str = r#"
           break;
         case 'seekTo': {
           const sec = Math.max(0, Number(arg) || 0);
+          lastContentTime = sec;
+          lastContentAt = Date.now();
+          adResumeTarget = 0;
+          adResumeAttempts = 0;
+          userSeekGraceUntil = Date.now() + 3500;
           if (mp && typeof mp.seekTo === 'function') mp.seekTo(sec, true);
           else if (video) video.currentTime = sec;
           break;
@@ -1006,7 +999,15 @@ const YT_WEB_BRIDGE_JS: &str = r#"
         lastSkipClickAt = 0;
         lastEndedFor = '';
         spaNavigated = true;
-        qualityPlayingFor = '';
+        lastContentTime = startSec;
+        lastContentDur = 0;
+        lastContentAt = 0;
+        adResumeTarget = 0;
+        adResumeAttempts = 0;
+        userSeekGraceUntil = Date.now() + 3500;
+        rewindGuardCooldownUntil = 0;
+        rewindFixCount = 0;
+        spaStartSec = startSec;
         cachedMetaVid = '';
         cachedTitle = '';
         cachedAuthor = '';
@@ -1016,11 +1017,11 @@ const YT_WEB_BRIDGE_JS: &str = r#"
         try {
           history.replaceState(null, '', '/watch?v=' + encodeURIComponent(targetVid));
         } catch (e) {}
-        mp.loadVideoById({ videoId: targetVid, startSeconds: startSec });
+        mp.loadVideoById({ videoId: targetVid, startSeconds: startSec, suggestedQuality: 'tiny' });
         pushState({
           v: targetVid, t: 0, d: 0, st: 'loading', title: '', author: '', login: false,
           rs: 0, ns: 0, p: 1, ms: -1, ad: 0, hid: document.hidden ? 1 : 0, err: 0, pe: '',
-          adp: adPrunedCount, ads: adSkippedCount
+          adp: adPrunedCount, ads: adSkippedCount, rw: rewindFixCount
         });
         spaFallbackTimer = setTimeout(function () {
           spaFallbackTimer = null;
@@ -1028,7 +1029,7 @@ const YT_WEB_BRIDGE_JS: &str = r#"
           const curMp = document.getElementById('movie_player');
           const curAd = !!(curMp && curMp.classList && (curMp.classList.contains('ad-showing') || curMp.classList.contains('ad-interrupting')));
           const curV = document.querySelector('video.html5-main-video');
-          if (curAd || (curV && curV.readyState >= 2 && !curV.paused)) return;
+          if (curAd || (curV && curV.readyState >= 2 && !curV.paused) || (curV && curV.currentTime > startSec + 0.5)) return;
           if (fallbackUrl) location.replace(String(fallbackUrl));
         }, 5000);
         return;
@@ -1068,7 +1069,15 @@ const YT_WEB_BRIDGE_JS: &str = r#"
         lastAdPlayTryAt = 0;
         lastSkipClickAt = 0;
         lastEndedFor = '';
-        qualityPlayingFor = '';
+        lastContentTime = 0;
+        lastContentDur = 0;
+        lastContentAt = 0;
+        adResumeTarget = 0;
+        adResumeAttempts = 0;
+        userSeekGraceUntil = Date.now() + 3500;
+        rewindGuardCooldownUntil = 0;
+        rewindFixCount = 0;
+        spaStartSec = 0;
         cachedMetaVid = '';
         cachedTitle = '';
         cachedAuthor = '';
@@ -1126,10 +1135,33 @@ const YT_WEB_BRIDGE_JS: &str = r#"
         pushState({
           v: vid, t: 0, d: 0, st: 'loading', title: '', author: '', login: false,
           rs: 0, ns: 0, p: 1, ms: mpState, ad: adShowing ? 1 : 0, hid: hid, err: 0, pe: lastPlayErr,
-          adp: adPrunedCount, ads: adSkippedCount
+          adp: adPrunedCount, ads: adSkippedCount, rw: rewindFixCount
         });
         nextDelay = 500;
         return;
+      }
+
+      const now = Date.now();
+      let cur = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+      let dur = 0;
+      if (!adShowing && !isLive) {
+        if (Number.isFinite(video.duration) && video.duration > 0) {
+          dur = video.duration;
+        } else {
+          try {
+            if (mp && typeof mp.getDuration === 'function') {
+              const md = Number(mp.getDuration());
+              if (Number.isFinite(md) && md > 0) dur = md;
+            }
+          } catch (e) {}
+        }
+      }
+
+      if (!wasAdShowing && adShowing) {
+        if (playedOnceFor === vid && !isLive && lastContentTime >= 3 && (lastContentDur <= 0 || lastContentTime < lastContentDur - 3)) {
+          adResumeTarget = lastContentTime;
+          adResumeAttempts = 0;
+        }
       }
 
       // 安全不变量：非广告状态下始终恢复 1x 常速播放，防止正片被倍速
@@ -1164,6 +1196,9 @@ const YT_WEB_BRIDGE_JS: &str = r#"
 
       if (!adShowing && pendingStart >= 3 && appliedStartFor !== vid && video.readyState >= 1) {
         appliedStartFor = vid;
+        lastContentTime = pendingStart;
+        lastContentAt = now;
+        userSeekGraceUntil = now + 3500;
         try {
           if (mp && typeof mp.seekTo === 'function') mp.seekTo(pendingStart, true);
           else video.currentTime = pendingStart;
@@ -1176,17 +1211,25 @@ const YT_WEB_BRIDGE_JS: &str = r#"
         clearSpaFallback();
       }
 
+      if (!adShowing && !video.paused && cur > spaStartSec + 0.5) {
+        clearSpaFallback();
+      }
+
       if (!video.paused && video.readyState >= 2 && mpState !== 3) {
         playedOnceFor = vid;
         clearSpaFallback();
       }
 
       // 第二层兜底：若仍有贴片广告漏网，立即静音 + 跳尾 + 16x 加速 + 200ms 抢点跳过按钮
-      const now = Date.now();
       if (adShowing) {
         try {
           if (!video.muted) video.muted = true;
-          if (Number.isFinite(video.duration) && video.duration > 0 && video.duration < 600) {
+          const looksLikeMainVideo =
+            lastContentDur > 0 &&
+            Math.abs(video.duration - lastContentDur) <= 1.5 &&
+            lastContentTime > 5 &&
+            Math.abs(video.currentTime - lastContentTime) < 20;
+          if (!looksLikeMainVideo && Number.isFinite(video.duration) && video.duration > 0 && video.duration < 600) {
             if (video.currentTime < video.duration - 0.1) {
               video.currentTime = video.duration;
               adSkippedCount += 1;
@@ -1234,18 +1277,68 @@ const YT_WEB_BRIDGE_JS: &str = r#"
         }
       }
 
-      const cur = Number.isFinite(video.currentTime) ? video.currentTime : 0;
-      let dur = 0;
-      if (!adShowing && !isLive) {
-        if (Number.isFinite(video.duration) && video.duration > 0) {
-          dur = video.duration;
-        } else {
+      if (video.ended) {
+        adResumeTarget = 0;
+        adResumeAttempts = 0;
+      }
+
+      let didRecoverRewind = false;
+      if (!adShowing && !isLive && adResumeTarget >= 3 && !video.ended && video.readyState >= 1) {
+        const clampedTarget = dur > 0 ? Math.min(adResumeTarget, Math.max(0, dur - 1)) : adResumeTarget;
+        if (cur < clampedTarget - 1.5 && adResumeAttempts < 2) {
+          adResumeAttempts += 1;
+          rewindFixCount += 1;
           try {
-            if (mp && typeof mp.getDuration === 'function') {
-              const md = Number(mp.getDuration());
-              if (Number.isFinite(md) && md > 0) dur = md;
-            }
+            if (mp && typeof mp.seekTo === 'function') mp.seekTo(clampedTarget, true);
+            else video.currentTime = clampedTarget;
           } catch (e) {}
+          cur = clampedTarget;
+          lastContentTime = clampedTarget;
+          lastContentAt = now;
+          userSeekGraceUntil = now + 2500;
+          rewindGuardCooldownUntil = now + 8000;
+          didRecoverRewind = true;
+        } else if (cur >= clampedTarget - 1.5 || adResumeAttempts >= 2) {
+          adResumeTarget = 0;
+          adResumeAttempts = 0;
+        }
+      }
+
+      if (!adShowing && !isLive && playedOnceFor === vid && !userPaused && !video.ended && adResumeTarget === 0 && !didRecoverRewind) {
+        if (
+          now > userSeekGraceUntil &&
+          now > rewindGuardCooldownUntil &&
+          video.readyState >= 2 &&
+          lastContentTime >= 5 &&
+          lastContentAt > 0 &&
+          (now - lastContentAt) <= 120000 &&
+          (dur <= 0 || lastContentTime < dur - 3)
+        ) {
+          const rewindDelta = lastContentTime - cur;
+          if (rewindDelta >= 2.5 && rewindDelta <= 30) {
+            const target = dur > 0 ? Math.min(lastContentTime, Math.max(0, dur - 1)) : lastContentTime;
+            rewindFixCount += 1;
+            try {
+              if (mp && typeof mp.seekTo === 'function') mp.seekTo(target, true);
+              else video.currentTime = target;
+            } catch (e) {}
+            cur = target;
+            lastContentTime = target;
+            lastContentAt = now;
+            userSeekGraceUntil = now + 2500;
+            rewindGuardCooldownUntil = now + 8000;
+            didRecoverRewind = true;
+          }
+        }
+      }
+
+      if (!adShowing && !isLive && !didRecoverRewind && !video.paused && video.readyState >= 2 && mpState !== 3 && adResumeTarget === 0) {
+        if (cur > 0) {
+          lastContentTime = cur;
+          lastContentAt = now;
+        }
+        if (dur > 0) {
+          lastContentDur = dur;
         }
       }
 
@@ -1267,14 +1360,10 @@ const YT_WEB_BRIDGE_JS: &str = r#"
         st = 'loading';
       }
 
-      if (st === 'playing' && mp && qualityPlayingFor !== vid) {
-        if (applyLowestQuality(mp)) qualityPlayingFor = vid;
-      }
-
       const rs = Number(video.readyState) || 0;
       const pFlag = video.paused ? 1 : 0;
       const adFlag = adShowing ? 1 : 0;
-      const sig = [vid, st, Math.floor(cur), Math.floor(dur), 0, adFlag, rs, pFlag, mpState].join('|');
+      const sig = [vid, st, Math.floor(cur), Math.floor(dur), 0, adFlag, rs, pFlag, mpState, rewindFixCount].join('|');
 
       if ((st === 'paused' || st === 'ended') && sig === lastPushedSig) {
         nextDelay = 2000;
@@ -1285,8 +1374,8 @@ const YT_WEB_BRIDGE_JS: &str = r#"
       const meta = extractTitleAuthor(mp, vid, mpVid);
       pushState({
         v: vid,
-        t: adShowing ? 0 : cur,
-        d: adShowing ? 0 : dur,
+        t: adShowing ? (playedOnceFor === vid && lastContentTime > 0 ? lastContentTime : 0) : (didRecoverRewind ? lastContentTime : cur),
+        d: adShowing ? (playedOnceFor === vid && lastContentDur > 0 ? lastContentDur : 0) : (dur > 0 ? dur : lastContentDur),
         st: st,
         title: adShowing ? '' : meta.title,
         author: adShowing ? '' : meta.author,
@@ -1301,6 +1390,7 @@ const YT_WEB_BRIDGE_JS: &str = r#"
         pe: lastPlayErr,
         adp: adPrunedCount,
         ads: adSkippedCount,
+        rw: rewindFixCount,
         ps: pDiag.status,
         psr: pDiag.reason
       });
@@ -1384,17 +1474,18 @@ fn build_hidden_window(app: &AppHandle, initial_url: &str) -> Result<WebviewWind
                 let pe = val.get("pe").and_then(|x| x.as_str()).unwrap_or("");
                 let adp = val.get("adp").and_then(|x| x.as_i64()).unwrap_or(0);
                 let ads = val.get("ads").and_then(|x| x.as_i64()).unwrap_or(0);
+                let rw = val.get("rw").and_then(|x| x.as_i64()).unwrap_or(0);
                 let ps = val.get("ps").and_then(|x| x.as_str()).unwrap_or("");
                 let psr = val.get("psr").and_then(|x| x.as_str()).unwrap_or("");
-                let key = format!("{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}", vid, pg, st, login, rs, p, ms, ad, err, ps, psr);
+                let key = format!("{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}", vid, pg, st, login, rs, p, ms, ad, err, rw, ps, psr);
                 if let Ok(mut guard) = last_state.lock() {
                     if *guard != key {
                         *guard = key;
                         crate::diag::log(
                             "yt_web",
                             &format!(
-                                "state vid={} pg={} st={} login={} rs={} ns={} paused={} mp={} ad={} hid={} err={} pe={} adp={} ads={} ps={} psr={}",
-                                vid, pg, st, login, rs, ns, p, ms, ad, hid, err, pe, adp, ads, ps, psr
+                                "state vid={} pg={} st={} login={} rs={} ns={} paused={} mp={} ad={} hid={} err={} pe={} adp={} ads={} rw={} ps={} psr={}",
+                                vid, pg, st, login, rs, ns, p, ms, ad, hid, err, pe, adp, ads, rw, ps, psr
                             ),
                         );
                     }
@@ -1691,5 +1782,16 @@ mod tests {
     fn youtube_bridge_detects_japanese_login_and_playability_status() {
         assert!(YT_WEB_BRIDGE_JS.contains("ログイン"));
         assert!(YT_WEB_BRIDGE_JS.contains("playabilityStatus"));
+    }
+
+    #[test]
+    fn youtube_bridge_avoids_mid_playback_quality_switch_and_recovers_rewinds() {
+        assert!(!YT_WEB_BRIDGE_JS.contains("setPlaybackQuality("));
+        assert!(!YT_WEB_BRIDGE_JS.contains("setPlaybackQualityRange("));
+        assert!(YT_WEB_BRIDGE_JS.contains("yt-player-quality"));
+        assert!(YT_WEB_BRIDGE_JS.contains("suggestedQuality: 'tiny'"));
+        assert!(YT_WEB_BRIDGE_JS.contains("adResumeTarget"));
+        assert!(YT_WEB_BRIDGE_JS.contains("rewindGuardCooldownUntil"));
+        assert!(YT_WEB_BRIDGE_JS.contains("looksLikeMainVideo"));
     }
 }

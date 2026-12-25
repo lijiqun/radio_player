@@ -2,6 +2,14 @@
 
 All notable changes to **柴音音 (`radio_player`)** are documented in this file.
 
+## [1.5.1] - 2026-12-25
+
+### Fixed
+- **修复播放 YouTube 音频时突然进入加载并回退几秒的问题（源自 `v1.4.14` 副作用）**：
+  - 移除起播后强制调用 `setPlaybackQuality` / `setPlaybackQualityRange` 的 `applyLowestQuality`，避免触发 YouTube MSE 清空已缓冲分片并回到上一关键帧重缓冲；改为在 `document-start` 预置 `sessionStorage['yt-player-quality'] = 144` 并在 SPA `loadVideoById` 时传入 `suggestedQuality: 'tiny'`。
+  - 加固中插广告与意外回退保护：广告期间保留正片进度与时长（前端 `audio-engine.ts` 同步忽略广告期的归零占位进度）；增加 `looksLikeMainVideo` 守卫防止残留 `ad-showing` 误把正片跳至结尾；广告结束与非广告短暂缓冲后若出现意外回退（带冷却与重试上限，不影响用户主动回拖与直播流）自动单次恢复到原位置；`spaFallbackTimer` 补充 `currentTime > startSec + 0.5` 保护避免短暂缓冲触发整页重载。
+  - 诊断日志 `yt_web` 新增 `rw` 字段记录回退恢复次数；新增 `tests/yt-web-bridge.test.mjs` 7 项行为回归测试并接入 `package.json` 及 Windows CI 构建流水线。
+
 ## [1.5.0] - 2026-12-25
 
 ### Added
