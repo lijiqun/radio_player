@@ -2,6 +2,13 @@
 
 All notable changes to **柴音音 (`radio_player`)** are documented in this file.
 
+## [1.7.6] - 2026-12-25
+
+### Fixed
+- **修复 B站冷启动/首发播放时偶现多P「选集」入口缺失（再点切换又恢复）的竞态问题**：
+  - 后端 [bilibili/mod.rs](src-tauri/src/bilibili/mod.rs)：为强制刷新会话增加 `SESSION_REFRESH_LOCK` 串行化（`force_refresh_session`），消除 `get_video_detail` 与 `resolve_audio_stream` 并发刷新 Cookie 竞态；`get_video_detail` 遇到瞬时网络错误或空 Cookie 时也会重试一次，并补充 `bili_detail` 诊断日志。
+  - 前端 [pet.ts](src/pet.ts)：移除 `getVideoDetail(...).catch(() => {})` 静默吞错，改为记录诊断日志 + 最多 2 次退避重试（`900ms` / `2200ms`）；并在 B站音频进入 `playing` 且详情未就绪时补查一次（直接命中已预热的后端 `view_cache`）。
+
 ## [1.7.5] - 2026-12-25
 
 ### Changed

@@ -496,6 +496,18 @@ async fn ensure_session(
     refresh_session(session, fallback_proxy, false).await
 }
 
+async fn force_refresh_session(
+    session: &AsyncMutex<BiliSession>,
+    fallback_proxy: Option<&str>,
+) -> Result<(String, String, String), String> {
+    let _refresh_guard = SESSION_REFRESH_LOCK.lock().await;
+    refresh_session(session, fallback_proxy, true).await
+}
+
+fn should_refresh_cookie_on_detail_error(err: &str, cookie_empty: bool) -> bool {
+    cookie_empty || err.contains("412") || err.contains("-352")
+}
+
 fn parse_search_items(data: &Value) -> (Vec<Track>, u64) {
     let num_pages = parse_u64_field(data.get("numPages"));
     let mut items = Vec::new();
@@ -572,7 +584,7 @@ pub async fn search_videos(
             .map_err(|e| format!("解析 B站搜索结果失败: {}", e))?;
         let code = json.get("code").and_then(|x| x.as_i64()).unwrap_or(-1);
         if (code == -352 || code == -412) && attempt == 0 {
-            let refreshed = refresh_session(session, fallback_proxy, true).await?;
+            let refreshed = force_refresh_session(session, fallback_proxy).await?;
             cookie = refreshed.0;
             img_key = refreshed.1;
             sub_key = refreshed.2;
@@ -1043,22 +1055,41 @@ pub async fn get_video_detail(
 ) -> Result<VideoDetail, String> {
     let canon = canonical_bvid(bvid);
     let mut cookie = get_cookie_header(session, fallback_proxy).await;
+    let mut last_err = String::new();
     for attempt in 0..2 {
         match fetch_view_json_cached(session, &canon, &cookie, fallback_proxy).await {
             Ok(data) => {
                 return Ok(parse_video_detail_json(&canon, &data));
             }
-            Err(err) if attempt == 0 && (err.contains("412") || err.contains("-352")) => {
-                if let Ok((new_cookie, _, _)) = refresh_session(session, fallback_proxy, true).await {
-                    cookie = new_cookie;
+            Err(err) => {
+                last_err = err;
+                if attempt == 0 {
+                    crate::diag::log(
+                        "bili_detail",
+                        &format!("view retry vid={} err={}", canon, last_err),
+                    );
+                    if should_refresh_cookie_on_detail_error(&last_err, cookie.is_empty()) {
+                        if let Ok((new_cookie, _, _)) =
+                            force_refresh_session(session, fallback_proxy).await
+                        {
+                            cookie = new_cookie;
+                        }
+                    }
                     continue;
                 }
-                return Err(err);
+                crate::diag::log(
+                    "bili_detail",
+                    &format!("view failed vid={} err={}", canon, last_err),
+                );
+                return Err(last_err);
             }
-            Err(err) => return Err(err),
         }
     }
-    Err("获取 B站视频详情失败，请稍后重试".to_string())
+    Err(if last_err.is_empty() {
+        "获取 B站视频详情失败，请稍后重试".to_string()
+    } else {
+        last_err
+    })
 }
 
 pub async fn resolve_audio_stream(
@@ -1094,7 +1125,7 @@ pub async fn resolve_audio_stream(
                     break;
                 }
                 Err(err) if attempt == 0 && (err.contains("412") || err.contains("-352")) => {
-                    let refreshed = refresh_session(session, fallback_proxy, true).await?;
+                    let refreshed = force_refresh_session(session, fallback_proxy).await?;
                     cookie = refreshed.0;
                     img_key = refreshed.1;
                     sub_key = refreshed.2;
@@ -1119,7 +1150,7 @@ pub async fn resolve_audio_stream(
         let resp = bili_get(&url, &cookie, fallback_proxy).await?;
         let status = resp.status();
         if status.as_u16() == 412 && attempt == 0 {
-            let refreshed = refresh_session(session, fallback_proxy, true).await?;
+            let refreshed = force_refresh_session(session, fallback_proxy).await?;
             cookie = refreshed.0;
             img_key = refreshed.1;
             sub_key = refreshed.2;
@@ -1136,7 +1167,7 @@ pub async fn resolve_audio_stream(
             serde_json::from_str(&text).map_err(|e| format!("解析 B站音频流响应失败: {}", e))?;
         let code = json.get("code").and_then(|x| x.as_i64()).unwrap_or(-1);
         if (code == -352 || code == -412) && attempt == 0 {
-            let refreshed = refresh_session(session, fallback_proxy, true).await?;
+            let refreshed = force_refresh_session(session, fallback_proxy).await?;
             cookie = refreshed.0;
             img_key = refreshed.1;
             sub_key = refreshed.2;
@@ -1497,5 +1528,13 @@ mod tests {
         assert_eq!(items[0].vc, 45600);
         assert_eq!(items[0].thumb, "https://i0.hdslb.com/bfs/archive/test.jpg");
         assert_eq!(items[0].source, "bilibili");
+    }
+
+    #[test]
+    fn detail_error_cookie_refresh_policy() {
+        assert!(should_refresh_cookie_on_detail_error("B站风控 HTTP 412", false));
+        assert!(should_refresh_cookie_on_detail_error("B站风控 code -352", false));
+        assert!(should_refresh_cookie_on_detail_error("timeout", true));
+        assert!(!should_refresh_cookie_on_detail_error("timeout", false));
     }
 }

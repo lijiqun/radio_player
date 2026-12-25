@@ -11,6 +11,7 @@ import {
   type CollectionProgress,
   type Episode,
   type EpisodePlayMode,
+  type MediaSource,
   type PersistedState,
   type PetStyle,
   type PlaybackSnapshot,
@@ -72,7 +73,17 @@ let muted = false;
 let lastProgressSavedAt = 0;
 let restoreChecked = false;
 let activePlaySeq = 0;
+let detailLoadedSeq = 0;
+let detailInFlightSeq = 0;
+let detailRetryTimer: number | null = null;
 let episodeShuffleKey = '';
+
+function clearDetailRetryTimer(): void {
+  if (detailRetryTimer !== null) {
+    window.clearTimeout(detailRetryTimer);
+    detailRetryTimer = null;
+  }
+}
 let episodePlayedIndices = new Set<number>();
 let lastRecordedHistoryKey = '';
 let podcastEpisodeMetaMap = new Map<string, { audioUrl: string; feedUrl: string; chapters: Chapter[] }>();
@@ -453,9 +464,146 @@ function playEpisode(
   engine?.play(activeEpisodeVideoId, cleanStart, 'bilibili', activeEpisodePage);
 }
 
+function loadTrackDetail(
+  seq: number,
+  item: Track,
+  src: MediaSource,
+  targetVid: string,
+  targetPage: number,
+  explicitPage: number,
+  savedCol: CollectionProgress | undefined,
+  attempt = 0
+): void {
+  if (seq !== activePlaySeq || currentItem?.videoId !== item.videoId) return;
+  detailInFlightSeq = seq;
+  void ipc
+    .getVideoDetail(item.videoId, src)
+    .then((detail) => {
+      if (detailInFlightSeq === seq) detailInFlightSeq = 0;
+      if (seq !== activePlaySeq || currentItem?.videoId !== item.videoId) return;
+      detailLoadedSeq = seq;
+      clearDetailRetryTimer();
+      currentChapters = detail.chapters || [];
+      currentEpisodes = detail.episodes || [];
+      currentCollectionKind = detail.collectionKind || '';
+      currentCollectionKey = detail.collectionKey || '';
+      currentCollectionTitle = detail.collectionTitle || '';
+      syncEpisodeShuffleTracker();
+      markEpisodePlayed(findEpisodeIndex(activeEpisodeVideoId, activeEpisodePage));
+
+      let metaDirty = false;
+      if (detail.title && (!currentItem.title || currentItem.title.startsWith('视频 '))) {
+        currentItem.title = detail.title;
+        metaDirty = true;
+      }
+      if (detail.channel && !currentItem.channel) {
+        currentItem.channel = detail.channel;
+        metaDirty = true;
+      }
+      if (detail.thumb && !currentItem.thumb) {
+        currentItem.thumb = detail.thumb;
+        metaDirty = true;
+      }
+      if (detail.duration && currentItem && currentItem.duration !== detail.duration) {
+        currentItem.duration = detail.duration;
+        backfillDurationInMemory(item.videoId, detail.duration);
+      }
+      if (metaDirty) {
+        backfillMetaInMemory(
+          item.videoId,
+          currentItem.title,
+          currentItem.channel,
+          currentItem.thumb || ''
+        );
+      }
+
+      // 若未按入口 bvid 命中记录，但命中了 ugc_season 合集级历史位置且当前点的是首集，自动跳转到上次集数与进度
+      if (
+        !explicitPage &&
+        !savedCol &&
+        currentCollectionKey &&
+        currentEpisodes.length >= 2 &&
+        item.videoId === currentEpisodes[0].videoId
+      ) {
+        const seasonSaved = state.collectionProgress?.[currentCollectionKey];
+        if (
+          seasonSaved &&
+          (seasonSaved.videoId !== targetVid ||
+            (seasonSaved.page || 1) !== targetPage ||
+            seasonSaved.seconds >= 3)
+        ) {
+          const matchedIdx = findEpisodeIndex(
+            seasonSaved.videoId,
+            Math.max(1, seasonSaved.page || 1)
+          );
+          if (matchedIdx >= 0) {
+            const ep = currentEpisodes[matchedIdx];
+            const epDur = ep.duration || 0;
+            const s = shouldRememberEpisodeProgress(epDur)
+              ? (() => {
+                  const epSaved = getSavedEpisodeProgress(ep.videoId, ep.page, epDur);
+                  return epSaved >= 3 ? epSaved : seasonSaved.seconds >= 3 ? seasonSaved.seconds : 0;
+                })()
+              : 0;
+            playEpisode(ep, s, { savePrev: false });
+            return;
+          }
+        }
+      }
+
+      // 合集模式下修正单集总时长显示，并在未提前命中时补恢复 >10 分钟分集断点
+      if (currentEpisodes.length >= 2) {
+        const curEp = findActiveEpisode();
+        const curEpDur = curEp?.duration || 0;
+        if (curEpDur > 0 && currentDuration <= 0) {
+          currentDuration = curEpDur;
+        }
+        if (curEpDur > 0 && !shouldRememberEpisodeProgress(curEpDur)) {
+          // <=10 分钟分集不恢复历史秒数，清理残留分集进度记录
+          const epKey = episodeProgressKey(activeEpisodeVideoId || item.videoId, activeEpisodePage);
+          if (state.progressMap[epKey] !== undefined) {
+            delete state.progressMap[epKey];
+            void ipc.saveProgress(epKey, 0);
+          }
+        } else if (!explicitPage && !savedCol && effectiveCurrentTime() < 3) {
+          const epSaved = getSavedEpisodeProgress(
+            activeEpisodeVideoId || item.videoId,
+            activeEpisodePage,
+            curEpDur || currentDuration || 0
+          );
+          if (epSaved >= 3) {
+            currentTime = epSaved;
+            restoreChecked = true;
+            engine?.seekTo(epSaved);
+          }
+        }
+      }
+
+      pushSnapshot(true);
+    })
+    .catch((err) => {
+      if (detailInFlightSeq === seq) detailInFlightSeq = 0;
+      void ipc.logFrontendDiag(
+        'pet',
+        `getVideoDetail failed vid=${item.videoId} src=${src} attempt=${attempt + 1}: ${String(err)}`
+      );
+      if (attempt < 2 && seq === activePlaySeq && currentItem?.videoId === item.videoId) {
+        clearDetailRetryTimer();
+        const delayMs = attempt === 0 ? 900 : 2200;
+        detailRetryTimer = window.setTimeout(() => {
+          detailRetryTimer = null;
+          loadTrackDetail(seq, item, src, targetVid, targetPage, explicitPage, savedCol, attempt + 1);
+        }, delayMs);
+      }
+    });
+}
+
 async function startPlayTrack(item: Track): Promise<void> {
   if (!item?.videoId) return;
   const seq = ++activePlaySeq;
+  clearDetailRetryTimer();
+  detailLoadedSeq = 0;
+  detailInFlightSeq = 0;
 
   // 换曲瞬间先保存旧曲/旧合集进度（使用旧锚点 ID，严禁串键）
   if (currentItem && trackIdentityKey(currentItem) !== trackIdentityKey(item)) {
@@ -515,100 +663,9 @@ async function startPlayTrack(item: Track): Promise<void> {
   state.lastSession = { item: currentItem, ts: Date.now() };
   void ipc.saveLastSession(currentItem, Date.now());
 
-  // 后台并发抓取详情（本地音频与单分集独立播放无需拉取整部合集详情）
+  // 后台并发抓取详情（本地音频与单分集独立播放无需拉取整部合集详情；失败自动重试并记录诊断日志）
   if (src !== 'local' && !isSingleEp) {
-    void ipc.getVideoDetail(item.videoId, src).then((detail) => {
-    if (seq !== activePlaySeq || currentItem?.videoId !== item.videoId) return;
-    currentChapters = detail.chapters || [];
-    currentEpisodes = detail.episodes || [];
-    currentCollectionKind = detail.collectionKind || '';
-    currentCollectionKey = detail.collectionKey || '';
-    currentCollectionTitle = detail.collectionTitle || '';
-    syncEpisodeShuffleTracker();
-    markEpisodePlayed(findEpisodeIndex(activeEpisodeVideoId, activeEpisodePage));
-
-    let metaDirty = false;
-    if (detail.title && (!currentItem.title || currentItem.title.startsWith('视频 '))) {
-      currentItem.title = detail.title;
-      metaDirty = true;
-    }
-    if (detail.channel && !currentItem.channel) {
-      currentItem.channel = detail.channel;
-      metaDirty = true;
-    }
-    if (detail.thumb && !currentItem.thumb) {
-      currentItem.thumb = detail.thumb;
-      metaDirty = true;
-    }
-    if (detail.duration && currentItem && currentItem.duration !== detail.duration) {
-      currentItem.duration = detail.duration;
-      backfillDurationInMemory(item.videoId, detail.duration);
-    }
-    if (metaDirty) {
-      backfillMetaInMemory(item.videoId, currentItem.title, currentItem.channel, currentItem.thumb || '');
-    }
-
-    // 若未按入口 bvid 命中记录，但命中了 ugc_season 合集级历史位置且当前点的是首集，自动跳转到上次集数与进度
-    if (
-      !explicitPage &&
-      !savedCol &&
-      currentCollectionKey &&
-      currentEpisodes.length >= 2 &&
-      item.videoId === currentEpisodes[0].videoId
-    ) {
-      const seasonSaved = state.collectionProgress?.[currentCollectionKey];
-      if (
-        seasonSaved &&
-        (seasonSaved.videoId !== targetVid ||
-          (seasonSaved.page || 1) !== targetPage ||
-          seasonSaved.seconds >= 3)
-      ) {
-        const matchedIdx = findEpisodeIndex(seasonSaved.videoId, Math.max(1, seasonSaved.page || 1));
-        if (matchedIdx >= 0) {
-          const ep = currentEpisodes[matchedIdx];
-          const epDur = ep.duration || 0;
-          const s = shouldRememberEpisodeProgress(epDur)
-            ? (() => {
-                const epSaved = getSavedEpisodeProgress(ep.videoId, ep.page, epDur);
-                return epSaved >= 3 ? epSaved : seasonSaved.seconds >= 3 ? seasonSaved.seconds : 0;
-              })()
-            : 0;
-          playEpisode(ep, s, { savePrev: false });
-          return;
-        }
-      }
-    }
-
-    // 合集模式下修正单集总时长显示，并在未提前命中时补恢复 >10 分钟分集断点
-    if (currentEpisodes.length >= 2) {
-      const curEp = findActiveEpisode();
-      const curEpDur = curEp?.duration || 0;
-      if (curEpDur > 0 && currentDuration <= 0) {
-        currentDuration = curEpDur;
-      }
-      if (curEpDur > 0 && !shouldRememberEpisodeProgress(curEpDur)) {
-        // <=10 分钟分集不恢复历史秒数，清理残留分集进度记录
-        const epKey = episodeProgressKey(activeEpisodeVideoId || item.videoId, activeEpisodePage);
-        if (state.progressMap[epKey] !== undefined) {
-          delete state.progressMap[epKey];
-          void ipc.saveProgress(epKey, 0);
-        }
-      } else if (!explicitPage && !savedCol && effectiveCurrentTime() < 3) {
-        const epSaved = getSavedEpisodeProgress(
-          activeEpisodeVideoId || item.videoId,
-          activeEpisodePage,
-          curEpDur || currentDuration || 0
-        );
-        if (epSaved >= 3) {
-          currentTime = epSaved;
-          restoreChecked = true;
-          engine?.seekTo(epSaved);
-        }
-      }
-    }
-
-    pushSnapshot(true);
-  }).catch(() => {});
+    loadTrackDetail(seq, item, src, targetVid, targetPage, explicitPage, savedCol, 0);
   }
 
   if (!engine) {
@@ -839,6 +896,9 @@ function handleTogglePlay(): void {
 function handleClosePlayback(): void {
   saveCurrentPlaybackPosition();
   activePlaySeq++;
+  clearDetailRetryTimer();
+  detailLoadedSeq = 0;
+  detailInFlightSeq = 0;
   engine?.stopAll();
   currentItem = null;
   currentStatus = 'idle';
@@ -1165,6 +1225,25 @@ async function bootstrap(): Promise<void> {
         if (playKey !== lastRecordedHistoryKey) {
           lastRecordedHistoryKey = playKey;
           recordRecentHistory(currentItem, isCollectionActive() ? activeEpisodePage : undefined);
+        }
+        // 音频开播时 resolve_audio_stream 已预热 Rust view_cache；若首发详情失败且未完成，补查一次（不重复重试）
+        if (
+          resolveTrackSource(currentItem) === 'bilibili' &&
+          !currentItem.singleEpisode &&
+          currentEpisodes.length === 0 &&
+          detailLoadedSeq !== activePlaySeq &&
+          detailInFlightSeq !== activePlaySeq
+        ) {
+          loadTrackDetail(
+            activePlaySeq,
+            currentItem,
+            'bilibili',
+            activeEpisodeVideoId || currentItem.videoId,
+            activeEpisodePage,
+            0,
+            undefined,
+            2
+          );
         }
       }
       if (st === 'paused' && currentItem && currentTime > 0) {
