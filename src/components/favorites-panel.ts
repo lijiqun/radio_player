@@ -2,15 +2,13 @@ import type { Playlist, PlaylistColor, RowState, Track } from '../types/models';
 import { resolveTrackSource, sourceDisplayName, trackIdentityKey } from '../utils/format';
 import {
   ICON_BOOKMARK,
-  ICON_DOWNLOAD,
-  ICON_EDIT,
   ICON_HEART,
   ICON_HISTORY,
   ICON_LIST_PLUS,
+  ICON_MORE,
   ICON_PLAY,
   ICON_PLUS,
   ICON_TRASH,
-  ICON_UPLOAD,
   ICON_X,
 } from '../utils/icons';
 import { PLAYLIST_COLORS, playlistColorCss } from '../utils/playlist-podcast';
@@ -47,13 +45,14 @@ export class FavoritesPanel {
   el: HTMLElement;
   private favTabBtn: HTMLButtonElement;
   private recentTabBtn: HTMLButtonElement;
-  private importBtn: HTMLButtonElement;
+  private playAllBtn: HTMLButtonElement;
+  private moreBtn: HTMLButtonElement;
   private clearBtn: HTMLButtonElement;
+  private menuEl: HTMLElement;
   private plStripEl: HTMLElement;
   private plEditorEl: HTMLElement;
   private plEditorInput: HTMLInputElement;
   private plEditorColorsEl: HTMLElement;
-  private plActionsEl: HTMLElement;
   private searchWrapEl: HTMLElement;
   private searchInputEl: HTMLInputElement;
   private searchClearBtn: HTMLButtonElement;
@@ -65,6 +64,7 @@ export class FavoritesPanel {
   private activePlaylistId = '__default__';
   private editorMode: null | 'create' | string = null;
   private editorColor: PlaylistColor = 'emerald';
+  private menuOpen = false;
   private searchQuery = '';
   private lastFavorites: Track[] = [];
   private lastHistory: Track[] = [];
@@ -76,7 +76,7 @@ export class FavoritesPanel {
   constructor(handlers: FavoritesPanelHandlers) {
     this.handlers = handlers;
     this.el = document.createElement('div');
-    this.el.className = 'rp-card';
+    this.el.className = 'rp-card rp-fav-card';
     this.el.innerHTML = `
       <div class="rp-phead">
         <div class="rp-fav-tabs" role="tablist" aria-label="收藏与最近播放">
@@ -84,10 +84,12 @@ export class FavoritesPanel {
           <button class="rp-fav-tab" data-tab="recent" type="button">${ICON_HISTORY}<span>最近 (0)</span></button>
         </div>
         <span class="rp-spacer"></span>
-        <button class="rp-btn rp-pl-import" type="button" title="导入单歌单 JSON">${ICON_UPLOAD}</button>
-        <button class="rp-btn rp-hclear" type="button" title="清空全部收藏">${ICON_TRASH}</button>
+        <button class="rp-btn rp-pl-playall" type="button" title="整单播放">${ICON_PLAY}</button>
+        <button class="rp-btn rp-pl-more" type="button" title="更多操作" aria-haspopup="menu" aria-expanded="false">${ICON_MORE}</button>
+        <button class="rp-btn rp-hclear" type="button" title="清空最近播放历史">${ICON_TRASH}</button>
         <button class="rp-btn rp-fclose" type="button" title="关闭">${ICON_X}</button>
       </div>
+      <div class="rp-pl-menu" role="menu"></div>
       <div class="rp-pl-strip" style="display:none"></div>
       <div class="rp-pl-editor" style="display:none">
         <input class="rp-pl-ed-input" type="text" maxlength="20" placeholder="歌单名称（最多 20 字）" autocomplete="off" spellcheck="false" />
@@ -99,9 +101,8 @@ export class FavoritesPanel {
           </div>
         </div>
       </div>
-      <div class="rp-pl-actions" style="display:none"></div>
       <div class="rp-list-searchwrap" style="display:none">
-        <input class="rp-list-q" type="text" placeholder="筛选：歌名 / 作者 / 拼音 / 首字母" autocomplete="off" spellcheck="false" />
+        <input class="rp-list-q" type="text" placeholder="筛选曲目（支持拼音）" autocomplete="off" spellcheck="false" />
         <span class="rp-list-match-stat"></span>
         <button class="rp-btn rp-list-qclear" type="button" title="清空筛选">${ICON_X}</button>
       </div>
@@ -110,13 +111,14 @@ export class FavoritesPanel {
 
     this.favTabBtn = this.el.querySelector('[data-tab="fav"]')!;
     this.recentTabBtn = this.el.querySelector('[data-tab="recent"]')!;
-    this.importBtn = this.el.querySelector('.rp-pl-import')!;
+    this.playAllBtn = this.el.querySelector('.rp-pl-playall')!;
+    this.moreBtn = this.el.querySelector('.rp-pl-more')!;
     this.clearBtn = this.el.querySelector('.rp-hclear')!;
+    this.menuEl = this.el.querySelector('.rp-pl-menu')!;
     this.plStripEl = this.el.querySelector('.rp-pl-strip')!;
     this.plEditorEl = this.el.querySelector('.rp-pl-editor')!;
     this.plEditorInput = this.el.querySelector('.rp-pl-ed-input')!;
     this.plEditorColorsEl = this.el.querySelector('.rp-pl-colors')!;
-    this.plActionsEl = this.el.querySelector('.rp-pl-actions')!;
     this.searchWrapEl = this.el.querySelector('.rp-list-searchwrap')!;
     this.searchInputEl = this.el.querySelector('.rp-list-q')!;
     this.searchClearBtn = this.el.querySelector('.rp-list-qclear')!;
@@ -129,17 +131,42 @@ export class FavoritesPanel {
   private bindEvents(): void {
     this.favTabBtn.addEventListener('click', () => this.switchTab('fav'));
     this.recentTabBtn.addEventListener('click', () => this.switchTab('recent'));
-    this.importBtn.addEventListener('click', () => this.handlers.onImportPlaylist());
-    this.clearBtn.addEventListener('click', () => {
-      if (this.activeTab === 'recent') {
-        this.handlers.onClearHistory();
-        return;
-      }
-      const pl = this.getActiveCustomPlaylist();
-      if (pl) this.handlers.onClearPlaylist(pl);
-      else this.handlers.onClearFavorites();
+    this.playAllBtn.addEventListener('click', () => {
+      const curPl = this.getActiveCustomPlaylist();
+      const curItems = curPl ? curPl.items : this.lastFavorites;
+      if (!curItems.length) return;
+      this.closeMenu();
+      this.handlers.onPlayPlaylist(curItems, curPl ? curPl.name : '默认收藏');
     });
-    this.el.querySelector('.rp-fclose')!.addEventListener('click', () => this.handlers.onClose());
+    this.moreBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (this.menuOpen) this.closeMenu();
+      else this.openMenu();
+    });
+    this.clearBtn.addEventListener('click', () => {
+      this.closeMenu();
+      this.handlers.onClearHistory();
+    });
+    this.el.querySelector('.rp-fclose')!.addEventListener('click', () => {
+      this.closeMenu();
+      this.handlers.onClose();
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!this.menuOpen) return;
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (this.menuEl.contains(target) || this.moreBtn.contains(target)) return;
+      this.closeMenu();
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (this.menuOpen && e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        this.closeMenu();
+      }
+    });
 
     this.el.querySelector('.rp-pl-ed-cancel')!.addEventListener('click', () => {
       this.editorMode = null;
@@ -209,6 +236,115 @@ export class FavoritesPanel {
     });
   }
 
+  private openMenu(): void {
+    this.renderMenu();
+    this.menuOpen = true;
+    this.menuEl.classList.add('rp-show');
+    this.moreBtn.setAttribute('aria-expanded', 'true');
+  }
+
+  private closeMenu(): void {
+    if (!this.menuOpen) return;
+    this.menuOpen = false;
+    this.menuEl.classList.remove('rp-show');
+    this.moreBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  private appendMenuItem(
+    label: string,
+    onClick: () => void,
+    opts?: { disabled?: boolean; danger?: boolean }
+  ): void {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'rp-pl-menu-item' + (opts?.danger ? ' danger' : '');
+    btn.setAttribute('role', 'menuitem');
+    btn.textContent = label;
+    btn.disabled = !!opts?.disabled;
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.closeMenu();
+      onClick();
+    });
+    this.menuEl.appendChild(btn);
+  }
+
+  private appendMenuSep(): void {
+    const sep = document.createElement('div');
+    sep.className = 'rp-pl-menu-sep';
+    sep.setAttribute('role', 'separator');
+    this.menuEl.appendChild(sep);
+  }
+
+  private renderMenu(): void {
+    this.menuEl.textContent = '';
+    const curPl = this.getActiveCustomPlaylist();
+    const curItems = curPl ? curPl.items : this.lastFavorites;
+    const label = curPl ? curPl.name : '默认收藏';
+
+    if (!curPl) {
+      this.appendMenuItem(
+        '追加到队列',
+        () => this.handlers.onAppendPlaylist(curItems, label),
+        { disabled: curItems.length === 0 }
+      );
+      this.appendMenuItem('新建歌单…', () => this.openCreateEditor());
+      this.appendMenuItem('导入歌单…', () => this.handlers.onImportPlaylist());
+      this.appendMenuSep();
+      this.appendMenuItem('清空默认收藏', () => this.handlers.onClearFavorites(), {
+        disabled: curItems.length === 0,
+        danger: true,
+      });
+      return;
+    }
+
+    this.appendMenuItem(
+      '追加到队列',
+      () => this.handlers.onAppendPlaylist(curItems, label),
+      { disabled: curItems.length === 0 }
+    );
+    if (this.lastCurrentTrack?.videoId) {
+      const curKey = trackIdentityKey(this.lastCurrentTrack);
+      const hasCur = curPl.items.some((x) => trackIdentityKey(x) === curKey);
+      this.appendMenuItem(hasCur ? '移出当前曲目' : '收录当前曲目', () => {
+        if (this.lastCurrentTrack) {
+          this.handlers.onToggleTrackInPlaylist(curPl.id, this.lastCurrentTrack);
+        }
+      });
+    }
+    this.appendMenuSep();
+    this.appendMenuItem('编辑名称 / 配色', () => this.openEditEditor(curPl));
+    this.appendMenuItem('导出歌单…', () => this.handlers.onExportPlaylist(curPl));
+    this.appendMenuItem('导入歌单…', () => this.handlers.onImportPlaylist());
+    this.appendMenuSep();
+    this.appendMenuItem('清空歌单', () => this.handlers.onClearPlaylist(curPl), {
+      disabled: curItems.length === 0,
+    });
+    this.appendMenuItem('删除歌单', () => this.handlers.onDeletePlaylist(curPl), {
+      danger: true,
+    });
+  }
+
+  private openCreateEditor(): void {
+    this.editorMode = 'create';
+    this.editorColor = 'emerald';
+    this.plEditorInput.value = '';
+    this.renderEditorColors();
+    this.plEditorEl.style.display = 'flex';
+    this.plEditorInput.focus();
+    this.handlers.onLayoutChanged?.();
+  }
+
+  private openEditEditor(pl: Playlist): void {
+    this.editorMode = pl.id;
+    this.editorColor = PLAYLIST_COLORS.find((c) => c.id === pl.color)?.id || 'accent';
+    this.plEditorInput.value = pl.name;
+    this.renderEditorColors();
+    this.plEditorEl.style.display = 'flex';
+    this.plEditorInput.focus();
+    this.handlers.onLayoutChanged?.();
+  }
+
   private getActiveCustomPlaylist(): Playlist | null {
     if (this.activeTab !== 'fav' || this.activePlaylistId === '__default__') return null;
     return this.lastPlaylists.find((p) => p.id === this.activePlaylistId) || null;
@@ -256,6 +392,7 @@ export class FavoritesPanel {
   private switchTab(next: FavTab): void {
     if (next === this.activeTab) return;
     this.activeTab = next;
+    this.closeMenu();
     this.editorMode = null;
     this.resetFilter();
     this.renderCurrentList();
@@ -272,6 +409,7 @@ export class FavoritesPanel {
     this.searchQuery = '';
     this.searchInputEl.value = '';
     this.editorMode = null;
+    this.closeMenu();
     this.unlockListMinHeight();
     this.searchClearBtn.classList.remove('rp-show');
     this.matchStatEl.classList.remove('rp-show');
@@ -281,6 +419,7 @@ export class FavoritesPanel {
   selectPlaylist(playlistId: string): void {
     this.activeTab = 'fav';
     this.activePlaylistId = playlistId;
+    this.closeMenu();
     this.editorMode = null;
     this.resetFilter();
     this.renderCurrentList();
@@ -308,10 +447,11 @@ export class FavoritesPanel {
   }
 
   private renderPlaylistStrip(): void {
-    if (this.activeTab !== 'fav') {
+    const showStrip = this.activeTab === 'fav' && this.lastPlaylists.length > 0;
+    if (!showStrip) {
       this.plStripEl.style.display = 'none';
-      this.plEditorEl.style.display = 'none';
-      this.plActionsEl.style.display = 'none';
+      this.plEditorEl.style.display = this.activeTab === 'fav' && this.editorMode ? 'flex' : 'none';
+      if (this.activeTab === 'fav' && this.editorMode) this.renderEditorColors();
       return;
     }
 
@@ -321,10 +461,12 @@ export class FavoritesPanel {
     const defPill = document.createElement('button');
     defPill.type = 'button';
     defPill.className = 'rp-pl-pill' + (this.activePlaylistId === '__default__' ? ' rp-active' : '');
-    defPill.textContent = `默认收藏 (${this.lastFavorites.length})`;
+    defPill.textContent = '默认';
+    defPill.title = `默认收藏（${this.lastFavorites.length}）`;
     defPill.addEventListener('click', () => {
       if (this.activePlaylistId === '__default__' && !this.editorMode) return;
       this.activePlaylistId = '__default__';
+      this.closeMenu();
       this.editorMode = null;
       this.resetFilter();
       this.renderCurrentList();
@@ -337,16 +479,17 @@ export class FavoritesPanel {
       const pill = document.createElement('button');
       pill.type = 'button';
       pill.className = 'rp-pl-pill' + (this.activePlaylistId === pl.id ? ' rp-active' : '');
-      pill.title = pl.name;
+      pill.title = `${pl.name}（${pl.items.length}）`;
       const dot = document.createElement('span');
       dot.className = 'rp-pl-dot';
       dot.style.background = playlistColorCss(pl.color);
       const tx = document.createElement('span');
-      tx.textContent = `${pl.name} (${pl.items.length})`;
+      tx.textContent = pl.name;
       pill.append(dot, tx);
       pill.addEventListener('click', () => {
         if (this.activePlaylistId === pl.id && !this.editorMode) return;
         this.activePlaylistId = pl.id;
+        this.closeMenu();
         this.editorMode = null;
         this.resetFilter();
         this.renderCurrentList();
@@ -359,98 +502,16 @@ export class FavoritesPanel {
     const newPill = document.createElement('button');
     newPill.type = 'button';
     newPill.className = 'rp-pl-pill rp-pl-pill-new';
-    newPill.textContent = '+ 新建';
+    newPill.textContent = '+';
+    newPill.title = '新建歌单';
     newPill.addEventListener('click', () => {
-      this.editorMode = 'create';
-      this.editorColor = 'emerald';
-      this.plEditorInput.value = '';
-      this.renderEditorColors();
-      this.plEditorEl.style.display = 'flex';
-      this.plEditorInput.focus();
-      this.handlers.onLayoutChanged?.();
+      this.closeMenu();
+      this.openCreateEditor();
     });
     this.plStripEl.appendChild(newPill);
 
     this.plEditorEl.style.display = this.editorMode ? 'flex' : 'none';
     if (this.editorMode) this.renderEditorColors();
-
-    const curPl = this.getActiveCustomPlaylist();
-    const curItems = curPl ? curPl.items : this.lastFavorites;
-    const label = curPl ? curPl.name : '默认收藏';
-    this.plActionsEl.style.display = 'flex';
-    this.plActionsEl.textContent = '';
-
-    const playAllBtn = document.createElement('button');
-    playAllBtn.type = 'button';
-    playAllBtn.className = 'rp-pl-act-btn primary';
-    playAllBtn.innerHTML = `${ICON_PLAY}<span>整单播放</span>`;
-    playAllBtn.disabled = curItems.length === 0;
-    playAllBtn.title = `用「${label}」替换当前播放队列并从头播放`;
-    playAllBtn.addEventListener('click', () => this.handlers.onPlayPlaylist(curItems, label));
-
-    const appendBtn = document.createElement('button');
-    appendBtn.type = 'button';
-    appendBtn.className = 'rp-pl-act-btn';
-    appendBtn.textContent = '+ 追加队列';
-    appendBtn.disabled = curItems.length === 0;
-    appendBtn.title = `将「${label}」中未在队列的曲目追加到队尾`;
-    appendBtn.addEventListener('click', () => this.handlers.onAppendPlaylist(curItems, label));
-
-    this.plActionsEl.append(playAllBtn, appendBtn);
-
-    if (curPl) {
-      if (this.lastCurrentTrack?.videoId) {
-        const curKey = trackIdentityKey(this.lastCurrentTrack);
-        const hasCur = curPl.items.some((x) => trackIdentityKey(x) === curKey);
-        const curBtn = document.createElement('button');
-        curBtn.type = 'button';
-        curBtn.className = 'rp-pl-act-btn' + (hasCur ? ' done' : '');
-        curBtn.textContent = hasCur ? '✓ 已收录' : '+ 当前';
-        curBtn.title = hasCur ? '从当前歌单移除正在播放的曲目' : '将正在播放的曲目加入当前歌单';
-        curBtn.addEventListener('click', () => {
-          if (this.lastCurrentTrack) {
-            this.handlers.onToggleTrackInPlaylist(curPl.id, this.lastCurrentTrack);
-          }
-        });
-        this.plActionsEl.appendChild(curBtn);
-      }
-
-      const sp = document.createElement('span');
-      sp.className = 'rp-spacer';
-      this.plActionsEl.appendChild(sp);
-
-      const editBtn = document.createElement('button');
-      editBtn.type = 'button';
-      editBtn.className = 'rp-btn rp-pl-icon-act';
-      editBtn.innerHTML = ICON_EDIT;
-      editBtn.title = '编辑歌单名称与配色';
-      editBtn.addEventListener('click', () => {
-        this.editorMode = curPl.id;
-        this.editorColor =
-          PLAYLIST_COLORS.find((c) => c.id === curPl.color)?.id || 'accent';
-        this.plEditorInput.value = curPl.name;
-        this.renderEditorColors();
-        this.plEditorEl.style.display = 'flex';
-        this.plEditorInput.focus();
-        this.handlers.onLayoutChanged?.();
-      });
-
-      const expBtn = document.createElement('button');
-      expBtn.type = 'button';
-      expBtn.className = 'rp-btn rp-pl-icon-act';
-      expBtn.innerHTML = ICON_DOWNLOAD;
-      expBtn.title = '导出单歌单 JSON';
-      expBtn.addEventListener('click', () => this.handlers.onExportPlaylist(curPl));
-
-      const delBtn = document.createElement('button');
-      delBtn.type = 'button';
-      delBtn.className = 'rp-btn rp-pl-icon-act';
-      delBtn.innerHTML = ICON_TRASH;
-      delBtn.title = '删除该歌单';
-      delBtn.addEventListener('click', () => this.handlers.onDeletePlaylist(curPl));
-
-      this.plActionsEl.append(editBtn, expBtn, delBtn);
-    }
   }
 
   private renderCurrentList(): void {
@@ -461,26 +522,24 @@ export class FavoritesPanel {
     if (favLabel) favLabel.textContent = `收藏 (${favCount})`;
     if (recLabel) recLabel.textContent = `最近 (${histCount})`;
 
-    this.favTabBtn.classList.toggle('rp-active', this.activeTab === 'fav');
-    this.recentTabBtn.classList.toggle('rp-active', this.activeTab === 'recent');
-    this.importBtn.style.display = this.activeTab === 'fav' ? '' : 'none';
+    const isFavTab = this.activeTab === 'fav';
+    this.favTabBtn.classList.toggle('rp-active', isFavTab);
+    this.recentTabBtn.classList.toggle('rp-active', !isFavTab);
 
     this.renderPlaylistStrip();
 
     const curPl = this.getActiveCustomPlaylist();
     const baseList = this.getActiveBaseList();
     const hasItems = baseList.length > 0;
-    this.clearBtn.style.display = '';
-    this.clearBtn.title =
-      this.activeTab === 'recent'
-        ? '清空最近播放历史'
-        : curPl
-          ? `清空歌单「${curPl.name}」`
-          : '清空全部收藏';
+
+    this.playAllBtn.style.display = isFavTab && hasItems ? '' : 'none';
+    this.playAllBtn.title = `播放「${curPl ? curPl.name : '默认收藏'}」`;
+    this.moreBtn.style.display = isFavTab ? '' : 'none';
+    this.clearBtn.style.display = isFavTab ? 'none' : '';
     this.clearBtn.disabled = !hasItems;
-    this.searchWrapEl.style.display = hasItems ? 'flex' : 'none';
 
     const q = this.searchQuery.trim();
+    this.searchWrapEl.style.display = baseList.length >= 6 || q.length > 0 ? 'flex' : 'none';
     this.searchClearBtn.classList.toggle('rp-show', !!q);
     this.matchStatEl.classList.toggle('rp-show', !!q);
 
@@ -489,12 +548,11 @@ export class FavoritesPanel {
       this.lastFiltered = [];
       const s = document.createElement('div');
       s.className = 'rp-status';
-      s.textContent =
-        this.activeTab === 'recent'
-          ? '还没有播放记录：播放任意曲目后会出现在这里'
-          : curPl
-            ? '歌单为空：在默认收藏 / 最近点「加入歌单」，或右键播放坞爱心添加'
-            : '还没有收藏：点播放坞或队列行的爱心收藏';
+      s.textContent = !isFavTab
+        ? '还没有播放记录'
+        : curPl
+          ? '歌单为空 · 可在默认收藏添加或点右上角 ⋯ 收录当前'
+          : '还没有收藏 · 点播放坞或队列行的爱心即可收藏';
       this.listEl.appendChild(s);
       return;
     }
@@ -506,7 +564,7 @@ export class FavoritesPanel {
     if (!results.length) {
       const s = document.createElement('div');
       s.className = 'rp-status';
-      s.textContent = '没有匹配的曲目，可尝试拼音或首字母筛选';
+      s.textContent = '没有匹配的曲目';
       this.listEl.appendChild(s);
       return;
     }
@@ -534,7 +592,7 @@ export class FavoritesPanel {
       if (src !== 'bilibili') {
         parts.push(sourceDisplayName(src));
       }
-      if (it.singleEpisode || (this.activeTab === 'recent' && it.page && it.page > 1)) {
+      if (it.singleEpisode || (!isFavTab && it.page && it.page > 1)) {
         parts.push(`P${Math.max(1, it.page || 1)}`);
       }
       const label =
@@ -554,7 +612,10 @@ export class FavoritesPanel {
       if (sub.textContent) main.appendChild(sub);
       row.appendChild(main);
 
-      if (this.activeTab === 'recent') {
+      const acts = document.createElement('div');
+      acts.className = 'rp-item-acts';
+
+      if (!isFavTab) {
         const queued = st === 'queued' || st === 'playing' || st === 'loading';
         const addBtn = document.createElement('button');
         addBtn.className = 'rp-itembtn rp-addbtn' + (queued ? ' rp-added' : '');
@@ -563,15 +624,6 @@ export class FavoritesPanel {
         addBtn.addEventListener('click', (e) => {
           e.stopPropagation();
           this.handlers.onAddToQueue(it);
-        });
-
-        const addPlBtn = document.createElement('button');
-        addPlBtn.className = 'rp-itembtn rp-pl-trigger';
-        addPlBtn.innerHTML = ICON_LIST_PLUS;
-        addPlBtn.title = '加入歌单…';
-        addPlBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          this.handlers.onOpenPlaylistPicker(it, addPlBtn);
         });
 
         const faved = this.handlers.isFav(it);
@@ -593,17 +645,17 @@ export class FavoritesPanel {
           this.handlers.onRemoveHistory(it);
         });
 
-        row.append(addBtn, addPlBtn, favBtn, delBtn);
+        acts.append(addBtn, favBtn, delBtn);
       } else if (curPl) {
         const del = document.createElement('button');
         del.className = 'rp-itembtn';
         del.innerHTML = ICON_X;
-        del.title = `从「${curPl.name}」移除（不影响默认收藏）`;
+        del.title = `从「${curPl.name}」移除`;
         del.addEventListener('click', (e) => {
           e.stopPropagation();
           this.handlers.onRemoveFromPlaylist(curPl.id, it);
         });
-        row.appendChild(del);
+        acts.appendChild(del);
       } else {
         const addPlBtn = document.createElement('button');
         addPlBtn.className = 'rp-itembtn rp-pl-trigger';
@@ -622,9 +674,10 @@ export class FavoritesPanel {
           e.stopPropagation();
           this.handlers.onRemoveFavorite(it);
         });
-        row.append(addPlBtn, del);
+        acts.append(addPlBtn, del);
       }
 
+      row.appendChild(acts);
       row.addEventListener('click', () => this.handlers.onPlay(it));
       frag.appendChild(row);
     }

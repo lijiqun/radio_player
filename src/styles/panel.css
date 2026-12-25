@@ -2149,11 +2149,16 @@ body {
   display: block;
 }
 
+.rp-fav-card {
+  position: relative;
+}
+
 .rp-pl-strip {
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 6px 10px 4px;
+  gap: 4px;
+  padding: 4px 10px 6px;
+  border-bottom: 1px solid var(--ytj-border);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -2174,7 +2179,7 @@ body {
   font-family: inherit;
   font-size: 11px;
   line-height: 1.2;
-  padding: 3px 8px;
+  padding: 2.5px 8px;
   border-radius: 999px;
   cursor: pointer;
   white-space: nowrap;
@@ -2197,6 +2202,7 @@ body {
 .rp-pl-pill-new {
   border-style: dashed;
   color: var(--ytj-muted);
+  padding: 2.5px 7px;
 }
 
 .rp-pl-dot {
@@ -2272,69 +2278,77 @@ body {
   gap: 4px;
 }
 
-.rp-pl-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 10px 5px;
-  border-bottom: 1px solid var(--ytj-border);
+.rp-pl-menu {
+  position: absolute;
+  top: 38px;
+  right: 10px;
+  z-index: 40;
+  min-width: 148px;
+  padding: 4px;
+  border-radius: calc(var(--ytj-radius) - 1px);
+  border: 1px solid var(--ytj-border-strong);
+  background: var(--ytj-surface);
+  backdrop-filter: var(--ytj-blur);
+  -webkit-backdrop-filter: var(--ytj-blur);
+  display: none;
+  flex-direction: column;
+  gap: 1px;
+  box-sizing: border-box;
 }
 
-.rp-pl-act-btn {
+.rp-pl-menu.rp-show {
+  display: flex;
+}
+
+.rp-pl-menu-item {
   appearance: none;
-  border: 1px solid var(--ytj-border);
-  background: var(--ytj-bg-chip);
-  color: var(--ytj-fg-soft);
+  border: 0;
+  background: transparent;
+  color: var(--ytj-fg);
   font-family: inherit;
-  font-size: 10.5px;
-  line-height: 1.2;
-  padding: 3px 6px;
+  font-size: 11.5px;
+  text-align: left;
+  padding: 6px 8px;
   border-radius: var(--ytj-btn-radius);
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.12s, color 0.12s, border-color 0.12s;
+  transition: background 0.12s, color 0.12s;
 }
 
-.rp-pl-act-btn svg {
-  width: 11px;
-  height: 11px;
+.rp-pl-menu-item:hover:not(:disabled) {
+  background: var(--ytj-bg-hover);
 }
 
-.rp-pl-act-btn:hover:not(:disabled) {
-  background: var(--ytj-bg-chip-hover);
-  border-color: var(--ytj-border-strong);
-  color: var(--ytj-fg);
-}
-
-.rp-pl-act-btn.primary {
-  border-color: color-mix(in srgb, var(--ytj-accent) 42%, transparent);
-  background: color-mix(in srgb, var(--ytj-accent) 13%, transparent);
-  color: var(--ytj-accent-tx);
-  font-weight: 600;
-}
-
-.rp-pl-act-btn.done {
-  border-color: color-mix(in srgb, var(--ytj-accent) 34%, transparent);
-  color: var(--ytj-accent-tx);
-}
-
-.rp-pl-act-btn:disabled {
+.rp-pl-menu-item:disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }
 
-.rp-pl-icon-act {
-  width: 22px;
-  height: 22px;
-  color: var(--ytj-muted);
+.rp-pl-menu-item.danger {
+  color: #f87171;
 }
 
-.rp-pl-icon-act svg {
-  width: 12px;
-  height: 12px;
+.rp-pl-menu-sep {
+  height: 1px;
+  margin: 3px 4px;
+  background: var(--ytj-border);
+}
+
+.rp-flist .rp-item-acts {
+  display: none;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+
+.rp-flist .rp-item:hover .rp-item-acts,
+.rp-flist .rp-item:focus-within .rp-item-acts {
+  display: inline-flex;
+}
+
+.rp-flist .rp-item-acts .rp-itembtn {
+  width: 22px;
+  height: 22px;
 }
 
 /* 锚定「加入歌单…」浮层（零外扩阴影防白底灰框） */
@@ -2487,6 +2501,42 @@ body {
   border-bottom: 1px solid var(--ytj-border);
 }
 
+.rp-pl-act-btn {
+  appearance: none;
+  border: 1px solid var(--ytj-border);
+  background: var(--ytj-bg-chip);
+  color: var(--ytj-fg-soft);
+  font-family: inherit;
+  font-size: 10.5px;
+  line-height: 1.2;
+  padding: 3px 6px;
+  border-radius: var(--ytj-btn-radius);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+
+.rp-pl-act-btn:hover:not(:disabled) {
+  background: var(--ytj-bg-chip-hover);
+  border-color: var(--ytj-border-strong);
+  color: var(--ytj-fg);
+}
+
+.rp-pl-act-btn.primary {
+  border-color: color-mix(in srgb, var(--ytj-accent) 42%, transparent);
+  background: color-mix(in srgb, var(--ytj-accent) 13%, transparent);
+  color: var(--ytj-accent-tx);
+  font-weight: 600;
+}
+
+.rp-pl-act-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 .rp-toggle-pill {
   appearance: none;
   border: 1px solid var(--ytj-border);
@@ -2519,187 +2569,4 @@ body {
 .rp-itembtn.rp-played-btn.is-played {
   color: var(--ytj-accent-tx);
   opacity: 1;
-}
-
-/* ================= N4 氛围白噪音混音台 ================= */
-.rp-amb-head-title {
-  font-size: 12.5px;
-  font-weight: 700;
-  color: var(--ytj-fg);
-}
-
-.rp-ctx-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 10px;
-  font-weight: 600;
-  padding: 1.5px 6px;
-  border-radius: 999px;
-  border: 1px solid var(--ytj-border);
-  color: var(--ytj-muted);
-  white-space: nowrap;
-}
-
-.rp-ctx-pill i {
-  width: 5.5px;
-  height: 5.5px;
-  border-radius: 50%;
-  background: var(--ytj-muted);
-}
-
-.rp-ctx-pill.running {
-  border-color: color-mix(in srgb, var(--ytj-accent) 44%, transparent);
-  background: color-mix(in srgb, var(--ytj-accent) 13%, transparent);
-  color: var(--ytj-accent-tx);
-}
-
-.rp-ctx-pill.running i {
-  background: var(--ytj-accent);
-}
-
-.rp-amb-presets {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  padding: 7px 10px 6px;
-  border-bottom: 1px solid var(--ytj-border);
-}
-
-.rp-amb-tracks {
-  padding: 7px 10px 4px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.rp-amb-row {
-  display: grid;
-  grid-template-columns: 18px 68px 1fr 30px;
-  align-items: center;
-  gap: 7px;
-}
-
-.rp-amb-ico {
-  width: 18px;
-  height: 18px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--ytj-accent-tx);
-}
-
-.rp-amb-ico svg {
-  width: 14px;
-  height: 14px;
-}
-
-.rp-amb-meta {
-  min-width: 0;
-}
-
-.rp-amb-name {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--ytj-fg);
-  line-height: 1.2;
-}
-
-.rp-amb-desc {
-  font-size: 9.5px;
-  color: var(--ytj-muted);
-  line-height: 1.2;
-  margin-top: 1px;
-}
-
-.rp-amb-range {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 100%;
-  height: 4px;
-  border-radius: 99px;
-  background: var(--ytj-track);
-  outline: 0;
-  cursor: pointer;
-  margin: 0;
-  border: 0;
-}
-
-.rp-amb-range::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: var(--ytj-accent);
-  border: 1.5px solid #fff;
-  cursor: pointer;
-}
-
-.rp-amb-val {
-  font-family: var(--ytj-num-font);
-  font-size: 10.5px;
-  color: var(--ytj-muted);
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-.rp-amb-master {
-  display: grid;
-  grid-template-columns: 74px 1fr 30px;
-  align-items: center;
-  gap: 7px;
-  padding: 8px 10px 6px;
-  margin-top: 4px;
-  border-top: 1px solid var(--ytj-border);
-  font-size: 11px;
-  color: var(--ytj-fg-soft);
-}
-
-.rp-amb-note {
-  font-size: 10px;
-  line-height: 1.4;
-  color: var(--ytj-muted);
-  padding: 0 10px 9px;
-}
-
-.rp-amb-pill {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-family: inherit;
-  font-size: 10.5px;
-  padding: 2px 7px;
-  border-radius: 999px;
-  border: 1px solid var(--ytj-border);
-  background: var(--ytj-bg-chip);
-  color: var(--ytj-muted);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background 0.12s, color 0.12s, border-color 0.12s;
-}
-
-.rp-amb-pill i {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--ytj-muted);
-}
-
-.rp-amb-pill:hover {
-  background: var(--ytj-bg-chip-hover);
-  color: var(--ytj-fg-soft);
-}
-
-.rp-amb-pill.rp-active,
-.rp-amb-pill.is-running {
-  border-color: color-mix(in srgb, var(--ytj-accent) 48%, transparent);
-  background: color-mix(in srgb, var(--ytj-accent) 14%, transparent);
-  color: var(--ytj-accent-tx);
-  font-weight: 600;
-}
-
-.rp-amb-pill.is-running i {
-  background: var(--ytj-accent);
 }

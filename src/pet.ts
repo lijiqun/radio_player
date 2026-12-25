@@ -2,13 +2,11 @@ import './styles/themes.css';
 import './styles/pet.css';
 import { listen, emit } from '@tauri-apps/api/event';
 import { ChibaPet } from './components/chiba-pet';
-import { AmbientAudioEngine } from './services/ambient-engine';
 import { DualAudioEngine } from './services/audio-engine';
 import { ipc } from './services/ipc';
 import {
   createDefaultPersistedState,
   type ActiveEngine,
-  type AmbientRuntimeState,
   type Chapter,
   type CollectionProgress,
   type Episode,
@@ -26,8 +24,6 @@ import { shouldAutoMarkPodcastPlayed } from './utils/playlist-podcast';
 
 let state: PersistedState = createDefaultPersistedState();
 let engine: DualAudioEngine | null = null;
-let ambientEngine: AmbientAudioEngine | null = null;
-let ambientSaveTimer: number | null = null;
 let pet: ChibaPet;
 let activeTheme = 'dark';
 let activePetStyle: PetStyle = 'mini';
@@ -1161,16 +1157,6 @@ async function bootstrap(): Promise<void> {
   pet.setEasterEggsEnabled(state.settings.enablePetEasterEggs !== false);
   syncVisualState();
 
-function scheduleAmbientSave(): void {
-  if (ambientSaveTimer !== null) window.clearTimeout(ambientSaveTimer);
-  ambientSaveTimer = window.setTimeout(() => {
-    ambientSaveTimer = null;
-    if (!ambientEngine) return;
-    state.settings.ambient = ambientEngine.getSettings();
-    void ipc.saveSettings(state.settings);
-  }, 450);
-}
-
   engine = new DualAudioEngine({
     onStatus: (st) => {
       currentStatus = st;
@@ -1310,8 +1296,6 @@ function scheduleAmbientSave(): void {
     enableLoudnessNorm: state.settings.enableLoudnessNorm !== false,
     enableAudioFade: state.settings.enableAudioFade !== false,
   });
-  ambientEngine = new AmbientAudioEngine(state.settings.ambient);
-  void emit('ambient:state', ambientEngine.getState());
 
   pushSnapshot(true);
 
@@ -1496,25 +1480,10 @@ function scheduleAmbientSave(): void {
       enableLoudnessNorm: state.settings.enableLoudnessNorm !== false,
       enableAudioFade: state.settings.enableAudioFade !== false,
     });
-    if (ev.payload.settings.ambient && ambientEngine) {
-      const nextSt = ambientEngine.applyState({ ...ev.payload.settings.ambient, enabled: false });
-      void emit('ambient:state', nextSt);
-    }
   });
   await listen<boolean>('settings:pet-easter-changed', (ev) => {
     state.settings.enablePetEasterEggs = !!ev.payload;
     pet.setEasterEggsEnabled(!!ev.payload);
-  });
-  await listen<Partial<AmbientRuntimeState>>('ambient:update', (ev) => {
-    if (!ambientEngine || !ev.payload) return;
-    const nextSt = ambientEngine.applyState(ev.payload);
-    state.settings.ambient = ambientEngine.getSettings();
-    void emit('ambient:state', nextSt);
-    scheduleAmbientSave();
-  });
-  await listen('ambient:request-state', () => {
-    if (!ambientEngine) return;
-    void emit('ambient:state', ambientEngine.getState());
   });
   await listen<{ enableLoudnessNorm: boolean; enableAudioFade: boolean }>('settings:audio-changed', (ev) => {
     state.settings.enableLoudnessNorm = ev.payload.enableLoudnessNorm !== false;

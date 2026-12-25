@@ -58,7 +58,6 @@ export interface DockHandlers {
   onToggleFavCurrent: () => void;
   onOpenPlaylistPicker: (item: Track, anchorEl: HTMLElement) => void;
   onToggleEpisodes: () => void;
-  onToggleAmbient: () => void;
   onLayoutChanged: () => void;
 }
 
@@ -88,8 +87,6 @@ export class PlayerDock {
   private themeBtn: HTMLButtonElement;
   private enginePillEl: HTMLElement;
   private engineTextEl: HTMLElement;
-  private ambPillBtn: HTMLButtonElement;
-  private ambPillTxEl: HTMLElement;
 
   private searchBtn: HTMLButtonElement;
   private favOpenBtn: HTMLButtonElement;
@@ -154,7 +151,6 @@ export class PlayerDock {
       </div>
       <div class="rp-dock-foot">
         <span class="rp-engine-pill"><i></i><span class="rp-engine-tx">待命</span></span>
-        <button class="rp-amb-pill" type="button" title="打开/收起氛围白噪音混音台"><i></i><span class="rp-amb-pill-tx">声景</span></button>
         <button class="rp-ep-toggle" type="button" title="打开/收起选集浮窗">
           <span class="rp-ep-toggle-tx">选集</span>
           <span class="rp-ep-chev">${ICON_CHEVRON}</span>
@@ -186,8 +182,6 @@ export class PlayerDock {
     this.themeBtn = this.el.querySelector('.rp-themebtn')!;
     this.enginePillEl = this.el.querySelector('.rp-engine-pill')!;
     this.engineTextEl = this.el.querySelector('.rp-engine-tx')!;
-    this.ambPillBtn = this.el.querySelector('.rp-amb-pill')!;
-    this.ambPillTxEl = this.el.querySelector('.rp-amb-pill-tx')!;
 
     this.searchBtn = this.el.querySelector('.rp-act-search')!;
     this.favOpenBtn = this.el.querySelector('.rp-act-fav')!;
@@ -270,7 +264,6 @@ export class PlayerDock {
     };
     this.epToggleBtn.addEventListener('click', toggleEpisodes);
     this.epNowEl.addEventListener('click', toggleEpisodes);
-    this.ambPillBtn.addEventListener('click', () => this.handlers.onToggleAmbient());
 
     this.seekEl.addEventListener('input', () => {
       this.dragging = true;
@@ -373,20 +366,12 @@ export class PlayerDock {
     return eps.findIndex((e) => e.videoId === vid);
   }
 
-  syncActivePopup(
-    active: 'none' | 'search' | 'favorites' | 'queue' | 'episodes' | 'skin' | 'ambient'
-  ): void {
+  syncActivePopup(active: 'none' | 'search' | 'favorites' | 'queue' | 'episodes' | 'skin'): void {
     this.searchBtn.classList.toggle('rp-active', active === 'search');
     this.favOpenBtn.classList.toggle('rp-active', active === 'favorites');
     this.queueOpenBtn.classList.toggle('rp-active', active === 'queue');
     this.epToggleBtn.classList.toggle('rp-active', active === 'episodes');
-    this.ambPillBtn.classList.toggle('rp-active', active === 'ambient');
     this.themeBtn.classList.toggle('rp-active', active === 'skin');
-  }
-
-  syncAmbientState(running: boolean): void {
-    this.ambPillBtn.classList.toggle('is-running', running);
-    this.ambPillTxEl.textContent = running ? '声景开' : '声景';
   }
 
   syncThemeTitle(themeId: string): void {

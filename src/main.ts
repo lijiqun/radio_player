@@ -1,7 +1,6 @@
 import './styles/themes.css';
 import './styles/panel.css';
 import { listen, emit } from '@tauri-apps/api/event';
-import { AmbientPanel } from './components/ambient-panel';
 import { dismissConfirm, showConfirm } from './components/confirm-dialog';
 import { PlayerDock } from './components/dock';
 import { EpisodesPanel } from './components/episodes-panel';
@@ -14,7 +13,6 @@ import { showToast } from './components/toast';
 import { ipc } from './services/ipc';
 import {
   createDefaultPersistedState,
-  type AmbientRuntimeState,
   type ArtistSort,
   type EpisodePlayMode,
   type LocalImportResult,
@@ -28,7 +26,6 @@ import {
   type ToastPayload,
   type Track,
 } from './types/models';
-import { DEFAULT_AMBIENT_SETTINGS } from './utils/ambient-spectrum';
 import { resolveTrackSource, trackIdentityKey } from './utils/format';
 import { isTrackInAnyPlaylist, toggleTrackInPlaylist } from './utils/playlist-podcast';
 import {
@@ -36,7 +33,7 @@ import {
   computeNextQueueIndexAfterRemove,
 } from './utils/track-search';
 
-type ActivePopup = 'none' | 'search' | 'favorites' | 'queue' | 'episodes' | 'skin' | 'ambient';
+type ActivePopup = 'none' | 'search' | 'favorites' | 'queue' | 'episodes' | 'skin';
 
 let state: PersistedState = createDefaultPersistedState();
 let effectiveProxy: string | null = null;
@@ -99,12 +96,6 @@ let queuePanel: QueuePanel;
 let episodesPanel: EpisodesPanel;
 let favPanel: FavoritesPanel;
 let playlistPopover: PlaylistPopover;
-let ambientPanel: AmbientPanel;
-let ambientState: AmbientRuntimeState = {
-  ...DEFAULT_AMBIENT_SETTINGS,
-  enabled: false,
-  running: false,
-};
 let skinPanel: SkinPanel;
 let popupSlot: HTMLElement;
 
@@ -346,9 +337,6 @@ function setPopup(next: ActivePopup, skipResize = false): void {
   } else if (next === 'skin') {
     skinPanel.setCurrentTheme(state.settings.theme);
     popupSlot.appendChild(skinPanel.el);
-  } else if (next === 'ambient') {
-    ambientPanel.render(ambientState);
-    popupSlot.appendChild(ambientPanel.el);
   }
 
   dock.syncActivePopup(next);
@@ -560,7 +548,6 @@ async function bootstrap(): Promise<void> {
       playlistPopover.open(item, anchorEl);
     },
     onToggleEpisodes: () => togglePopup('episodes'),
-    onToggleAmbient: () => togglePopup('ambient'),
     onLayoutChanged: scheduleResize,
   });
 
@@ -1075,15 +1062,6 @@ async function bootstrap(): Promise<void> {
     onLayoutChanged: scheduleResize,
   });
 
-  ambientPanel = new AmbientPanel({
-    onClose: () => setPopup('none'),
-    onUpdate: (partial) => {
-      ambientState = { ...ambientState, ...partial };
-      ambientPanel.render(ambientState);
-      void emit('ambient:update', partial);
-    },
-  });
-
   skinPanel = new SkinPanel({
     onClose: () => setPopup('none'),
     onSelectTheme: (themeId) => {
@@ -1110,15 +1088,6 @@ async function bootstrap(): Promise<void> {
     searchPanel.syncSourceUI();
     searchPanel.syncSettingsUI();
     skinPanel.setCurrentTheme(state.settings.theme);
-    ambientState = {
-      ...DEFAULT_AMBIENT_SETTINGS,
-      ...(state.settings.ambient || {}),
-      enabled: false,
-      running: false,
-    };
-    ambientPanel.render(ambientState);
-    dock.syncAmbientState(false);
-    void emit('ambient:request-state', {});
     const initialOpen = new URLSearchParams(window.location.search).get('open');
     if (initialOpen === 'search') {
       setPopup('search');
@@ -1187,12 +1156,6 @@ async function bootstrap(): Promise<void> {
       state.podcastPlayedIds = ev.payload;
       searchPanel.syncPodcastPlayed();
     }
-  });
-  await listen<AmbientRuntimeState>('ambient:state', (ev) => {
-    if (!ev.payload) return;
-    ambientState = ev.payload;
-    ambientPanel.render(ambientState);
-    dock.syncAmbientState(!!ambientState.running);
   });
   await listen<string>('theme:changed', (ev) => {
     state.settings.theme = ev.payload;
