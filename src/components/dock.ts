@@ -56,6 +56,7 @@ export interface DockHandlers {
   onShowArtist: (item: Track) => void;
   onShowSimilar: (item: Track) => void;
   onToggleFavCurrent: () => void;
+  onOpenPlaylistPicker: (item: Track, anchorEl: HTMLElement) => void;
   onToggleEpisodes: () => void;
   onLayoutChanged: () => void;
 }
@@ -77,6 +78,7 @@ export class PlayerDock {
   private epToggleTxEl: HTMLElement;
   private chBtn: HTMLButtonElement;
   private playBtn: HTMLButtonElement;
+  private favWrapEl: HTMLElement;
   private favBtn: HTMLButtonElement;
   private simBtn: HTMLButtonElement;
   private muteBtn: HTMLButtonElement;
@@ -137,7 +139,7 @@ export class PlayerDock {
           <button class="rp-btn rp-rew" title="快退 5 秒">${ICON_REW}</button>
           <button class="rp-btn rp-play" title="播放/暂停">${ICON_PLAY}</button>
           <button class="rp-btn rp-fwd" title="快进 5 秒">${ICON_FWD}</button>
-          <button class="rp-btn rp-favbtn" title="收藏当前曲目">${ICON_HEART}</button>
+          <span class="rp-fav-badge-wrap"><button class="rp-btn rp-favbtn rp-pl-trigger" title="左键收藏 · 右键加入歌单…">${ICON_HEART}</button><span class="rp-fav-dot" title="已加入自定义歌单"></span></span>
           <button class="rp-btn rp-simbtn" title="根据标签与喜好搜索相似内容">${ICON_SPARKLES}</button>
           <button class="rp-btn rp-chbtn" title="章节列表">${ICON_FLAG}</button>
           <button class="rp-btn rp-mute" title="音量 / 静音">${ICON_VOL}</button>
@@ -171,6 +173,7 @@ export class PlayerDock {
     this.epToggleTxEl = this.el.querySelector('.rp-ep-toggle-tx')!;
     this.chBtn = this.el.querySelector('.rp-chbtn')!;
     this.playBtn = this.el.querySelector('.rp-play')!;
+    this.favWrapEl = this.el.querySelector('.rp-fav-badge-wrap')!;
     this.favBtn = this.el.querySelector('.rp-favbtn')!;
     this.simBtn = this.el.querySelector('.rp-simbtn')!;
     this.muteBtn = this.el.querySelector('.rp-mute')!;
@@ -232,6 +235,13 @@ export class PlayerDock {
       void emit('player:seek-by', { delta: 5 });
     });
     this.favBtn.addEventListener('click', () => this.handlers.onToggleFavCurrent());
+    this.favBtn.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const item = this.currentSnap?.item;
+      if (!item?.videoId) return;
+      this.handlers.onOpenPlaylistPicker(item, this.favBtn);
+    });
     this.simBtn.addEventListener('click', () => {
       const item = this.currentSnap?.item;
       if (!item?.videoId) return;
@@ -369,9 +379,12 @@ export class PlayerDock {
     this.themeBtn.title = `外观皮肤（当前：${meta.name}）`;
   }
 
-  syncFavState(isFav: boolean): void {
+  syncFavState(isFav: boolean, inCustomPlaylist = false): void {
     this.favBtn.classList.toggle('rp-faved', isFav);
-    this.favBtn.title = isFav ? '取消收藏' : '收藏当前曲目';
+    this.favWrapEl.classList.toggle('has-pl', inCustomPlaylist);
+    this.favBtn.title = isFav
+      ? '左键取消收藏 · 右键加入歌单…'
+      : '左键收藏 · 右键加入歌单…';
   }
 
   collapseChapters(): void {

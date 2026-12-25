@@ -10,7 +10,17 @@ import type {
   Track,
 } from '../types/models';
 import { ipc } from '../services/ipc';
-import { ICON_PLUS, ICON_REPEAT_ALL, ICON_SPIN, ICON_TRASH, ICON_WAVE, ICON_X } from '../utils/icons';
+import {
+  ICON_CHECK,
+  ICON_CHECK_CIRCLE,
+  ICON_PLUS,
+  ICON_REPEAT_ALL,
+  ICON_SPIN,
+  ICON_TRASH,
+  ICON_WAVE,
+  ICON_X,
+} from '../utils/icons';
+import { filterPodcastEpisodesByPlayed } from '../utils/playlist-podcast';
 import { appendTrackHighlightedText, searchTracks } from '../utils/track-search';
 import { showConfirm } from './confirm-dialog';
 import { showToast } from './toast';
@@ -22,7 +32,11 @@ export interface PodcastPaneHandlers {
     chapters: Chapter[]
   ) => void;
   onAddToQueue: (item: Track) => void;
+  onAddManyToQueue: (items: Track[]) => void;
   getRowState: (videoId: string) => RowState;
+  getPlayedIds: () => Set<string>;
+  onToggleEpisodePlayed: (videoId: string, played: boolean) => void;
+  onMarkEpisodesPlayed: (videoIds: string[]) => void;
   onLayoutChanged: () => void;
 }
 
@@ -34,6 +48,8 @@ const KIND_LABELS: Record<string, string> = {
 };
 
 const POD_PAGE_SIZE = 20;
+
+type PodcastViewMode = 'inbox' | 'feeds';
 
 function episodeToTrack(ep: PodcastEpisodeItem): Track & { durationSecs: number; chapters: Chapter[] } {
   return {
@@ -71,12 +87,18 @@ export class PodcastPane {
   private opmlBtn: HTMLButtonElement;
   private refreshBtn: HTMLButtonElement;
   private subrowEl: HTMLElement;
-  private countEl: HTMLElement;
+  private modeInboxBtn: HTMLButtonElement;
+  private modeFeedsBtn: HTMLButtonElement;
   private unreadTotalEl: HTMLElement;
   private progressEl: HTMLElement;
   private clearBtn: HTMLButtonElement;
+  private inboxBarEl: HTMLElement;
+  private queueAllBtn: HTMLButtonElement;
+  private markAllPlayedBtn: HTMLButtonElement;
+  private showPlayedBtn: HTMLButtonElement;
   private feedBarEl: HTMLElement;
   private feedBarTitleEl: HTMLElement;
+  private hidePlayedBtn: HTMLButtonElement;
   private filterWrapEl: HTMLElement;
   private filterInputEl: HTMLInputElement;
   private filterClearBtn: HTMLButtonElement;
@@ -93,6 +115,10 @@ export class PodcastPane {
 
   private handlers: PodcastPaneHandlers;
   private overview: PodcastOverview = { feeds: [], recentItems: [] };
+  private viewMode: PodcastViewMode = 'feeds';
+  private userPickedMode = false;
+  private showPlayedInInbox = false;
+  private hidePlayedInFeed = false;
   private activeFeed: PodcastFeed | null = null;
   private activeFeedEpisodes: PodcastEpisodeItem[] = [];
   private opmlCandidates: OpmlCandidate[] = [];
@@ -116,16 +142,26 @@ export class PodcastPane {
         <button class="rp-btn rp-pod-refresh" type="button" title="刷新订阅">${ICON_REPEAT_ALL}</button>
       </div>
       <div class="rp-pod-subrow">
+        <div class="rp-pod-seg" role="tablist" aria-label="播客视图">
+          <button class="rp-pod-segbtn rp-pod-mode-inbox" type="button">收件箱 (0)</button>
+          <button class="rp-pod-segbtn rp-pod-mode-feeds" type="button">订阅 (0)</button>
+        </div>
         <div class="rp-pod-summary">
-          <span class="rp-pod-count">全部订阅 (0)</span>
           <span class="rp-pod-unread-total" style="display:none"></span>
           <span class="rp-pod-progress" style="display:none"></span>
         </div>
         <button class="rp-btn rp-pod-clear" type="button" title="清空全部订阅">${ICON_TRASH}</button>
       </div>
+      <div class="rp-pod-inboxbar" style="display:none">
+        <button class="rp-pl-act-btn primary rp-pod-qall" type="button">+ 全部入队</button>
+        <button class="rp-pl-act-btn rp-pod-mall" type="button">✓ 全部已听</button>
+        <span class="rp-spacer"></span>
+        <button class="rp-toggle-pill rp-pod-showplayed" type="button">显示已听</button>
+      </div>
       <div class="rp-pod-feedbar" style="display:none">
         <button class="rp-mini-btn rp-pod-back" type="button">← 返回</button>
         <span class="rp-pod-feedtitle"></span>
+        <button class="rp-toggle-pill rp-pod-hideplayed" type="button">隐藏已听</button>
         <button class="rp-itembtn rp-pod-unsub" type="button" title="取消订阅">${ICON_TRASH}</button>
       </div>
       <div class="rp-pod-opmlbar" style="display:none">
@@ -155,12 +191,18 @@ export class PodcastPane {
     this.opmlBtn = this.el.querySelector('.rp-pod-opml')!;
     this.refreshBtn = this.el.querySelector('.rp-pod-refresh')!;
     this.subrowEl = this.el.querySelector('.rp-pod-subrow')!;
-    this.countEl = this.el.querySelector('.rp-pod-count')!;
+    this.modeInboxBtn = this.el.querySelector('.rp-pod-mode-inbox')!;
+    this.modeFeedsBtn = this.el.querySelector('.rp-pod-mode-feeds')!;
     this.unreadTotalEl = this.el.querySelector('.rp-pod-unread-total')!;
     this.progressEl = this.el.querySelector('.rp-pod-progress')!;
     this.clearBtn = this.el.querySelector('.rp-pod-clear')!;
+    this.inboxBarEl = this.el.querySelector('.rp-pod-inboxbar')!;
+    this.queueAllBtn = this.el.querySelector('.rp-pod-qall')!;
+    this.markAllPlayedBtn = this.el.querySelector('.rp-pod-mall')!;
+    this.showPlayedBtn = this.el.querySelector('.rp-pod-showplayed')!;
     this.feedBarEl = this.el.querySelector('.rp-pod-feedbar')!;
     this.feedBarTitleEl = this.el.querySelector('.rp-pod-feedtitle')!;
+    this.hidePlayedBtn = this.el.querySelector('.rp-pod-hideplayed')!;
     this.filterWrapEl = this.el.querySelector('.rp-pod-filterwrap')!;
     this.filterInputEl = this.el.querySelector('.rp-pod-filter')!;
     this.filterClearBtn = this.el.querySelector('.rp-pod-fclear')!;
@@ -219,6 +261,72 @@ export class PodcastPane {
     this.opmlBtn.addEventListener('click', () => void this.handlePickOpml());
     this.refreshBtn.addEventListener('click', () => {
       void this.refreshNow(this.activeFeed?.id || null, true);
+    });
+
+    this.modeInboxBtn.addEventListener('click', () => {
+      if (this.viewMode === 'inbox') return;
+      this.userPickedMode = true;
+      this.viewMode = 'inbox';
+      this.epPage = 1;
+      this.filterQuery = '';
+      this.filterInputEl.value = '';
+      this.render();
+      this.listEl.scrollTop = 0;
+      this.handlers.onLayoutChanged();
+    });
+
+    this.modeFeedsBtn.addEventListener('click', () => {
+      if (this.viewMode === 'feeds') return;
+      this.userPickedMode = true;
+      this.viewMode = 'feeds';
+      this.epPage = 1;
+      this.filterQuery = '';
+      this.filterInputEl.value = '';
+      this.render();
+      this.listEl.scrollTop = 0;
+      this.handlers.onLayoutChanged();
+    });
+
+    this.queueAllBtn.addEventListener('click', () => {
+      const playedSet = this.handlers.getPlayedIds();
+      const unplayed = filterPodcastEpisodesByPlayed(this.overview.recentItems, playedSet, false);
+      if (!unplayed.length) {
+        showToast('收件箱没有未听单集', 'info');
+        return;
+      }
+      this.handlers.onAddManyToQueue(unplayed.map(episodeToTrack));
+    });
+
+    this.markAllPlayedBtn.addEventListener('click', async () => {
+      const playedSet = this.handlers.getPlayedIds();
+      const unplayed = filterPodcastEpisodesByPlayed(this.overview.recentItems, playedSet, false);
+      if (!unplayed.length) {
+        showToast('全部单集都已听完', 'info');
+        return;
+      }
+      const ok = await showConfirm({
+        title: '全部标为已听',
+        message: `确定将收件箱中的 ${unplayed.length} 条单集全部标为已听吗？`,
+        confirmText: '全部已听',
+      });
+      if (!ok) return;
+      this.handlers.onMarkEpisodesPlayed(unplayed.map((ep) => ep.videoId));
+    });
+
+    this.showPlayedBtn.addEventListener('click', () => {
+      this.showPlayedInInbox = !this.showPlayedInInbox;
+      this.epPage = 1;
+      this.render();
+      this.listEl.scrollTop = 0;
+      this.handlers.onLayoutChanged();
+    });
+
+    this.hidePlayedBtn.addEventListener('click', () => {
+      this.hidePlayedInFeed = !this.hidePlayedInFeed;
+      this.epPage = 1;
+      this.render();
+      this.listEl.scrollTop = 0;
+      this.handlers.onLayoutChanged();
     });
 
     this.clearBtn.addEventListener('click', async () => {
@@ -330,6 +438,9 @@ export class PodcastPane {
     try {
       this.overview = await ipc.getPodcastOverview();
       this.loadedOnce = true;
+      if (!this.userPickedMode) {
+        this.viewMode = this.overview.recentItems.length > 0 ? 'inbox' : 'feeds';
+      }
       this.render();
       this.listEl.scrollTop = 0;
       this.handlers.onLayoutChanged();
@@ -463,15 +574,38 @@ export class PodcastPane {
     if (this.loadedOnce) this.render();
   }
 
+  syncPlayedStates(): void {
+    if (this.loadedOnce) this.render();
+  }
+
   render(): void {
     const inOpml = this.opmlCandidates.length > 0;
+    const inFeed = !inOpml && !!this.activeFeed;
+    const inInbox = !inOpml && !this.activeFeed && this.viewMode === 'inbox';
+    const playedSet = this.handlers.getPlayedIds();
+    const unplayedInboxCount = filterPodcastEpisodesByPlayed(
+      this.overview.recentItems,
+      playedSet,
+      false
+    ).length;
+
     this.subrowEl.style.display = !inOpml && !this.activeFeed ? 'flex' : 'none';
-    this.feedBarEl.style.display = !inOpml && !!this.activeFeed ? 'flex' : 'none';
+    this.inboxBarEl.style.display = inInbox ? 'flex' : 'none';
+    this.feedBarEl.style.display = inFeed ? 'flex' : 'none';
     this.opmlBarEl.style.display = inOpml ? 'flex' : 'none';
 
-    this.countEl.textContent = `全部订阅 (${this.overview.feeds.length})`;
+    this.modeInboxBtn.textContent = `收件箱 (${unplayedInboxCount})`;
+    this.modeFeedsBtn.textContent = `订阅 (${this.overview.feeds.length})`;
+    this.modeInboxBtn.classList.toggle('rp-active', this.viewMode === 'inbox');
+    this.modeFeedsBtn.classList.toggle('rp-active', this.viewMode === 'feeds');
+
+    this.showPlayedBtn.classList.toggle('active', this.showPlayedInInbox);
+    this.showPlayedBtn.textContent = this.showPlayedInInbox ? '✓ 显示已听' : '显示已听';
+    this.hidePlayedBtn.classList.toggle('active', this.hidePlayedInFeed);
+    this.hidePlayedBtn.textContent = this.hidePlayedInFeed ? '✓ 已隐藏已听' : '隐藏已听';
+
     const totalUnread = this.overview.feeds.reduce((s, f) => s + (f.unreadCount || 0), 0);
-    if (totalUnread > 0) {
+    if (totalUnread > 0 && !this.refreshing) {
       this.unreadTotalEl.textContent = `${totalUnread} 条更新`;
       this.unreadTotalEl.style.display = 'inline-flex';
     } else {
@@ -524,10 +658,15 @@ export class PodcastPane {
       return;
     }
 
-    if (this.activeFeed) {
+    if (inFeed && this.activeFeed) {
       this.feedBarTitleEl.textContent = this.activeFeed.title;
       this.feedBarTitleEl.title = this.activeFeed.feedUrl;
-      this.renderEpisodeList(this.activeFeedEpisodes, true);
+      this.renderEpisodeList(this.activeFeedEpisodes, true, !this.hidePlayedInFeed, false);
+      return;
+    }
+
+    if (inInbox) {
+      this.renderEpisodeList(this.overview.recentItems, false, this.showPlayedInInbox, true);
       return;
     }
 
@@ -621,24 +760,37 @@ export class PodcastPane {
     this.listEl.appendChild(frag);
   }
 
-  private renderEpisodeList(eps: PodcastEpisodeItem[], injectFeedList: boolean): void {
+  private renderEpisodeList(
+    eps: PodcastEpisodeItem[],
+    injectFeedList: boolean,
+    includePlayed: boolean,
+    isInbox: boolean
+  ): void {
+    const playedSet = this.handlers.getPlayedIds();
+    const visibleEps = filterPodcastEpisodesByPlayed(eps, playedSet, includePlayed);
     this.filterWrapEl.style.display = eps.length > 0 ? 'flex' : 'none';
     const q = this.filterQuery.trim();
     this.filterClearBtn.classList.toggle('rp-show', !!q);
     this.filterStatEl.classList.toggle('rp-show', !!q);
 
-    if (!eps.length) {
+    if (!visibleEps.length) {
       this.pagerEl.style.display = 'none';
       const s = document.createElement('div');
       s.className = 'rp-status';
-      s.textContent = this.overview.feeds.length
-        ? '暂无单集缓存，点击右上角刷新拉取'
-        : '粘贴播客 RSS / YouTube 频道 RSS / 小宇宙链接，或导入 OPML 开始伴听';
+      if (!eps.length) {
+        s.textContent = this.overview.feeds.length
+          ? '暂无单集缓存，点击右上角刷新拉取'
+          : '粘贴播客 RSS / YouTube 频道 RSS / 小宇宙链接，或导入 OPML 开始伴听';
+      } else if (isInbox && !includePlayed) {
+        s.textContent = '收件箱已清空，全部单集都已听完（可点「显示已听」回看）';
+      } else {
+        s.textContent = '当前筛选下没有单集（可关闭「隐藏已听」查看全部）';
+      }
       this.listEl.appendChild(s);
       return;
     }
 
-    const allTracks = eps.map(episodeToTrack);
+    const allTracks = visibleEps.map(episodeToTrack);
     const results = searchTracks(allTracks, q);
     this.filterStatEl.textContent = q ? `${results.length}/${allTracks.length}` : '';
 
@@ -672,11 +824,15 @@ export class PodcastPane {
 
     const frag = document.createDocumentFragment();
     for (const r of pageResults) {
-      const ep = eps[r.origIdx];
+      const ep = visibleEps[r.origIdx];
       const tr = allTracks[r.origIdx];
       const st = this.handlers.getRowState(tr.videoId);
+      const played = playedSet.has(ep.videoId);
       const row = document.createElement('div');
-      row.className = 'rp-item' + (st === 'playing' || st === 'loading' ? ' rp-rowplaying' : '');
+      row.className =
+        'rp-item' +
+        (st === 'playing' || st === 'loading' ? ' rp-rowplaying' : '') +
+        (played ? ' rp-ep-played' : '');
       row.title = tr.title;
 
       const main = document.createElement('div');
@@ -697,13 +853,25 @@ export class PodcastPane {
       const pubLabel = ep.pubTs > 0 ? formatRelativePubTs(ep.pubTs) : ep.pubText;
       if (pubLabel) parts.push(pubLabel);
       if (ep.duration) parts.push(ep.duration);
+      if (played) parts.push('已听');
       sub.textContent = parts.filter(Boolean).join(' · ');
 
       main.appendChild(title);
       main.appendChild(sub);
 
+      const playedBtn = document.createElement('button');
+      playedBtn.className = 'rp-itembtn rp-played-btn' + (played ? ' is-played' : '');
+      playedBtn.type = 'button';
+      playedBtn.innerHTML = played ? ICON_CHECK_CIRCLE : ICON_CHECK;
+      playedBtn.title = played ? '标为未听' : '标为已听';
+      playedBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.handlers.onToggleEpisodePlayed(ep.videoId, !played);
+      });
+
       const addBtn = document.createElement('button');
       addBtn.className = 'rp-itembtn rp-addbtn' + (st === 'queued' ? ' rp-added' : '');
+      addBtn.type = 'button';
       addBtn.innerHTML = st === 'playing' ? ICON_WAVE : st === 'loading' ? ICON_SPIN : ICON_PLUS;
       addBtn.title = st === 'queued' ? '已在队列' : '加入队列';
       addBtn.addEventListener('click', (e) => {
@@ -711,8 +879,7 @@ export class PodcastPane {
         this.handlers.onAddToQueue(tr);
       });
 
-      row.appendChild(main);
-      row.appendChild(addBtn);
+      row.append(main, playedBtn, addBtn);
       row.addEventListener('click', () => {
         const listForPopup = injectFeedList && tr.source === 'podcast' ? allTracks : [];
         this.handlers.onPlayEpisode(tr, listForPopup, ep.chapters || []);

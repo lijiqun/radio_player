@@ -2126,3 +2126,397 @@ body {
 .rp-sugwrap::-webkit-scrollbar-thumb:hover {
   background: var(--ytj-scroll-hover);
 }
+
+/* ================= N1 多歌单 / 场景电台 ================= */
+.rp-fav-badge-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.rp-fav-dot {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ytj-accent);
+  pointer-events: none;
+  display: none;
+}
+
+.rp-fav-badge-wrap.has-pl .rp-fav-dot {
+  display: block;
+}
+
+.rp-pl-strip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.rp-pl-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.rp-pl-pill {
+  appearance: none;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--ytj-border);
+  background: var(--ytj-bg-chip);
+  color: var(--ytj-fg-soft);
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 1.2;
+  padding: 3px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+
+.rp-pl-pill:hover {
+  background: var(--ytj-bg-chip-hover);
+  border-color: var(--ytj-border-strong);
+  color: var(--ytj-fg);
+}
+
+.rp-pl-pill.rp-active {
+  border-color: color-mix(in srgb, var(--ytj-accent) 55%, transparent);
+  background: color-mix(in srgb, var(--ytj-accent) 15%, transparent);
+  color: var(--ytj-accent-tx);
+  font-weight: 600;
+}
+
+.rp-pl-pill-new {
+  border-style: dashed;
+  color: var(--ytj-muted);
+}
+
+.rp-pl-dot {
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+
+.rp-pl-editor {
+  margin: 4px 10px 4px;
+  padding: 8px;
+  border-radius: var(--ytj-item-radius);
+  border: 1px solid color-mix(in srgb, var(--ytj-accent) 34%, transparent);
+  background: color-mix(in srgb, var(--ytj-accent) 7%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.rp-pl-ed-input {
+  width: 100%;
+  height: 26px;
+  border-radius: var(--ytj-btn-radius);
+  border: 1px solid var(--ytj-border-strong);
+  background: var(--ytj-bg-input);
+  color: var(--ytj-fg);
+  font-family: inherit;
+  font-size: 12px;
+  padding: 0 8px;
+  outline: 0;
+  box-sizing: border-box;
+}
+
+.rp-pl-ed-input:focus {
+  border-color: var(--ytj-accent);
+}
+
+.rp-pl-ed-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.rp-pl-colors {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.rp-pl-cbtn {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid transparent;
+  padding: 0;
+  cursor: pointer;
+  transition: transform 0.12s;
+}
+
+.rp-pl-cbtn:hover {
+  transform: scale(1.15);
+}
+
+.rp-pl-cbtn.active {
+  border-color: var(--ytj-fg);
+  transform: scale(1.18);
+}
+
+.rp-pl-ed-btns {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.rp-pl-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px 5px;
+  border-bottom: 1px solid var(--ytj-border);
+}
+
+.rp-pl-act-btn {
+  appearance: none;
+  border: 1px solid var(--ytj-border);
+  background: var(--ytj-bg-chip);
+  color: var(--ytj-fg-soft);
+  font-family: inherit;
+  font-size: 10.5px;
+  line-height: 1.2;
+  padding: 3px 6px;
+  border-radius: var(--ytj-btn-radius);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+
+.rp-pl-act-btn svg {
+  width: 11px;
+  height: 11px;
+}
+
+.rp-pl-act-btn:hover:not(:disabled) {
+  background: var(--ytj-bg-chip-hover);
+  border-color: var(--ytj-border-strong);
+  color: var(--ytj-fg);
+}
+
+.rp-pl-act-btn.primary {
+  border-color: color-mix(in srgb, var(--ytj-accent) 42%, transparent);
+  background: color-mix(in srgb, var(--ytj-accent) 13%, transparent);
+  color: var(--ytj-accent-tx);
+  font-weight: 600;
+}
+
+.rp-pl-act-btn.done {
+  border-color: color-mix(in srgb, var(--ytj-accent) 34%, transparent);
+  color: var(--ytj-accent-tx);
+}
+
+.rp-pl-act-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.rp-pl-icon-act {
+  width: 22px;
+  height: 22px;
+  color: var(--ytj-muted);
+}
+
+.rp-pl-icon-act svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* 锚定「加入歌单…」浮层（零外扩阴影防白底灰框） */
+.rp-pl-popover {
+  position: fixed;
+  z-index: 500;
+  width: 212px;
+  background: var(--ytj-surface);
+  border: 1px solid var(--ytj-border-strong);
+  border-radius: calc(var(--ytj-radius) - 1px);
+  backdrop-filter: var(--ytj-blur);
+  -webkit-backdrop-filter: var(--ytj-blur);
+  color: var(--ytj-fg);
+  padding: 8px;
+  display: none;
+  box-sizing: border-box;
+}
+
+.rp-pl-popover.rp-show {
+  display: block;
+}
+
+.rp-pl-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ytj-fg-soft);
+  margin-bottom: 5px;
+  padding: 0 2px;
+}
+
+.rp-pl-pop-close {
+  width: 18px;
+  height: 18px;
+}
+
+.rp-pl-pop-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 145px;
+  overflow-y: auto;
+}
+
+.rp-pl-pop-empty {
+  padding: 8px 4px;
+  font-size: 11px;
+  color: var(--ytj-muted);
+  text-align: center;
+  line-height: 1.4;
+}
+
+.rp-pl-pop-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 6px;
+  border-radius: var(--ytj-btn-radius);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.rp-pl-pop-item:hover {
+  background: var(--ytj-bg-hover);
+}
+
+.rp-pl-pop-item input[type='checkbox'] {
+  margin: 0;
+  accent-color: var(--ytj-accent);
+  cursor: pointer;
+}
+
+.rp-pl-pop-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rp-pl-pop-new {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--ytj-border);
+  display: flex;
+  gap: 4px;
+}
+
+.rp-pl-pop-in {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 24px;
+  border-radius: var(--ytj-btn-radius);
+  border: 1px solid var(--ytj-border);
+  background: var(--ytj-bg-input);
+  color: var(--ytj-fg);
+  font-family: inherit;
+  font-size: 11px;
+  padding: 0 6px;
+  outline: 0;
+}
+
+.rp-pl-pop-in:focus {
+  border-color: var(--ytj-accent);
+}
+
+/* ================= N3 播客收件箱与已听划勾 ================= */
+.rp-pod-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--ytj-btn-radius);
+  border: 1px solid var(--ytj-border);
+  background: var(--ytj-bg-input);
+}
+
+.rp-pod-segbtn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--ytj-muted);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2.5px 7px;
+  border-radius: calc(var(--ytj-btn-radius) - 1px);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s, color 0.12s;
+}
+
+.rp-pod-segbtn:hover {
+  color: var(--ytj-fg-soft);
+}
+
+.rp-pod-segbtn.rp-active {
+  background: color-mix(in srgb, var(--ytj-accent) 18%, transparent);
+  color: var(--ytj-accent-tx);
+  font-weight: 600;
+}
+
+.rp-pod-inboxbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px 4px;
+  border-bottom: 1px solid var(--ytj-border);
+}
+
+.rp-toggle-pill {
+  appearance: none;
+  border: 1px solid var(--ytj-border);
+  background: var(--ytj-bg-chip);
+  color: var(--ytj-muted);
+  font-family: inherit;
+  font-size: 10.5px;
+  padding: 2.5px 7px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+
+.rp-toggle-pill.active {
+  border-color: color-mix(in srgb, var(--ytj-accent) 50%, transparent);
+  background: color-mix(in srgb, var(--ytj-accent) 16%, transparent);
+  color: var(--ytj-accent-tx);
+  font-weight: 600;
+}
+
+.rp-item.rp-ep-played {
+  opacity: 0.56;
+}
+
+.rp-item.rp-ep-played:hover {
+  opacity: 0.88;
+}
+
+.rp-itembtn.rp-played-btn.is-played {
+  color: var(--ytj-accent-tx);
+  opacity: 1;
+}

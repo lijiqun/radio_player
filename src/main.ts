@@ -5,6 +5,7 @@ import { dismissConfirm, showConfirm } from './components/confirm-dialog';
 import { PlayerDock } from './components/dock';
 import { EpisodesPanel } from './components/episodes-panel';
 import { FavoritesPanel } from './components/favorites-panel';
+import { PlaylistPopover } from './components/playlist-popover';
 import { QueuePanel } from './components/queue-panel';
 import { SearchPanel } from './components/search-panel';
 import { SkinPanel } from './components/skin-panel';
@@ -18,12 +19,15 @@ import {
   type MediaSource,
   type PersistedState,
   type PlaybackSnapshot,
+  type Playlist,
+  type PlaylistColor,
   type PlayMode,
   type RowState,
   type ToastPayload,
   type Track,
 } from './types/models';
 import { resolveTrackSource, trackIdentityKey } from './utils/format';
+import { isTrackInAnyPlaylist, toggleTrackInPlaylist } from './utils/playlist-podcast';
 import {
   computeNextQueueIndexAfterMove,
   computeNextQueueIndexAfterRemove,
@@ -91,6 +95,7 @@ let searchPanel: SearchPanel;
 let queuePanel: QueuePanel;
 let episodesPanel: EpisodesPanel;
 let favPanel: FavoritesPanel;
+let playlistPopover: PlaylistPopover;
 let skinPanel: SkinPanel;
 let popupSlot: HTMLElement;
 
@@ -135,9 +140,88 @@ function syncListsToPet(): void {
   });
 }
 
+function getPlaylists(): Playlist[] {
+  if (!Array.isArray(state.playlists)) state.playlists = [];
+  return state.playlists;
+}
+
+function getPodcastPlayedSet(): Set<string> {
+  return new Set(state.podcastPlayedIds || []);
+}
+
+function persistPlaylists(next: Playlist[]): void {
+  state.playlists = next;
+  void ipc.savePlaylists(next).catch((e) => {
+    showToast(`保存歌单失败：${String(e)}`, 'error');
+  });
+  playlistPopover?.refresh();
+  refreshAllViews();
+}
+
+function createPlaylist(name: string, color: PlaylistColor): Playlist | null {
+  const trimmed = name.trim().slice(0, 24);
+  if (!trimmed) return null;
+  const current = getPlaylists();
+  if (current.length >= 30) {
+    showToast('最多支持 30 个自定义歌单', 'info');
+    return null;
+  }
+  const nowSec = Math.floor(Date.now() / 1000);
+  const pl: Playlist = {
+    id: `pl:${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    name: trimmed,
+    color,
+    items: [],
+    createdAt: nowSec,
+    updatedAt: nowSec,
+  };
+  persistPlaylists([...current, pl]);
+  showToast(`已创建歌单「${trimmed}」`, 'success');
+  return pl;
+}
+
+function toggleTrackInCustomPlaylist(playlistId: string, track: Track): void {
+  const target = getPlaylists().find((p) => p.id === playlistId);
+  if (!target) return;
+  const { playlists, added } = toggleTrackInPlaylist(getPlaylists(), playlistId, track);
+  persistPlaylists(playlists);
+  showToast(
+    added ? `已加入歌单「${target.name}」` : `已从「${target.name}」移除`,
+    'info'
+  );
+}
+
+function addManyToQueue(items: Track[]): void {
+  if (!items.length) return;
+  let added = 0;
+  for (const it of items) {
+    const key = trackIdentityKey(it);
+    if (!key || state.queue.some((q) => trackIdentityKey(q) === key)) continue;
+    state.queue.push({ ...it });
+    added += 1;
+  }
+  if (added === 0) {
+    showToast('所选曲目均已在队列中', 'info');
+    return;
+  }
+  if (!snapshot.item && state.qIndex < 0) {
+    state.qIndex = 0;
+    void ipc.saveQueue(state.queue, state.qIndex);
+    syncListsToPet();
+    void emit('player:play-track', { item: state.queue[0] });
+    refreshAllViews();
+    showToast(`已加入队列并开始播放（共 ${added} 条）`, 'success');
+    return;
+  }
+  void ipc.saveQueue(state.queue, state.qIndex);
+  syncListsToPet();
+  refreshAllViews();
+  showToast(`已追加 ${added} 条到队列`, 'success');
+}
+
 function refreshAllViews(): void {
   dock.render(snapshot);
-  dock.syncFavState(isFav(snapshot.item));
+  dock.syncFavState(isFav(snapshot.item), isTrackInAnyPlaylist(getPlaylists(), snapshot.item));
   dock.syncThemeTitle(state.settings.theme);
   queuePanel.render(
     state.queue,
@@ -153,7 +237,8 @@ function refreshAllViews(): void {
     }
     episodesPanel.render(snapshot, getEpisodePlayMode(), false);
   }
-  favPanel.render(state.favorites, state.recentHistory || []);
+  favPanel.render(state.favorites, state.recentHistory || [], getPlaylists(), snapshot.item);
+  playlistPopover?.refresh();
   searchPanel.syncRowStates();
 }
 
@@ -233,7 +318,7 @@ function setPopup(next: ActivePopup, skipResize = false): void {
   if (next === 'search') {
     popupSlot.appendChild(searchPanel.el);
   } else if (next === 'favorites') {
-    favPanel.render(state.favorites, state.recentHistory || []);
+    favPanel.render(state.favorites, state.recentHistory || [], getPlaylists(), snapshot.item);
     popupSlot.appendChild(favPanel.el);
     void backfillDurations();
   } else if (next === 'queue') {
@@ -260,6 +345,7 @@ function setPopup(next: ActivePopup, skipResize = false): void {
 
 function resetPanelOverlaysSilent(): void {
   dismissConfirm();
+  playlistPopover?.close();
   skinPanel.clearPreview();
   dock.collapseChapters();
   searchPanel.closeOverlays();
@@ -330,6 +416,11 @@ async function backfillDurations(): Promise<void> {
   state.favorites.forEach((t) => {
     if (!t.duration && !t.singleEpisode && resolveTrackSource(t) !== 'local') missing.add(t.videoId);
   });
+  getPlaylists().forEach((pl) => {
+    pl.items.forEach((t) => {
+      if (!t.duration && !t.singleEpisode && resolveTrackSource(t) !== 'local') missing.add(t.videoId);
+    });
+  });
   (state.recentHistory || []).forEach((t) => {
     if (!t.duration && !t.singleEpisode && resolveTrackSource(t) !== 'local') missing.add(t.videoId);
   });
@@ -347,6 +438,11 @@ async function backfillDurations(): Promise<void> {
       });
       state.favorites.forEach((t) => {
         if (t.videoId === id && !t.singleEpisode) t.duration = dur;
+      });
+      getPlaylists().forEach((pl) => {
+        pl.items.forEach((t) => {
+          if (t.videoId === id && !t.singleEpisode) t.duration = dur;
+        });
       });
       (state.recentHistory || []).forEach((t) => {
         if (t.videoId === id && !t.singleEpisode) t.duration = dur;
@@ -447,6 +543,9 @@ async function bootstrap(): Promise<void> {
         return;
       }
       toggleFavoriteItem(snapshot.item);
+    },
+    onOpenPlaylistPicker: (item, anchorEl) => {
+      playlistPopover.open(item, anchorEl);
     },
     onToggleEpisodes: () => togglePopup('episodes'),
     onLayoutChanged: scheduleResize,
@@ -691,6 +790,30 @@ async function bootstrap(): Promise<void> {
       void emit('player:play-podcast-episode', { item, feedEpisodes, chapters });
       refreshAllViews();
     },
+    onAddManyToQueue: (items) => addManyToQueue(items),
+    getPodcastPlayedIds: getPodcastPlayedSet,
+    onTogglePodcastPlayed: (videoId, played) => {
+      void ipc
+        .markPodcastEpisodePlayed(videoId, played)
+        .then((ids) => {
+          state.podcastPlayedIds = ids;
+          searchPanel.syncPodcastPlayed();
+          showToast(played ? '已标为已听' : '已标为未听', 'info');
+        })
+        .catch((e) => showToast(`更新已听状态失败：${String(e)}`, 'error'));
+    },
+    onMarkPodcastsPlayed: (videoIds) => {
+      if (!videoIds.length) return;
+      const merged = [...videoIds, ...(state.podcastPlayedIds || [])];
+      void ipc
+        .savePodcastPlayedIds(merged)
+        .then((ids) => {
+          state.podcastPlayedIds = ids;
+          searchPanel.syncPodcastPlayed();
+          showToast(`已将 ${videoIds.length} 条单集标为已听`, 'success');
+        })
+        .catch((e) => showToast(`批量标记失败：${String(e)}`, 'error'));
+    },
     onLayoutChanged: scheduleResize,
   });
 
@@ -780,6 +903,17 @@ async function bootstrap(): Promise<void> {
     isEpisodeFav,
   });
 
+  playlistPopover = new PlaylistPopover({
+    getPlaylists,
+    onToggleTrack: (playlistId, track) => toggleTrackInCustomPlaylist(playlistId, track),
+    onCreateAndAdd: (name, track) => {
+      const created = createPlaylist(name, 'cyan');
+      if (!created) return;
+      const { playlists } = toggleTrackInPlaylist(getPlaylists(), created.id, track);
+      persistPlaylists(playlists);
+    },
+  });
+
   favPanel = new FavoritesPanel({
     onClose: () => setPopup('none'),
     onPlay: (item) => playAndPromote(item),
@@ -830,6 +964,98 @@ async function bootstrap(): Promise<void> {
       syncListsToPet();
       refreshAllViews();
       scheduleResize();
+    },
+    onCreatePlaylist: createPlaylist,
+    onUpdatePlaylist: (id, name, color) => {
+      const nowSec = Math.floor(Date.now() / 1000);
+      const next = getPlaylists().map((p) =>
+        p.id === id ? { ...p, name: name.trim().slice(0, 24), color, updatedAt: nowSec } : p
+      );
+      persistPlaylists(next);
+      showToast(`已更新歌单「${name.trim()}」`, 'success');
+    },
+    onDeletePlaylist: async (playlist) => {
+      const ok = await showConfirm({
+        title: '删除歌单',
+        message: `确定删除歌单「${playlist.name}」吗？不会删除默认收藏中的曲目。`,
+        confirmText: '删除',
+      });
+      if (!ok) return;
+      const next = getPlaylists().filter((p) => p.id !== playlist.id);
+      persistPlaylists(next);
+      scheduleResize();
+      showToast(`已删除歌单「${playlist.name}」`, 'info');
+    },
+    onClearPlaylist: async (playlist) => {
+      if (!playlist.items.length) return;
+      const ok = await showConfirm({
+        title: '清空歌单',
+        message: `确定清空歌单「${playlist.name}」中的 ${playlist.items.length} 首曲目吗？`,
+        confirmText: '清空',
+      });
+      if (!ok) return;
+      const nowSec = Math.floor(Date.now() / 1000);
+      const next = getPlaylists().map((p) =>
+        p.id === playlist.id ? { ...p, items: [], updatedAt: nowSec } : p
+      );
+      favPanel.resetFilter();
+      persistPlaylists(next);
+      scheduleResize();
+      showToast(`已清空歌单「${playlist.name}」`, 'info');
+    },
+    onRemoveFromPlaylist: (playlistId, item) => {
+      const key = trackIdentityKey(item);
+      const target = getPlaylists().find((p) => p.id === playlistId);
+      if (!target) return;
+      const nowSec = Math.floor(Date.now() / 1000);
+      const next = getPlaylists().map((p) =>
+        p.id === playlistId
+          ? { ...p, items: p.items.filter((x) => trackIdentityKey(x) !== key), updatedAt: nowSec }
+          : p
+      );
+      persistPlaylists(next);
+      scheduleResize();
+      showToast(`已从「${target.name}」移除`, 'info');
+    },
+    onToggleTrackInPlaylist: (playlistId, item) => toggleTrackInCustomPlaylist(playlistId, item),
+    onPlayPlaylist: (items, label) => {
+      if (!items.length) return;
+      state.queue = items.map((x) => ({ ...x }));
+      state.qIndex = 0;
+      void ipc.saveQueue(state.queue, state.qIndex);
+      syncListsToPet();
+      void emit('player:play-track', { item: state.queue[0] });
+      refreshAllViews();
+      showToast(`已用「${label}」替换队列 (${items.length} 首)`, 'success');
+    },
+    onAppendPlaylist: (items, label) => {
+      if (!items.length) return;
+      addManyToQueue(items);
+      void label;
+    },
+    onImportPlaylist: () => {
+      void ipc
+        .importPlaylistFile()
+        .then((imported) => {
+          if (!imported) return;
+          state.playlists = [...getPlaylists(), imported];
+          favPanel.selectPlaylist(imported.id);
+          refreshAllViews();
+          scheduleResize();
+          showToast(`已导入歌单「${imported.name}」（${imported.items.length} 首）`, 'success');
+        })
+        .catch((e) => showToast(`导入歌单失败：${String(e)}`, 'error'));
+    },
+    onExportPlaylist: (playlist) => {
+      void ipc
+        .exportPlaylistFile(playlist.id)
+        .then((saved) => {
+          if (saved) showToast(`已导出歌单「${playlist.name}」`, 'success');
+        })
+        .catch((e) => showToast(`导出歌单失败：${String(e)}`, 'error'));
+    },
+    onOpenPlaylistPicker: (item, anchorEl) => {
+      playlistPopover.open(item, anchorEl);
     },
     getRowState: getTrackRowState,
     isFav,
@@ -924,6 +1150,12 @@ async function bootstrap(): Promise<void> {
       state.recentHistory = ev.payload.recentHistory;
     }
     refreshAllViews();
+  });
+  await listen<string[]>('podcast:played-updated', (ev) => {
+    if (Array.isArray(ev.payload)) {
+      state.podcastPlayedIds = ev.payload;
+      searchPanel.syncPodcastPlayed();
+    }
   });
   await listen<string>('theme:changed', (ev) => {
     state.settings.theme = ev.payload;

@@ -20,6 +20,7 @@ import {
   type TrayIconId,
 } from './types/models';
 import { fmtTime, resolveTrackSource, trackIdentityKey } from './utils/format';
+import { shouldAutoMarkPodcastPlayed } from './utils/playlist-podcast';
 
 let state: PersistedState = createDefaultPersistedState();
 let engine: DualAudioEngine | null = null;
@@ -75,6 +76,22 @@ let episodeShuffleKey = '';
 let episodePlayedIndices = new Set<number>();
 let lastRecordedHistoryKey = '';
 let podcastEpisodeMetaMap = new Map<string, { audioUrl: string; feedUrl: string; chapters: Chapter[] }>();
+let activePodcastEpisodeId = '';
+const autoMarkedPlayedIds = new Set<string>();
+
+function maybeMarkCurrentPodcastPlayed(videoId: string): void {
+  const id = (videoId || '').trim();
+  if (!id || autoMarkedPlayedIds.has(id)) return;
+  if ((state.podcastPlayedIds || []).includes(id)) {
+    autoMarkedPlayedIds.add(id);
+    return;
+  }
+  autoMarkedPlayedIds.add(id);
+  state.podcastPlayedIds = [id, ...(state.podcastPlayedIds || [])];
+  void ipc.markPodcastEpisodePlayed(id, true).catch(() => {
+    autoMarkedPlayedIds.delete(id);
+  });
+}
 
 const EPISODE_PROGRESS_MIN_DURATION_SEC = 600;
 const RECENT_HISTORY_LIMIT = 80;
@@ -1173,6 +1190,13 @@ async function bootstrap(): Promise<void> {
       }
       pushSnapshot(false);
       const now = Date.now();
+      if (
+        currentItem &&
+        (resolveTrackSource(currentItem) === 'podcast' || activePodcastEpisodeId === currentItem.videoId) &&
+        shouldAutoMarkPodcastPlayed(cur, currentDuration)
+      ) {
+        maybeMarkCurrentPodcastPlayed(currentItem.videoId);
+      }
       if (currentItem && currentStatus === 'playing' && now - lastProgressSavedAt > 15000) {
         lastProgressSavedAt = now;
         saveCurrentPlaybackPosition();
@@ -1244,6 +1268,12 @@ async function bootstrap(): Promise<void> {
     },
     onEnded: () => {
       if (currentItem) {
+        if (
+          resolveTrackSource(currentItem) === 'podcast' ||
+          activePodcastEpisodeId === currentItem.videoId
+        ) {
+          maybeMarkCurrentPodcastPlayed(currentItem.videoId);
+        }
         if (isCollectionActive()) {
           clearEpisodeProgressFor(activeEpisodeVideoId || currentItem.videoId, activeEpisodePage);
         } else {
@@ -1272,6 +1302,8 @@ async function bootstrap(): Promise<void> {
   // 监听来自面板 / 托盘 / SMTC 的指令
   await listen<{ item: Track }>('player:play-track', (ev) => {
     podcastEpisodeMetaMap.clear();
+    activePodcastEpisodeId =
+      resolveTrackSource(ev.payload.item) === 'podcast' ? ev.payload.item.videoId : '';
     void startPlayTrack(ev.payload.item);
   });
   await listen<{
@@ -1282,6 +1314,7 @@ async function bootstrap(): Promise<void> {
     const { item, feedEpisodes = [], chapters = [] } = ev.payload;
     if (!item?.videoId) return;
     podcastEpisodeMetaMap.clear();
+    activePodcastEpisodeId = item.videoId;
     for (const fe of feedEpisodes) {
       if (fe.audioUrl) {
         podcastEpisodeMetaMap.set(fe.videoId, {
@@ -1415,6 +1448,15 @@ async function bootstrap(): Promise<void> {
     state.favorites = ev.payload.favorites;
     if (Array.isArray(ev.payload.recentHistory)) {
       state.recentHistory = ev.payload.recentHistory;
+    }
+  });
+  await listen<string[]>('podcast:played-updated', (ev) => {
+    if (Array.isArray(ev.payload)) {
+      state.podcastPlayedIds = ev.payload;
+      autoMarkedPlayedIds.clear();
+      for (const id of ev.payload) {
+        autoMarkedPlayedIds.add(id);
+      }
     }
   });
   await listen<PersistedState>('state:reloaded', (ev) => {

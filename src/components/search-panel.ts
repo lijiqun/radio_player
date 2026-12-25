@@ -82,6 +82,10 @@ export interface SearchPanelHandlers {
     feedEpisodes: Array<Track & { durationSecs?: number; chapters?: import('../types/models').Chapter[] }>,
     chapters: import('../types/models').Chapter[]
   ) => void;
+  onAddManyToQueue: (items: Track[]) => void;
+  getPodcastPlayedIds: () => Set<string>;
+  onTogglePodcastPlayed: (videoId: string, played: boolean) => void;
+  onMarkPodcastsPlayed: (videoIds: string[]) => void;
   onLayoutChanged: () => void;
 }
 
@@ -290,7 +294,11 @@ export class SearchPanel {
       onPlayEpisode: (item, feedEpisodes, chapters) =>
         this.handlers.onPlayPodcastEpisode(item, feedEpisodes, chapters),
       onAddToQueue: (item) => this.handlers.onAddToQueue(item),
+      onAddManyToQueue: (items) => this.handlers.onAddManyToQueue(items),
       getRowState: (vid) => this.handlers.getRowState(vid),
+      getPlayedIds: () => this.handlers.getPodcastPlayedIds(),
+      onToggleEpisodePlayed: (vid, played) => this.handlers.onTogglePodcastPlayed(vid, played),
+      onMarkEpisodesPlayed: (vids) => this.handlers.onMarkPodcastsPlayed(vids),
       onLayoutChanged: () => this.handlers.onLayoutChanged(),
     });
     this.podcastPaneEl.appendChild(this.podcastPane.el);
@@ -1276,6 +1284,12 @@ export class SearchPanel {
       this.renderLocalLibrary();
     } else if (this.handlers.getSource() === 'podcast') {
       this.podcastPane.syncRowStates();
+    }
+  }
+
+  syncPodcastPlayed(): void {
+    if (this.handlers.getSource() === 'podcast') {
+      this.podcastPane.syncPlayedStates();
     }
   }
 

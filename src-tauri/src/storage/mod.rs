@@ -1,6 +1,12 @@
-use crate::models::{AppSettings, CollectionProgress, LastSession, PersistedState, Track};
+use crate::models::{AppSettings, CollectionProgress, LastSession, PersistedState, Playlist, Track};
+use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
+
+pub const MAX_PLAYLISTS: usize = 30;
+pub const MAX_TRACKS_PER_PLAYLIST: usize = 500;
+pub const MAX_PODCAST_PLAYED_IDS: usize = 5000;
+pub const PLAYLIST_EXPORT_FORMAT: &str = "radio-player-playlist-v1";
 
 pub fn state_file_path(app_data_dir: &Path) -> PathBuf {
     app_data_dir.join("state.json")
@@ -89,6 +95,150 @@ pub fn set_favorites(state: &mut PersistedState, favorites: Vec<Track>) {
         .collect();
 }
 
+pub fn track_identity_key(t: &Track) -> String {
+    let vid = t.video_id.trim();
+    if t.single_episode == Some(true) {
+        format!("{}#p{}", vid, t.page.unwrap_or(1).max(1))
+    } else {
+        vid.to_string()
+    }
+}
+
+pub fn normalize_playlist_color(color: &str) -> String {
+    match color.trim() {
+        "accent" | "amber" | "emerald" | "rose" | "violet" | "cyan" => color.trim().to_string(),
+        _ => "accent".to_string(),
+    }
+}
+
+pub fn sanitize_playlist(mut pl: Playlist) -> Option<Playlist> {
+    let id = pl.id.trim().to_string();
+    let name: String = pl.name.trim().chars().take(24).collect();
+    if id.is_empty() || name.is_empty() {
+        return None;
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut deduped = Vec::new();
+    for t in pl.items {
+        if t.video_id.trim().is_empty() {
+            continue;
+        }
+        let key = track_identity_key(&t);
+        if seen.insert(key) {
+            deduped.push(t);
+            if deduped.len() >= MAX_TRACKS_PER_PLAYLIST {
+                break;
+            }
+        }
+    }
+    pl.id = id;
+    pl.name = name;
+    pl.color = normalize_playlist_color(&pl.color);
+    pl.items = deduped;
+    Some(pl)
+}
+
+pub fn set_playlists(state: &mut PersistedState, playlists: Vec<Playlist>) {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for pl in playlists {
+        if let Some(clean) = sanitize_playlist(pl) {
+            if seen.insert(clean.id.clone()) {
+                out.push(clean);
+                if out.len() >= MAX_PLAYLISTS {
+                    break;
+                }
+            }
+        }
+    }
+    state.playlists = out;
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PlaylistExchangeFile {
+    format: String,
+    name: String,
+    #[serde(default)]
+    color: String,
+    #[serde(default)]
+    items: Vec<Track>,
+}
+
+pub fn serialize_playlist_export(pl: &Playlist) -> Result<String, String> {
+    let payload = PlaylistExchangeFile {
+        format: PLAYLIST_EXPORT_FORMAT.to_string(),
+        name: pl.name.clone(),
+        color: normalize_playlist_color(&pl.color),
+        items: pl.items.clone(),
+    };
+    serde_json::to_string_pretty(&payload).map_err(|e| format!("序列化歌单失败: {}", e))
+}
+
+pub fn parse_playlist_import(
+    json_str: &str,
+    new_id: String,
+    now_ts: u64,
+) -> Result<Playlist, String> {
+    let parsed: PlaylistExchangeFile =
+        serde_json::from_str(json_str).map_err(|e| format!("歌单 JSON 格式无效: {}", e))?;
+    if parsed.name.trim().is_empty() {
+        return Err("歌单 JSON 缺少有效的歌单名称".to_string());
+    }
+    if !parsed.format.is_empty() && parsed.format != PLAYLIST_EXPORT_FORMAT {
+        return Err(format!("不支持的歌单格式: {}", parsed.format));
+    }
+    sanitize_playlist(Playlist {
+        id: new_id,
+        name: parsed.name,
+        color: parsed.color,
+        items: parsed.items,
+        created_at: now_ts,
+        updated_at: now_ts,
+    })
+    .ok_or_else(|| "无法解析导入的歌单数据".to_string())
+}
+
+pub fn set_podcast_played_ids(state: &mut PersistedState, ids: Vec<String>) {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for raw in ids {
+        let id = raw.trim();
+        if id.is_empty() {
+            continue;
+        }
+        if seen.insert(id.to_string()) {
+            out.push(id.to_string());
+            if out.len() >= MAX_PODCAST_PLAYED_IDS {
+                break;
+            }
+        }
+    }
+    state.podcast_played_ids = out;
+}
+
+pub fn mark_podcast_played(state: &mut PersistedState, video_id: &str, played: bool) -> bool {
+    let id = video_id.trim();
+    if id.is_empty() {
+        return false;
+    }
+    if played {
+        if state.podcast_played_ids.first().map(|s| s.as_str()) == Some(id) {
+            return false;
+        }
+        state.podcast_played_ids.retain(|x| x != id);
+        state.podcast_played_ids.insert(0, id.to_string());
+        if state.podcast_played_ids.len() > MAX_PODCAST_PLAYED_IDS {
+            state.podcast_played_ids.truncate(MAX_PODCAST_PLAYED_IDS);
+        }
+        true
+    } else {
+        let before = state.podcast_played_ids.len();
+        state.podcast_played_ids.retain(|x| x != id);
+        state.podcast_played_ids.len() != before
+    }
+}
+
 pub const RECENT_HISTORY_LIMIT: usize = 80;
 
 pub fn set_recent_history(state: &mut PersistedState, history: Vec<Track>) {
@@ -163,6 +313,13 @@ pub fn repair_persisted_state(state: &mut PersistedState) -> bool {
             dirty = true;
         }
     }
+    for pl in &mut state.playlists {
+        for t in &mut pl.items {
+            if crate::sources::podcast::repair_track(t) {
+                dirty = true;
+            }
+        }
+    }
     for t in &mut state.recent_history {
         if crate::sources::podcast::repair_track(t) {
             dirty = true;
@@ -200,6 +357,14 @@ pub fn apply_duration_to_lists(state: &mut PersistedState, video_id: &str, durat
         if t.video_id == video_id && t.single_episode != Some(true) && t.duration != duration {
             t.duration = duration.to_string();
             dirty = true;
+        }
+    }
+    for pl in &mut state.playlists {
+        for t in &mut pl.items {
+            if t.video_id == video_id && t.single_episode != Some(true) && t.duration != duration {
+                t.duration = duration.to_string();
+                dirty = true;
+            }
         }
     }
     for t in &mut state.recent_history {
@@ -481,5 +646,149 @@ mod tests {
         assert_eq!(st.favorites[1].duration, "04:20");
         assert_eq!(st.recent_history[0].duration, "04:20");
         assert_eq!(st.recent_history[1].duration, "2:30:00");
+    }
+
+    #[test]
+    fn playlists_dedup_single_episode_limits_and_legacy_compat() {
+        let legacy_json = r#"{"settings":{"theme":"dark"},"favorites":[]}"#;
+        let parsed: PersistedState = serde_json::from_str(legacy_json).expect("legacy json");
+        assert!(parsed.playlists.is_empty());
+        assert!(parsed.podcast_played_ids.is_empty());
+
+        let base = Track {
+            video_id: "BV1multi00001".to_string(),
+            title: "合集全集".to_string(),
+            channel: "UP".to_string(),
+            duration: String::new(),
+            vc: 0,
+            pub_text: String::new(),
+            source: "bilibili".to_string(),
+            thumb: String::new(),
+            page: None,
+            single_episode: None,
+            local_path: None,
+            local_folder: None,
+            audio_url: None,
+            feed_url: None,
+        };
+        let ep3 = Track {
+            title: "第3P".to_string(),
+            page: Some(3),
+            single_episode: Some(true),
+            ..base.clone()
+        };
+        let ep3_dup = Track {
+            title: "第3P 重复".to_string(),
+            ..ep3.clone()
+        };
+
+        let mut st = PersistedState::default();
+        set_playlists(
+            &mut st,
+            vec![
+                Playlist {
+                    id: "pl:1".to_string(),
+                    name: "  写代码 BGM  ".to_string(),
+                    color: "unknown-color".to_string(),
+                    items: vec![base.clone(), ep3.clone(), ep3_dup],
+                    created_at: 100,
+                    updated_at: 100,
+                },
+                Playlist {
+                    id: "pl:1".to_string(),
+                    name: "重复ID".to_string(),
+                    color: "emerald".to_string(),
+                    items: vec![],
+                    created_at: 101,
+                    updated_at: 101,
+                },
+                Playlist {
+                    id: " ".to_string(),
+                    name: "空ID".to_string(),
+                    color: "cyan".to_string(),
+                    items: vec![],
+                    created_at: 102,
+                    updated_at: 102,
+                },
+            ],
+        );
+        assert_eq!(st.playlists.len(), 1);
+        assert_eq!(st.playlists[0].name, "写代码 BGM");
+        assert_eq!(st.playlists[0].color, "accent");
+        assert_eq!(st.playlists[0].items.len(), 2);
+
+        assert!(apply_duration_to_lists(&mut st, "BV1multi00001", "1:10:00"));
+        assert_eq!(st.playlists[0].items[0].duration, "1:10:00");
+        assert_eq!(st.playlists[0].items[1].duration, "");
+
+        let mut many = Vec::new();
+        for i in 0..(MAX_PLAYLISTS + 5) {
+            many.push(Playlist {
+                id: format!("pl:{}", i),
+                name: format!("歌单{}", i),
+                color: "cyan".to_string(),
+                items: vec![],
+                created_at: i as u64,
+                updated_at: i as u64,
+            });
+        }
+        set_playlists(&mut st, many);
+        assert_eq!(st.playlists.len(), MAX_PLAYLISTS);
+    }
+
+    #[test]
+    fn playlist_export_import_roundtrip_and_dedup() {
+        let track = Track {
+            video_id: "yt123456789".to_string(),
+            title: "Lo-Fi".to_string(),
+            channel: "Lofi".to_string(),
+            duration: "3:20".to_string(),
+            vc: 10,
+            pub_text: String::new(),
+            source: "youtube".to_string(),
+            thumb: String::new(),
+            page: None,
+            single_episode: None,
+            local_path: None,
+            local_folder: None,
+            audio_url: None,
+            feed_url: None,
+        };
+        let pl = Playlist {
+            id: "pl:orig".to_string(),
+            name: "深夜电台".to_string(),
+            color: "violet".to_string(),
+            items: vec![track.clone(), track],
+            created_at: 1,
+            updated_at: 2,
+        };
+        let json = serialize_playlist_export(&pl).unwrap();
+        let imported = parse_playlist_import(&json, "pl:new".to_string(), 999).unwrap();
+        assert_eq!(imported.id, "pl:new");
+        assert_eq!(imported.name, "深夜电台");
+        assert_eq!(imported.color, "violet");
+        assert_eq!(imported.items.len(), 1);
+        assert_eq!(imported.created_at, 999);
+        assert!(parse_playlist_import(r#"{"format":"bad","name":"x"}"#, "pl:bad".to_string(), 1).is_err());
+    }
+
+    #[test]
+    fn podcast_played_ids_mark_unmark_dedup_and_cap() {
+        let mut st = PersistedState::default();
+        assert!(mark_podcast_played(&mut st, "pod:ep1", true));
+        assert!(!mark_podcast_played(&mut st, "pod:ep1", true));
+        assert!(mark_podcast_played(&mut st, "pod:ep2", true));
+        assert_eq!(st.podcast_played_ids, vec!["pod:ep2", "pod:ep1"]);
+        assert!(mark_podcast_played(&mut st, "pod:ep1", true));
+        assert_eq!(st.podcast_played_ids, vec!["pod:ep1", "pod:ep2"]);
+        assert!(mark_podcast_played(&mut st, "pod:ep1", false));
+        assert!(!mark_podcast_played(&mut st, "pod:ep1", false));
+        assert_eq!(st.podcast_played_ids, vec!["pod:ep2"]);
+
+        let many: Vec<String> = (0..(MAX_PODCAST_PLAYED_IDS + 20))
+            .map(|i| format!("pod:{}", i))
+            .collect();
+        set_podcast_played_ids(&mut st, many);
+        assert_eq!(st.podcast_played_ids.len(), MAX_PODCAST_PLAYED_IDS);
     }
 }

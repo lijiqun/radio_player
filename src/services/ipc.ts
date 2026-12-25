@@ -10,6 +10,7 @@ import type {
   OpmlCandidate,
   PersistedState,
   PlaybackSnapshot,
+  Playlist,
   PodcastEpisodeItem,
   PodcastOverview,
   PodcastRefreshResult,
@@ -46,6 +47,11 @@ export const ipc = {
   saveQueue: (queue: Track[], qIndex: number) =>
     invoke<void>('save_queue', { queue, qIndex }),
   saveFavorites: (favorites: Track[]) => invoke<void>('save_favorites', { favorites }),
+  savePlaylists: (playlists: Playlist[]) =>
+    invoke<Playlist[]>('save_playlists', { playlists }),
+  exportPlaylistFile: (playlistId: string) =>
+    invoke<boolean>('export_playlist_file', { playlistId }),
+  importPlaylistFile: () => invoke<Playlist | null>('import_playlist_file'),
   saveRecentHistory: (history: Track[]) => invoke<void>('save_recent_history', { history }),
   saveProgress: (videoId: string, seconds: number) =>
     invoke<void>('save_progress', { videoId, seconds: Math.round(seconds) }),
@@ -102,6 +108,10 @@ export const ipc = {
   clearPodcastFeeds: () => invoke<PodcastOverview>('clear_podcast_feeds'),
   markPodcastFeedRead: (feedId: string) =>
     invoke<PodcastOverview>('mark_podcast_feed_read', { feedId }),
+  savePodcastPlayedIds: (ids: string[]) =>
+    invoke<string[]>('save_podcast_played_ids', { ids }),
+  markPodcastEpisodePlayed: (videoId: string, played: boolean) =>
+    invoke<string[]>('mark_podcast_episode_played', { videoId, played }),
   removePodcastFeed: (feedId: string) =>
     invoke<PodcastOverview>('remove_podcast_feed', { feedId }),
   pickOpmlFile: () => invoke<OpmlCandidate[]>('pick_opml_file'),

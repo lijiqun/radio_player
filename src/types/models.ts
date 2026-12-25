@@ -189,14 +189,27 @@ export interface AppSettings {
   enablePetEasterEggs?: boolean;
 }
 
+export type PlaylistColor = 'accent' | 'amber' | 'emerald' | 'rose' | 'violet' | 'cyan';
+
+export interface Playlist {
+  id: string;
+  name: string;
+  color: PlaylistColor | string;
+  items: Track[];
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface PersistedState {
   settings: AppSettings;
   queue: Track[];
   qIndex: number;
   favorites: Track[];
+  playlists?: Playlist[];
   recentHistory: Track[];
   localLibrary: Track[];
   podcastFeeds?: PodcastFeed[];
+  podcastPlayedIds?: string[];
   progressMap: Record<string, number>;
   collectionProgress: Record<string, CollectionProgress>;
   searchHistory: string[];
@@ -272,9 +285,11 @@ export function createDefaultPersistedState(): PersistedState {
     queue: [],
     qIndex: -1,
     favorites: [],
+    playlists: [],
     recentHistory: [],
     localLibrary: [],
     podcastFeeds: [],
+    podcastPlayedIds: [],
     progressMap: {},
     collectionProgress: {},
     searchHistory: [],

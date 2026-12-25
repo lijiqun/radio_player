@@ -353,6 +353,21 @@ impl Default for AppSettings {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Playlist {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub color: String,
+    #[serde(default)]
+    pub items: Vec<Track>,
+    #[serde(default)]
+    pub created_at: u64,
+    #[serde(default)]
+    pub updated_at: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PersistedState {
@@ -365,11 +380,15 @@ pub struct PersistedState {
     #[serde(default)]
     pub favorites: Vec<Track>,
     #[serde(default)]
+    pub playlists: Vec<Playlist>,
+    #[serde(default)]
     pub recent_history: Vec<Track>,
     #[serde(default)]
     pub local_library: Vec<Track>,
     #[serde(default)]
     pub podcast_feeds: Vec<PodcastFeed>,
+    #[serde(default)]
+    pub podcast_played_ids: Vec<String>,
     #[serde(default)]
     pub progress_map: HashMap<String, u64>,
     #[serde(default)]
@@ -391,9 +410,11 @@ impl Default for PersistedState {
             queue: Vec::new(),
             q_index: -1,
             favorites: Vec::new(),
+            playlists: Vec::new(),
             recent_history: Vec::new(),
             local_library: Vec::new(),
             podcast_feeds: Vec::new(),
+            podcast_played_ids: Vec::new(),
             progress_map: HashMap::new(),
             collection_progress: HashMap::new(),
             search_history: Vec::new(),

@@ -826,6 +826,143 @@ pub async fn save_favorites(state: State<'_, AppState>, favorites: Vec<Track>) -
 }
 
 #[tauri::command]
+pub async fn save_playlists(
+    state: State<'_, AppState>,
+    playlists: Vec<crate::models::Playlist>,
+) -> Result<Vec<crate::models::Playlist>, String> {
+    let mut guard = state.persisted.lock().await;
+    storage::set_playlists(&mut guard, playlists);
+    storage::save_state_atomic(&state.state_path, &guard)?;
+    Ok(guard.playlists.clone())
+}
+
+#[tauri::command]
+pub async fn export_playlist_file(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    playlist_id: String,
+) -> Result<bool, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let pl = {
+        let guard = state.persisted.lock().await;
+        guard
+            .playlists
+            .iter()
+            .find(|p| p.id == playlist_id.trim())
+            .cloned()
+            .ok_or_else(|| "未找到要导出的歌单".to_string())?
+    };
+    let json = storage::serialize_playlist_export(&pl)?;
+    let safe_name: String = pl
+        .name
+        .chars()
+        .map(|c| match c {
+            '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            _ => c,
+        })
+        .collect::<String>()
+        .trim()
+        .trim_matches('.')
+        .to_string();
+    let filename = if safe_name.is_empty() {
+        "playlist.json".to_string()
+    } else {
+        format!("{}.json", safe_name)
+    };
+    let _guard = PanelBlurGuard::new(app.clone(), &state);
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("导出歌单 JSON")
+        .add_filter("JSON", &["json"])
+        .set_file_name(&filename)
+        .save_file(move |file| {
+            let _ = tx.send(file);
+        });
+    let Some(picked) = rx.await.ok().flatten() else {
+        return Ok(false);
+    };
+    let path = picked
+        .into_path()
+        .map_err(|_| "无法获取保存路径".to_string())?;
+    std::fs::write(&path, json).map_err(|e| format!("写入歌单文件失败: {}", e))?;
+    Ok(true)
+}
+
+#[tauri::command]
+pub async fn import_playlist_file(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<crate::models::Playlist>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let _guard = PanelBlurGuard::new(app.clone(), &state);
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("导入歌单 JSON")
+        .add_filter("JSON", &["json"])
+        .pick_file(move |file| {
+            let _ = tx.send(file);
+        });
+    let Some(picked) = rx.await.ok().flatten() else {
+        return Ok(None);
+    };
+    let path = picked
+        .into_path()
+        .map_err(|_| "无法读取所选文件路径".to_string())?;
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("读取歌单文件失败: {}", e))?;
+    let now_ms = window::now_ms();
+    let new_id = format!("pl:{}", now_ms);
+    let pl = storage::parse_playlist_import(&text, new_id, now_ms / 1000)?;
+    let mut guard = state.persisted.lock().await;
+    if guard.playlists.len() >= storage::MAX_PLAYLISTS {
+        return Err(format!("最多支持 {} 个自定义歌单", storage::MAX_PLAYLISTS));
+    }
+    let mut next = guard.playlists.clone();
+    next.push(pl.clone());
+    storage::set_playlists(&mut guard, next);
+    storage::save_state_atomic(&state.state_path, &guard)?;
+    Ok(Some(pl))
+}
+
+#[tauri::command]
+pub async fn save_podcast_played_ids(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+) -> Result<Vec<String>, String> {
+    let updated = {
+        let mut guard = state.persisted.lock().await;
+        storage::set_podcast_played_ids(&mut guard, ids);
+        storage::save_state_atomic(&state.state_path, &guard)?;
+        guard.podcast_played_ids.clone()
+    };
+    let _ = app.emit("podcast:played-updated", &updated);
+    Ok(updated)
+}
+
+#[tauri::command]
+pub async fn mark_podcast_episode_played(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    video_id: String,
+    played: bool,
+) -> Result<Vec<String>, String> {
+    let (changed, updated) = {
+        let mut guard = state.persisted.lock().await;
+        let ch = storage::mark_podcast_played(&mut guard, &video_id, played);
+        if ch {
+            storage::save_state_atomic(&state.state_path, &guard)?;
+        }
+        (ch, guard.podcast_played_ids.clone())
+    };
+    if changed {
+        let _ = app.emit("podcast:played-updated", &updated);
+    }
+    Ok(updated)
+}
+
+#[tauri::command]
 pub async fn save_recent_history(
     state: State<'_, AppState>,
     history: Vec<Track>,
@@ -1585,6 +1722,8 @@ fn build_podcast_overview(
         recent.extend(list.iter().cloned());
     }
     recent.sort_by(|a, b| b.pub_ts.cmp(&a.pub_ts));
+    let mut seen = std::collections::HashSet::new();
+    recent.retain(|ep| seen.insert(ep.video_id.clone()));
     recent.truncate(crate::sources::podcast::RECENT_TIMELINE_LIMIT);
     let mut sorted_feeds = feeds.to_vec();
     crate::sources::podcast::sort_podcast_feeds(&mut sorted_feeds);

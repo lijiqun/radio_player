@@ -42,7 +42,7 @@ fn get_pooled_podcast_client(proxy: Option<&str>) -> Result<reqwest::Client, Str
 
 pub const MAX_EPISODES_PER_FEED: usize = 100;
 pub const MAX_CACHED_EPISODES_PER_FEED: usize = 2000;
-pub const RECENT_TIMELINE_LIMIT: usize = 50;
+pub const RECENT_TIMELINE_LIMIT: usize = 200;
 pub const REFRESH_COOLDOWN_SECS: u64 = 1800;
 
 static RE_YT_ID: Lazy<Regex> = Lazy::new(|| {
