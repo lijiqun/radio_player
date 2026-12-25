@@ -1,4 +1,12 @@
-import type { ArtistSort, MediaSource, ProxyMode, RowState, SearchSort, Track } from '../types/models';
+import type {
+  ArtistSort,
+  MediaSource,
+  ProxyMode,
+  RowState,
+  SearchSort,
+  SimilarResponse,
+  Track,
+} from '../types/models';
 import { extractDirectMedia, fmtCount, parseAge, trackThumbUrl } from '../utils/format';
 import {
   ICON_FILE_AUDIO,
@@ -83,6 +91,7 @@ export class SearchPanel {
   private qClearBtn: HTMLButtonElement;
   private goBtn: HTMLButtonElement;
   private sugEl: HTMLElement;
+  private similarBarEl: HTMLElement;
   private sortBarEl: HTMLElement;
   private sortSegEl: HTMLElement;
   private sortCtxEl: HTMLElement;
@@ -118,6 +127,11 @@ export class SearchPanel {
   private artistMode = false;
   private artistAuthor = '';
   private artistReqSeq = 0;
+  private similarMode = false;
+  private similarSeedTitle = '';
+  private similarTags: string[] = [];
+  private similarFilteredKnown = 0;
+  private similarReqSeq = 0;
   private searchSort: SearchSort = 'rel';
   private hasMore = false;
   private busyMore = false;
@@ -152,6 +166,7 @@ export class SearchPanel {
         </div>
         <div class="rp-sugwrap"></div>
       </div>
+      <div class="rp-similar-bar" style="display:none"></div>
       <div class="rp-sortbar">
         <div class="rp-sort-seg"></div>
         <span class="rp-sort-ctx"></span>
@@ -253,6 +268,7 @@ export class SearchPanel {
     this.qClearBtn = this.el.querySelector('.rp-qclear')!;
     this.goBtn = this.el.querySelector('.rp-go')!;
     this.sugEl = this.el.querySelector('.rp-sugwrap')!;
+    this.similarBarEl = this.el.querySelector('.rp-similar-bar')!;
     this.sortBarEl = this.el.querySelector('.rp-sortbar')!;
     this.sortSegEl = this.el.querySelector('.rp-sort-seg')!;
     this.sortCtxEl = this.el.querySelector('.rp-sort-ctx')!;
@@ -300,6 +316,11 @@ export class SearchPanel {
 
     this.el.dataset.sourceMode = src;
     (this.el.querySelector('.rp-searchwrap') as HTMLElement).style.display = isRemote ? '' : 'none';
+    if (!isRemote || !this.similarMode || !this.similarTags.length) {
+      this.similarBarEl.style.display = 'none';
+    } else {
+      this.similarBarEl.style.display = 'flex';
+    }
     this.sortBarEl.style.display = isRemote ? '' : 'none';
     this.listEl.style.display = isRemote ? '' : 'none';
     this.localToolbarEl.style.display = isLocal ? 'flex' : 'none';
@@ -328,6 +349,7 @@ export class SearchPanel {
         if (!next || next === this.handlers.getSource()) return;
         this.artistMode = false;
         this.artistReqSeq++;
+        this.clearSimilarMode();
         this.handlers.onChangeSource(next);
         this.hideSuggest();
         if (this.settingsEl.classList.contains('rp-show')) {
@@ -420,6 +442,7 @@ export class SearchPanel {
       this.qClearBtn.classList.remove('rp-show');
       this.artistMode = false;
       this.artistAuthor = '';
+      this.clearSimilarMode();
       this.searchOriginal = [];
       this.searchRendered = [];
       this.hasMore = false;
@@ -824,9 +847,10 @@ export class SearchPanel {
         this.sortSegEl.appendChild(b);
       });
       this.sortCtxEl.textContent = this.artistAuthor;
+      this.sortCtxEl.title = '';
     } else {
       const opts: Array<{ id: SearchSort; label: string }> = [
-        { id: 'rel', label: '默认' },
+        { id: 'rel', label: this.similarMode ? '猜你喜欢' : '默认' },
         { id: 'hot', label: '热门' },
         { id: 'new', label: '最新' },
       ];
@@ -841,7 +865,16 @@ export class SearchPanel {
         });
         this.sortSegEl.appendChild(b);
       });
-      this.sortCtxEl.textContent = `${this.searchOriginal.length} 条`;
+      if (this.similarMode) {
+        this.sortCtxEl.textContent = `共 ${this.searchOriginal.length} 条`;
+        this.sortCtxEl.title =
+          this.similarFilteredKnown > 0
+            ? `基于「${this.similarSeedTitle}」与本地喜好重排，已自动过滤 ${this.similarFilteredKnown} 首已收藏/已在队列曲目`
+            : `基于「${this.similarSeedTitle}」与本地喜好重排`;
+      } else {
+        this.sortCtxEl.textContent = `${this.searchOriginal.length} 条`;
+        this.sortCtxEl.title = '';
+      }
     }
   }
 
@@ -1257,6 +1290,44 @@ export class SearchPanel {
     }
   }
 
+  private clearSimilarMode(): void {
+    this.similarMode = false;
+    this.similarSeedTitle = '';
+    this.similarTags = [];
+    this.similarFilteredKnown = 0;
+    this.similarReqSeq++;
+    this.similarBarEl.textContent = '';
+    this.similarBarEl.style.display = 'none';
+  }
+
+  private renderSimilarBar(): void {
+    this.similarBarEl.textContent = '';
+    if (!this.similarMode || !this.similarTags.length) {
+      this.similarBarEl.style.display = 'none';
+      return;
+    }
+    const label = document.createElement('span');
+    label.className = 'rp-sim-label';
+    label.textContent = '相似';
+    label.title = `点击任意标签词可继续深挖`;
+    this.similarBarEl.appendChild(label);
+
+    for (const tag of this.similarTags) {
+      const chip = document.createElement('button');
+      chip.className = 'rp-sim-chip';
+      chip.type = 'button';
+      chip.textContent = tag;
+      chip.title = `按「${tag}」继续搜索`;
+      chip.addEventListener('click', () => {
+        this.qEl.value = tag;
+        this.qClearBtn.classList.add('rp-show');
+        void this.doSearch();
+      });
+      this.similarBarEl.appendChild(chip);
+    }
+    this.similarBarEl.style.display = 'flex';
+  }
+
   private async doSearch(): Promise<void> {
     const q = this.qEl.value.trim();
     if (!q) return;
@@ -1274,6 +1345,7 @@ export class SearchPanel {
 
     this.artistMode = false;
     this.artistAuthor = '';
+    this.clearSimilarMode();
     this.searchSort = 'rel';
     this.searchOriginal = [];
     this.searchRendered = [];
@@ -1334,6 +1406,7 @@ export class SearchPanel {
     this.settingsEl.classList.remove('rp-show');
     this.gearBtn.classList.remove('rp-active');
     this.hideSuggest();
+    this.clearSimilarMode();
     this.syncSourceUI();
     this.qEl.value = author;
     this.qClearBtn.classList.add('rp-show');
@@ -1364,6 +1437,57 @@ export class SearchPanel {
         if (reqSeq !== this.artistReqSeq || !this.artistMode) return;
         this.artistMode = false;
         this.listEl.innerHTML = `<div class="rp-status rp-err">获取作者作品失败：${String(e)}</div>`;
+        this.handlers.onLayoutChanged();
+      });
+  }
+
+  showSimilarResults(seedTitle: string, loader: () => Promise<SimilarResponse>): void {
+    this.el.classList.remove('rp-settings-open');
+    this.settingsEl.classList.remove('rp-show');
+    this.gearBtn.classList.remove('rp-active');
+    this.hideSuggest();
+    this.clearSimilarMode();
+    this.artistMode = false;
+    this.artistAuthor = '';
+    this.artistReqSeq++;
+    this.syncSourceUI();
+
+    this.similarMode = true;
+    this.similarSeedTitle = seedTitle;
+    this.searchSort = 'rel';
+    const reqSeq = ++this.similarReqSeq;
+    this.searchOriginal = [];
+    this.searchRendered = [];
+    this.hasMore = false;
+    this.renderSortBar();
+    this.renderSkeleton();
+    this.listEl.scrollTop = 0;
+    this.handlers.onLayoutChanged();
+
+    loader()
+      .then((res) => {
+        if (reqSeq !== this.similarReqSeq || !this.similarMode) return;
+        this.similarTags = res.tags || [];
+        this.similarFilteredKnown = res.filteredKnown || 0;
+        this.renderSimilarBar();
+        if (!res.items.length) {
+          this.searchOriginal = [];
+          this.renderSortBar();
+          this.listEl.innerHTML =
+            res.filteredKnown > 0
+              ? '<div class="rp-status">相关结果均已在你的收藏或队列中，可点上方标签继续探索</div>'
+              : '<div class="rp-status">暂未找到更多相似内容，可点上方标签继续搜索</div>';
+          this.handlers.onLayoutChanged();
+          return;
+        }
+        this.searchOriginal = res.items.slice();
+        this.renderSortBar();
+        this.applySortAndRender();
+      })
+      .catch((e) => {
+        if (reqSeq !== this.similarReqSeq || !this.similarMode) return;
+        this.clearSimilarMode();
+        this.listEl.innerHTML = `<div class="rp-status rp-err">搜相似失败：${String(e)}</div>`;
         this.handlers.onLayoutChanged();
       });
   }

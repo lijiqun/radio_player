@@ -15,6 +15,7 @@ import type {
   PodcastRefreshResult,
   ProxyTestResult,
   SearchResponse,
+  SimilarResponse,
   Track,
   VideoDetail,
 } from '../types/models';
@@ -34,6 +35,8 @@ export const ipc = {
     invoke<VideoDetail>('get_video_detail', { videoId, source: source ?? null }),
   getAuthorVideos: (videoId: string, author: string, preferHot: boolean, source?: MediaSource) =>
     invoke<Track[]>('get_author_videos', { videoId, author, preferHot, source: source ?? null }),
+  getSimilarVideos: (videoId: string, title: string, channel: string, source: MediaSource) =>
+    invoke<SimilarResponse>('get_similar_videos', { videoId, title, channel, source }),
   batchFillDurations: (videoIds: string[]) =>
     invoke<Record<string, string>>('batch_fill_durations', { videoIds }),
 

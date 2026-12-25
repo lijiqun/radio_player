@@ -517,6 +517,168 @@ pub async fn get_author_videos(
     }
 }
 
+async fn search_youtube_readonly(q: &str, proxy: Option<&str>) -> Vec<Track> {
+    let trimmed = q.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    let url = format!(
+        "https://www.youtube.com/results?search_query={}&hl=zh-CN&gl=US",
+        urlencoding::encode(trimmed)
+    );
+    let Ok(html) = fetch_html(&url, proxy).await else {
+        return Vec::new();
+    };
+    let Some(data) = parser::extract_initial_data(&html) else {
+        return Vec::new();
+    };
+    let mut raws = Vec::new();
+    parser::collect_video_renderers(&data, &mut raws, 0);
+    parser::map_video_renders(&raws).into_iter().take(20).collect()
+}
+
+#[tauri::command]
+pub async fn get_similar_videos(
+    state: State<'_, AppState>,
+    video_id: String,
+    title: String,
+    channel: String,
+    source: Option<String>,
+) -> Result<crate::models::SimilarResponse, String> {
+    let vid = video_id.trim().to_string();
+    if vid.is_empty() {
+        return Err("缺少当前曲目 ID".to_string());
+    }
+    let src = if source.as_deref() == Some("bilibili") || crate::bilibili::is_bvid(&vid) {
+        "bilibili"
+    } else if source.as_deref() == Some("podcast") || vid.starts_with("pod:") {
+        return Err("播客暂不支持搜相似，请前往「播客」Tab 浏览订阅".to_string());
+    } else if source.as_deref() == Some("local") || vid.starts_with("local:") {
+        return Err("本地音频暂不支持搜相似".to_string());
+    } else {
+        "youtube"
+    };
+
+    let (proxy, profile, seed_dur_hint) = {
+        let guard = state.persisted.lock().await;
+        let p = resolve_effective_proxy(&guard.settings);
+        let prof = crate::recommend::TasteProfile::from_state(&guard, src);
+        let dur_hint = guard
+            .queue
+            .iter()
+            .chain(guard.favorites.iter())
+            .chain(guard.recent_history.iter())
+            .find(|t| t.video_id == vid && !t.duration.is_empty())
+            .map(|t| crate::recommend::parse_duration_to_secs(&t.duration))
+            .unwrap_or(0);
+        (p, prof, dur_hint)
+    };
+
+    let mut candidates: Vec<crate::recommend::SimilarCandidate> = Vec::new();
+    let mut official_tags: Vec<String> = Vec::new();
+    let mut seed_duration_secs = seed_dur_hint;
+    let seed_title = if title.trim().is_empty() {
+        channel.trim().to_string()
+    } else {
+        title.trim().to_string()
+    };
+
+    if src == "bilibili" {
+        let cookie = crate::bilibili::get_cookie_header(&state.bili_session, proxy.as_deref()).await;
+        let (rel_res, tags) = tokio::join!(
+            crate::bilibili::get_related_videos(&vid, &cookie, proxy.as_deref()),
+            crate::bilibili::get_video_tags(&vid, &cookie, proxy.as_deref())
+        );
+        official_tags = tags;
+        if let Ok(rel_list) = rel_res {
+            for (rank, track) in rel_list.into_iter().enumerate() {
+                candidates.push(crate::recommend::SimilarCandidate {
+                    track,
+                    origin: crate::recommend::CandidateOrigin::OfficialRelated,
+                    origin_rank: rank,
+                });
+            }
+        }
+        let expand_q = crate::recommend::build_expansion_query(&official_tags, &seed_title);
+        if !expand_q.is_empty() {
+            if let Ok((searched, _)) = crate::bilibili::search_videos(
+                &state.bili_session,
+                &expand_q,
+                1,
+                None,
+                proxy.as_deref(),
+            )
+            .await
+            {
+                for (rank, track) in searched.into_iter().take(20).enumerate() {
+                    candidates.push(crate::recommend::SimilarCandidate {
+                        track,
+                        origin: crate::recommend::CandidateOrigin::KeywordSearch,
+                        origin_rank: rank,
+                    });
+                }
+            }
+        }
+    } else {
+        let watch_url = format!(
+            "https://www.youtube.com/watch?v={}&hl=zh-CN",
+            urlencoding::encode(&vid)
+        );
+        if let Ok(html) = fetch_html(&watch_url, proxy.as_deref()).await {
+            if seed_duration_secs == 0 {
+                if let Some(d_str) = parser::extract_duration_from_watch(&html) {
+                    seed_duration_secs = crate::recommend::parse_duration_to_secs(&d_str);
+                }
+            }
+            official_tags = parser::extract_watch_keywords(&html);
+            for (rank, track) in parser::extract_related_videos(&html).into_iter().enumerate() {
+                candidates.push(crate::recommend::SimilarCandidate {
+                    track,
+                    origin: crate::recommend::CandidateOrigin::OfficialRelated,
+                    origin_rank: rank,
+                });
+            }
+        }
+        let expand_q = crate::recommend::build_expansion_query(&official_tags, &seed_title);
+        if !expand_q.is_empty() {
+            for (rank, track) in search_youtube_readonly(&expand_q, proxy.as_deref())
+                .await
+                .into_iter()
+                .enumerate()
+            {
+                candidates.push(crate::recommend::SimilarCandidate {
+                    track,
+                    origin: crate::recommend::CandidateOrigin::KeywordSearch,
+                    origin_rank: rank,
+                });
+            }
+        }
+    }
+
+    let display_tags = crate::recommend::build_display_tags(&official_tags, &seed_title, 6);
+    let (items, filtered_known) = crate::recommend::rank_similar_candidates(
+        &vid,
+        &seed_title,
+        seed_duration_secs,
+        &official_tags,
+        candidates,
+        &profile,
+        30,
+    );
+
+    if items.is_empty() && filtered_known == 0 {
+        return Err("暂未找到相似推荐，请检查网络或稍后重试".to_string());
+    }
+
+    Ok(crate::models::SimilarResponse {
+        items,
+        tags: display_tags,
+        source: src.to_string(),
+        seed_title,
+        filtered_known,
+    })
+}
+
 #[tauri::command]
 pub async fn batch_fill_durations(
     state: State<'_, AppState>,

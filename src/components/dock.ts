@@ -23,6 +23,7 @@ import {
   ICON_PLAY,
   ICON_REW,
   ICON_SEARCH,
+  ICON_SPARKLES,
   ICON_SPIN,
   ICON_VOL,
   ICON_X,
@@ -53,6 +54,7 @@ export interface DockHandlers {
   onMinimize: () => void;
   onClose: () => void;
   onShowArtist: (item: Track) => void;
+  onShowSimilar: (item: Track) => void;
   onToggleFavCurrent: () => void;
   onToggleEpisodes: () => void;
   onLayoutChanged: () => void;
@@ -76,6 +78,7 @@ export class PlayerDock {
   private chBtn: HTMLButtonElement;
   private playBtn: HTMLButtonElement;
   private favBtn: HTMLButtonElement;
+  private simBtn: HTMLButtonElement;
   private muteBtn: HTMLButtonElement;
   private volEl: HTMLInputElement;
   private volValEl: HTMLElement;
@@ -135,6 +138,7 @@ export class PlayerDock {
           <button class="rp-btn rp-play" title="播放/暂停">${ICON_PLAY}</button>
           <button class="rp-btn rp-fwd" title="快进 5 秒">${ICON_FWD}</button>
           <button class="rp-btn rp-favbtn" title="收藏当前曲目">${ICON_HEART}</button>
+          <button class="rp-btn rp-simbtn" title="根据标签与喜好搜索相似内容">${ICON_SPARKLES}</button>
           <button class="rp-btn rp-chbtn" title="章节列表">${ICON_FLAG}</button>
           <button class="rp-btn rp-mute" title="音量 / 静音">${ICON_VOL}</button>
           <input class="rp-vol" type="range" min="0" max="100" value="100" step="1" title="音量" />
@@ -168,6 +172,7 @@ export class PlayerDock {
     this.chBtn = this.el.querySelector('.rp-chbtn')!;
     this.playBtn = this.el.querySelector('.rp-play')!;
     this.favBtn = this.el.querySelector('.rp-favbtn')!;
+    this.simBtn = this.el.querySelector('.rp-simbtn')!;
     this.muteBtn = this.el.querySelector('.rp-mute')!;
     this.volEl = this.el.querySelector('.rp-vol')!;
     this.volValEl = this.el.querySelector('.rp-volval')!;
@@ -227,6 +232,13 @@ export class PlayerDock {
       void emit('player:seek-by', { delta: 5 });
     });
     this.favBtn.addEventListener('click', () => this.handlers.onToggleFavCurrent());
+    this.simBtn.addEventListener('click', () => {
+      const item = this.currentSnap?.item;
+      if (!item?.videoId) return;
+      const src = resolveTrackSource(item);
+      if (src !== 'bilibili' && src !== 'youtube') return;
+      this.handlers.onShowSimilar(item);
+    });
 
     this.chBtn.addEventListener('click', () => {
       const open = !this.chaptersEl.classList.contains('rp-show');
@@ -422,6 +434,15 @@ export class PlayerDock {
     this.muteBtn.innerHTML = snap.muted || snap.volume === 0 ? ICON_MUTE : ICON_VOL;
 
     // 章节小旗按钮：有 >=2 个章节才显示
+    const canSimilar =
+      hasTrack &&
+      !!snap.item &&
+      (resolveTrackSource(snap.item) === 'bilibili' || resolveTrackSource(snap.item) === 'youtube');
+    this.simBtn.classList.toggle('rp-show', canSimilar);
+    if (canSimilar && snap.item) {
+      this.simBtn.title = `搜索与「${snap.item.title || snap.item.videoId}」相似的内容（按喜好重排）`;
+    }
+
     const hasChapters = snap.chapters.length >= 2;
     this.chBtn.classList.toggle('rp-show', hasChapters);
     if (!hasChapters) {

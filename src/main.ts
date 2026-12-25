@@ -429,6 +429,18 @@ async function bootstrap(): Promise<void> {
         ipc.getAuthorVideos(item.videoId, item.channel, state.settings.artistSort === 'hot', src)
       );
     },
+    onShowSimilar: (item) => {
+      const src = resolveTrackSource(item);
+      if (src !== 'bilibili' && src !== 'youtube') return;
+      if (state.settings.source !== src) {
+        state.settings.source = src;
+        void ipc.saveSettings(state.settings);
+      }
+      setPopup('search');
+      searchPanel.showSimilarResults(item.title || item.videoId, () =>
+        ipc.getSimilarVideos(item.videoId, item.title || '', item.channel || '', src)
+      );
+    },
     onToggleFavCurrent: () => {
       if (!snapshot.item) {
         showToast('当前没有播放中的曲目', 'info');

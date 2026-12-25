@@ -1184,6 +1184,123 @@ pub async fn get_author_videos(
     }
 }
 
+fn parse_related_items(data: &Value) -> Vec<Track> {
+    let mut items = Vec::new();
+    let Some(arr) = data.as_array() else {
+        return items;
+    };
+    for r in arr {
+        let bvid = r.get("bvid").and_then(|x| x.as_str()).unwrap_or("").trim();
+        if bvid.is_empty() {
+            continue;
+        }
+        let title = strip_html_and_entities(r.get("title").and_then(|x| x.as_str()).unwrap_or(""));
+        if title.is_empty() {
+            continue;
+        }
+        let channel = strip_html_and_entities(
+            r.get("owner")
+                .and_then(|o| o.get("name"))
+                .and_then(|x| x.as_str())
+                .unwrap_or(""),
+        );
+        let dur_sec = parse_u64_field(r.get("duration"));
+        let duration = if dur_sec > 0 {
+            format_seconds(dur_sec)
+        } else {
+            String::new()
+        };
+        let vc = parse_u64_field(r.get("stat").and_then(|s| s.get("view")));
+        let pub_text = relative_age_cn(parse_u64_field(r.get("pubdate")));
+        let thumb = normalize_pic(r.get("pic").and_then(|x| x.as_str()).unwrap_or(""));
+        items.push(Track {
+            video_id: canonical_bvid(bvid),
+            title,
+            channel,
+            duration,
+            vc,
+            pub_text,
+            source: "bilibili".to_string(),
+            thumb,
+            page: None,
+            single_episode: None,
+            local_path: None,
+            local_folder: None,
+            audio_url: None,
+            feed_url: None,
+        });
+    }
+    items
+}
+
+pub async fn get_related_videos(
+    bvid: &str,
+    cookie_header: &str,
+    fallback_proxy: Option<&str>,
+) -> Result<Vec<Track>, String> {
+    let bid = canonical_bvid(bvid);
+    let url = format!(
+        "https://api.bilibili.com/x/web-interface/archive/related?bvid={}",
+        urlencoding::encode(&bid)
+    );
+    let resp = bili_get(&url, cookie_header, fallback_proxy).await?;
+    let json: Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("解析 B站相似推荐失败: {}", e))?;
+    let code = json.get("code").and_then(|x| x.as_i64()).unwrap_or(-1);
+    if code != 0 {
+        let msg = json
+            .get("message")
+            .and_then(|x| x.as_str())
+            .unwrap_or("未知错误");
+        return Err(format!("获取 B站相似推荐失败（code {}）：{}", code, msg));
+    }
+    Ok(parse_related_items(json.get("data").unwrap_or(&Value::Null)))
+}
+
+pub async fn get_video_tags(
+    bvid: &str,
+    cookie_header: &str,
+    fallback_proxy: Option<&str>,
+) -> Vec<String> {
+    let bid = canonical_bvid(bvid);
+    let url = format!(
+        "https://api.bilibili.com/x/web-interface/view/detail/tag?bvid={}",
+        urlencoding::encode(&bid)
+    );
+    let Ok(resp) = bili_get(&url, cookie_header, fallback_proxy).await else {
+        return Vec::new();
+    };
+    let Ok(json) = resp.json::<Value>().await else {
+        return Vec::new();
+    };
+    if json.get("code").and_then(|x| x.as_i64()).unwrap_or(-1) != 0 {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    if let Some(arr) = json.get("data").and_then(|x| x.as_array()) {
+        for item in arr {
+            let name = item
+                .get("tag_name")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .trim();
+            if name.is_empty() {
+                continue;
+            }
+            if seen.insert(name.to_ascii_lowercase()) {
+                out.push(name.to_string());
+                if out.len() >= 12 {
+                    break;
+                }
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1357,5 +1474,28 @@ mod tests {
         assert!(!should_prefer_proxy(100, 100, true));
         assert!(!should_prefer_proxy(200, 100, false));
         assert!(should_prefer_proxy(200, 100, true));
+    }
+
+    #[test]
+    fn parse_related_items_extracts_track_fields() {
+        let data = serde_json::json!([
+            {
+                "bvid": "bv15dp46FEmJ",
+                "title": "木吉他纯音乐 + 海浪声",
+                "owner": { "name": "治愈电台" },
+                "duration": 1814,
+                "stat": { "view": 45600 },
+                "pubdate": 1700000000,
+                "pic": "//i0.hdslb.com/bfs/archive/test.jpg"
+            }
+        ]);
+        let items = parse_related_items(&data);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].video_id, "BV15dp46FEmJ");
+        assert_eq!(items[0].channel, "治愈电台");
+        assert_eq!(items[0].duration, "30:14");
+        assert_eq!(items[0].vc, 45600);
+        assert_eq!(items[0].thumb, "https://i0.hdslb.com/bfs/archive/test.jpg");
+        assert_eq!(items[0].source, "bilibili");
     }
 }

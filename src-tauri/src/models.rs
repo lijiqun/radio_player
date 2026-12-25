@@ -200,6 +200,16 @@ pub struct SearchResponse {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct SimilarResponse {
+    pub items: Vec<Track>,
+    pub tags: Vec<String>,
+    pub source: String,
+    pub seed_title: String,
+    pub filtered_known: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct VideoDetail {
     pub video_id: String,
     pub chapters: Vec<Chapter>,

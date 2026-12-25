@@ -316,6 +316,283 @@ pub fn extract_chapters(html: &str) -> Vec<Chapter> {
     }
 }
 
+fn collect_keyed_objects<'a>(
+    node: &'a Value,
+    key: &str,
+    out: &mut Vec<&'a Value>,
+    depth: usize,
+) {
+    if depth > 30 {
+        return;
+    }
+    match node {
+        Value::Array(arr) => {
+            for item in arr {
+                collect_keyed_objects(item, key, out, depth + 1);
+            }
+        }
+        Value::Object(map) => {
+            if let Some(found) = map.get(key) {
+                out.push(found);
+            }
+            for v in map.values() {
+                if v.is_object() || v.is_array() {
+                    collect_keyed_objects(v, key, out, depth + 1);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn parse_lockup_duration(lvm: &Value) -> String {
+    let Some(overlays) = lvm
+        .get("contentImage")
+        .and_then(|x| x.get("thumbnailViewModel"))
+        .and_then(|x| x.get("overlays"))
+        .and_then(|x| x.as_array())
+    else {
+        return String::new();
+    };
+    for ov in overlays {
+        let Some(badges) = ov
+            .get("thumbnailBottomOverlayViewModel")
+            .and_then(|x| x.get("badges"))
+            .and_then(|x| x.as_array())
+        else {
+            continue;
+        };
+        for b in badges {
+            if let Some(txt) = b
+                .get("thumbnailBadgeViewModel")
+                .and_then(|x| x.get("text"))
+                .and_then(|x| x.as_str())
+            {
+                let t = txt.trim();
+                if t.contains(':') {
+                    return t.to_string();
+                }
+            }
+        }
+    }
+    String::new()
+}
+
+fn parse_lockup_view_model(lvm: &Value) -> Option<Track> {
+    let ctype = lvm.get("contentType").and_then(|x| x.as_str()).unwrap_or("");
+    if !ctype.is_empty() && ctype != "LOCKUP_CONTENT_TYPE_VIDEO" {
+        return None;
+    }
+    let video_id = lvm.get("contentId").and_then(|x| x.as_str())?.trim();
+    if !RE_VIDEO_ID.is_match(video_id) {
+        return None;
+    }
+    let lm = lvm.get("metadata").and_then(|x| x.get("lockupMetadataViewModel"))?;
+    let title = lm
+        .get("title")
+        .and_then(|x| x.get("content"))
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if title.is_empty() {
+        return None;
+    }
+
+    let rows = lm
+        .get("metadata")
+        .and_then(|x| x.get("contentMetadataViewModel"))
+        .and_then(|x| x.get("metadataRows"))
+        .and_then(|x| x.as_array());
+
+    let mut channel = String::new();
+    let mut vc = 0_u64;
+    let mut pub_text = String::new();
+
+    if let Some(rows_arr) = rows {
+        if let Some(r0) = rows_arr.first().and_then(|x| x.get("metadataParts")).and_then(|x| x.as_array()) {
+            if let Some(s) = r0.first().and_then(|x| x.get("text")).and_then(|x| x.get("content")).and_then(|x| x.as_str()) {
+                channel = s.trim().to_string();
+            }
+        }
+        if let Some(r1) = rows_arr.get(1).and_then(|x| x.get("metadataParts")).and_then(|x| x.as_array()) {
+            if let Some(p0) = r1.first() {
+                let txt = p0
+                    .get("text")
+                    .and_then(|x| x.get("content"))
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("");
+                vc = parse_view_count(txt);
+            }
+            if let Some(p1) = r1.get(1) {
+                pub_text = p1
+                    .get("text")
+                    .and_then(|x| x.get("content"))
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+            }
+        }
+    }
+
+    if channel.is_empty() {
+        if let Some(lbl) = lm
+            .get("image")
+            .and_then(|x| x.get("decoratedAvatarViewModel"))
+            .and_then(|x| x.get("a11yLabel"))
+            .and_then(|x| x.as_str())
+        {
+            channel = lbl
+                .trim_start_matches("前往频道：")
+                .trim_start_matches("前往頻道：")
+                .trim_start_matches("Go to channel ")
+                .trim()
+                .to_string();
+        }
+    }
+
+    let duration = parse_lockup_duration(lvm);
+    Some(Track {
+        video_id: video_id.to_string(),
+        title,
+        channel,
+        duration,
+        vc,
+        pub_text,
+        source: "youtube".to_string(),
+        thumb: String::new(),
+        page: None,
+        single_episode: None,
+        local_path: None,
+        local_folder: None,
+        audio_url: None,
+        feed_url: None,
+    })
+}
+
+fn parse_compact_video_renderer(cvr: &Value) -> Option<Track> {
+    let video_id = cvr.get("videoId").and_then(|x| x.as_str())?.trim();
+    if !RE_VIDEO_ID.is_match(video_id) {
+        return None;
+    }
+    let title = read_text_field(cvr.get("title"));
+    if title.is_empty() {
+        return None;
+    }
+    let channel = read_text_field(cvr.get("longBylineText").or_else(|| cvr.get("shortBylineText")));
+    let duration = read_text_field(cvr.get("lengthText"));
+    let vc = parse_view_count(&read_text_field(cvr.get("viewCountText")));
+    let pub_text = read_text_field(cvr.get("publishedTimeText"));
+    Some(Track {
+        video_id: video_id.to_string(),
+        title,
+        channel,
+        duration,
+        vc,
+        pub_text,
+        source: "youtube".to_string(),
+        thumb: String::new(),
+        page: None,
+        single_episode: None,
+        local_path: None,
+        local_folder: None,
+        audio_url: None,
+        feed_url: None,
+    })
+}
+
+pub fn extract_related_videos(html: &str) -> Vec<Track> {
+    let Some(data) = extract_initial_data(html) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    let mut lockups = Vec::new();
+    collect_keyed_objects(&data, "lockupViewModel", &mut lockups, 0);
+    for lvm in lockups {
+        if let Some(tr) = parse_lockup_view_model(lvm) {
+            if seen.insert(tr.video_id.clone()) {
+                out.push(tr);
+            }
+        }
+    }
+
+    let mut compacts = Vec::new();
+    collect_keyed_objects(&data, "compactVideoRenderer", &mut compacts, 0);
+    for cvr in compacts {
+        if let Some(tr) = parse_compact_video_renderer(cvr) {
+            if seen.insert(tr.video_id.clone()) {
+                out.push(tr);
+            }
+        }
+    }
+
+    out
+}
+
+pub fn extract_watch_keywords(html: &str) -> Vec<String> {
+    let default_noise = [
+        "video", "sharing", "camera phone", "video phone", "free", "upload",
+        "视频", "分享", "拍照手机", "视频手机", "免费", "上传",
+    ];
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    if let Some(data) = extract_initial_data(html) {
+        let mut primaries = Vec::new();
+        collect_keyed_objects(&data, "videoPrimaryInfoRenderer", &mut primaries, 0);
+        for p in primaries {
+            if let Some(runs) = p
+                .get("superTitleLink")
+                .and_then(|x| x.get("runs"))
+                .and_then(|x| x.as_array())
+            {
+                for r in runs {
+                    if let Some(txt) = r.get("text").and_then(|x| x.as_str()) {
+                        let t = txt.trim().trim_start_matches('#').trim();
+                        if t.chars().count() >= 2 && seen.insert(t.to_ascii_lowercase()) {
+                            out.push(t.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(pr) = extract_player_response(html) {
+        if let Some(arr) = pr
+            .get("videoDetails")
+            .and_then(|x| x.get("keywords"))
+            .and_then(|x| x.as_array())
+        {
+            for kw in arr {
+                let Some(raw) = kw.as_str() else {
+                    continue;
+                };
+                let t = raw.trim().trim_start_matches('#').trim();
+                let lower = t.to_ascii_lowercase();
+                if t.chars().count() < 2
+                    || t.chars().count() > 14
+                    || default_noise.contains(&lower.as_str())
+                {
+                    continue;
+                }
+                if seen.insert(lower) {
+                    out.push(t.to_string());
+                    if out.len() >= 10 {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    out.truncate(10);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -362,5 +639,18 @@ mod tests {
         assert_eq!(chapters[0], Chapter { t: 0, title: "Intro".to_string() });
         assert_eq!(chapters[1], Chapter { t: 75, title: "Main Theme".to_string() });
         assert_eq!(chapters[2], Chapter { t: 190, title: "Coda".to_string() });
+    }
+
+    #[test]
+    fn extracts_related_videos_from_lockup_view_model() {
+        let html = r#"<script>var ytInitialData = {"contents":{"x":[{"lockupViewModel":{"contentId":"02shyeHDzHw","contentType":"LOCKUP_CONTENT_TYPE_VIDEO","contentImage":{"thumbnailViewModel":{"overlays":[{"thumbnailBottomOverlayViewModel":{"badges":[{"thumbnailBadgeViewModel":{"text":"40:32"}}]}}]}},"metadata":{"lockupMetadataViewModel":{"title":{"content":"突然達成協議，背後發生了什麼？"},"metadata":{"contentMetadataViewModel":{"metadataRows":[{"metadataParts":[{"text":{"content":"LT視界"}}]},{"metadataParts":[{"text":{"content":"5.8万"}},{"text":{"content":"11小时前"}}]}]}}}}}}]}};</script>"#;
+        let items = extract_related_videos(html);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].video_id, "02shyeHDzHw");
+        assert_eq!(items[0].title, "突然達成協議，背後發生了什麼？");
+        assert_eq!(items[0].channel, "LT視界");
+        assert_eq!(items[0].duration, "40:32");
+        assert_eq!(items[0].vc, 58000);
+        assert_eq!(items[0].pub_text, "11小时前");
     }
 }

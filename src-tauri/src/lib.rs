@@ -3,6 +3,7 @@ mod commands;
 mod diag;
 mod engine;
 mod models;
+mod recommend;
 mod sources;
 mod storage;
 mod system;
@@ -327,6 +328,7 @@ pub fn run() {
             commands::search_suggest,
             commands::get_video_detail,
             commands::get_author_videos,
+            commands::get_similar_videos,
             commands::batch_fill_durations,
             commands::test_proxy,
             commands::save_queue,

@@ -126,6 +126,14 @@ export interface PodcastRefreshProgress {
   overview: PodcastOverview;
 }
 
+export interface SimilarResponse {
+  items: Track[];
+  tags: string[];
+  source: MediaSource;
+  seedTitle: string;
+  filteredKnown: number;
+}
+
 export interface VideoDetail {
   videoId: string;
   chapters: Chapter[];
