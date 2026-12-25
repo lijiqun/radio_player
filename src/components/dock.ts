@@ -16,11 +16,13 @@ import {
   ICON_FWD,
   ICON_HEART,
   ICON_LIST,
+  ICON_LIST_PLUS,
   ICON_MIN,
   ICON_MUTE,
   ICON_PALETTE,
   ICON_PAUSE,
   ICON_PLAY,
+  ICON_PLAYLISTS,
   ICON_REW,
   ICON_SEARCH,
   ICON_SPARKLES,
@@ -49,6 +51,7 @@ const EMPTY_SHIBA_VINYL = `
 export interface DockHandlers {
   onToggleSearch: () => void;
   onToggleFavorites: () => void;
+  onTogglePlaylists: () => void;
   onToggleQueue: () => void;
   onToggleSkin: () => void;
   onMinimize: () => void;
@@ -78,8 +81,8 @@ export class PlayerDock {
   private epToggleTxEl: HTMLElement;
   private chBtn: HTMLButtonElement;
   private playBtn: HTMLButtonElement;
-  private favWrapEl: HTMLElement;
   private favBtn: HTMLButtonElement;
+  private addPlBtn: HTMLButtonElement;
   private simBtn: HTMLButtonElement;
   private muteBtn: HTMLButtonElement;
   private volEl: HTMLInputElement;
@@ -90,6 +93,7 @@ export class PlayerDock {
 
   private searchBtn: HTMLButtonElement;
   private favOpenBtn: HTMLButtonElement;
+  private playlistsOpenBtn: HTMLButtonElement;
   private queueOpenBtn: HTMLButtonElement;
 
   private currentSnap: PlaybackSnapshot | null = null;
@@ -111,7 +115,8 @@ export class PlayerDock {
         </div>
         <div class="rp-dock-actions">
           <button class="rp-btn rp-act-search" title="搜索">${ICON_SEARCH}</button>
-          <button class="rp-btn rp-act-fav" title="收藏列表">${ICON_BOOKMARK}</button>
+          <button class="rp-btn rp-act-fav" title="收藏">${ICON_BOOKMARK}</button>
+          <button class="rp-btn rp-act-playlists" title="歌单">${ICON_PLAYLISTS}</button>
           <button class="rp-btn rp-act-queue" title="播放队列">${ICON_LIST}</button>
           <button class="rp-btn rp-act-min" title="最小化回桌宠">${ICON_MIN}</button>
           <button class="rp-btn rp-act-close" title="停止并关闭">${ICON_X}</button>
@@ -139,7 +144,8 @@ export class PlayerDock {
           <button class="rp-btn rp-rew" title="快退 5 秒">${ICON_REW}</button>
           <button class="rp-btn rp-play" title="播放/暂停">${ICON_PLAY}</button>
           <button class="rp-btn rp-fwd" title="快进 5 秒">${ICON_FWD}</button>
-          <span class="rp-fav-badge-wrap"><button class="rp-btn rp-favbtn rp-pl-trigger" title="左键收藏 · 右键加入歌单…">${ICON_HEART}</button><span class="rp-fav-dot" title="已加入自定义歌单"></span></span>
+          <button class="rp-btn rp-favbtn" title="收藏">${ICON_HEART}</button>
+          <button class="rp-btn rp-addplbtn rp-pl-trigger" title="加入歌单">${ICON_LIST_PLUS}</button>
           <button class="rp-btn rp-simbtn" title="根据标签与喜好搜索相似内容">${ICON_SPARKLES}</button>
           <button class="rp-btn rp-chbtn" title="章节列表">${ICON_FLAG}</button>
           <button class="rp-btn rp-mute" title="音量 / 静音">${ICON_VOL}</button>
@@ -173,8 +179,8 @@ export class PlayerDock {
     this.epToggleTxEl = this.el.querySelector('.rp-ep-toggle-tx')!;
     this.chBtn = this.el.querySelector('.rp-chbtn')!;
     this.playBtn = this.el.querySelector('.rp-play')!;
-    this.favWrapEl = this.el.querySelector('.rp-fav-badge-wrap')!;
     this.favBtn = this.el.querySelector('.rp-favbtn')!;
+    this.addPlBtn = this.el.querySelector('.rp-addplbtn')!;
     this.simBtn = this.el.querySelector('.rp-simbtn')!;
     this.muteBtn = this.el.querySelector('.rp-mute')!;
     this.volEl = this.el.querySelector('.rp-vol')!;
@@ -185,6 +191,7 @@ export class PlayerDock {
 
     this.searchBtn = this.el.querySelector('.rp-act-search')!;
     this.favOpenBtn = this.el.querySelector('.rp-act-fav')!;
+    this.playlistsOpenBtn = this.el.querySelector('.rp-act-playlists')!;
     this.queueOpenBtn = this.el.querySelector('.rp-act-queue')!;
 
     this.bindEvents();
@@ -193,6 +200,7 @@ export class PlayerDock {
   private bindEvents(): void {
     this.searchBtn.addEventListener('click', () => this.handlers.onToggleSearch());
     this.favOpenBtn.addEventListener('click', () => this.handlers.onToggleFavorites());
+    this.playlistsOpenBtn.addEventListener('click', () => this.handlers.onTogglePlaylists());
     this.queueOpenBtn.addEventListener('click', () => this.handlers.onToggleQueue());
     this.el.querySelector('.rp-act-min')!.addEventListener('click', () => this.handlers.onMinimize());
     this.el.querySelector('.rp-act-close')!.addEventListener('click', () => this.handlers.onClose());
@@ -235,12 +243,11 @@ export class PlayerDock {
       void emit('player:seek-by', { delta: 5 });
     });
     this.favBtn.addEventListener('click', () => this.handlers.onToggleFavCurrent());
-    this.favBtn.addEventListener('contextmenu', (e) => {
-      e.preventDefault();
+    this.addPlBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       const item = this.currentSnap?.item;
       if (!item?.videoId) return;
-      this.handlers.onOpenPlaylistPicker(item, this.favBtn);
+      this.handlers.onOpenPlaylistPicker(item, this.addPlBtn);
     });
     this.simBtn.addEventListener('click', () => {
       const item = this.currentSnap?.item;
@@ -366,9 +373,12 @@ export class PlayerDock {
     return eps.findIndex((e) => e.videoId === vid);
   }
 
-  syncActivePopup(active: 'none' | 'search' | 'favorites' | 'queue' | 'episodes' | 'skin'): void {
+  syncActivePopup(
+    active: 'none' | 'search' | 'favorites' | 'playlists' | 'queue' | 'episodes' | 'skin'
+  ): void {
     this.searchBtn.classList.toggle('rp-active', active === 'search');
     this.favOpenBtn.classList.toggle('rp-active', active === 'favorites');
+    this.playlistsOpenBtn.classList.toggle('rp-active', active === 'playlists');
     this.queueOpenBtn.classList.toggle('rp-active', active === 'queue');
     this.epToggleBtn.classList.toggle('rp-active', active === 'episodes');
     this.themeBtn.classList.toggle('rp-active', active === 'skin');
@@ -381,10 +391,9 @@ export class PlayerDock {
 
   syncFavState(isFav: boolean, inCustomPlaylist = false): void {
     this.favBtn.classList.toggle('rp-faved', isFav);
-    this.favWrapEl.classList.toggle('has-pl', inCustomPlaylist);
-    this.favBtn.title = isFav
-      ? '左键取消收藏 · 右键加入歌单…'
-      : '左键收藏 · 右键加入歌单…';
+    this.favBtn.title = isFav ? '取消收藏' : '收藏';
+    this.addPlBtn.classList.toggle('rp-active', inCustomPlaylist);
+    this.addPlBtn.title = inCustomPlaylist ? '已加入歌单（点击管理）' : '加入歌单';
   }
 
   collapseChapters(): void {
@@ -445,6 +454,7 @@ export class PlayerDock {
 
     this.volEl.value = String(snap.volume);
     this.muteBtn.innerHTML = snap.muted || snap.volume === 0 ? ICON_MUTE : ICON_VOL;
+    this.addPlBtn.disabled = !hasTrack;
 
     // 章节小旗按钮：有 >=2 个章节才显示
     const canSimilar =
