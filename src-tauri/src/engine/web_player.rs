@@ -1,6 +1,7 @@
+use std::sync::atomic::Ordering;
 use tauri::{
-    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Url, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder,
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Url, WebviewUrl,
+    WebviewWindow, WebviewWindowBuilder,
 };
 
 const WINDOW_LABEL: &str = "yt_web";
@@ -66,8 +67,10 @@ mod win32_stealth {
     const WS_EX_NOACTIVATE: isize = 0x0800_0000;
     const LWA_ALPHA: u32 = 0x0000_0002;
     const HWND_BOTTOM: isize = 1;
+    const SW_SHOWNOACTIVATE: i32 = 4;
     const SWP_NOACTIVATE: u32 = 0x0010;
     const SWP_FRAMECHANGED: u32 = 0x0020;
+    const SWP_SHOWWINDOW: u32 = 0x0040;
 
     #[link(name = "user32")]
     extern "system" {
@@ -75,6 +78,7 @@ mod win32_stealth {
         fn SetWindowLongPtrW(hwnd: isize, n_index: i32, dw_new_long: isize) -> isize;
         fn SetLayeredWindowAttributes(hwnd: isize, cr_key: u32, b_alpha: u8, dw_flags: u32)
             -> i32;
+        fn ShowWindow(hwnd: isize, n_cmd_show: i32) -> i32;
         fn SetWindowPos(
             hwnd: isize,
             hwnd_insert_after: isize,
@@ -114,6 +118,25 @@ mod win32_stealth {
                 w,
                 h,
                 SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+        }
+    }
+
+    pub fn show_stealth_no_activate(win: &WebviewWindow, px: i32, py: i32, w: i32, h: i32) {
+        let Some(hwnd) = win32_hwnd(win) else {
+            return;
+        };
+        unsafe {
+            SetLayeredWindowAttributes(hwnd, 0, 0, LWA_ALPHA);
+            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            SetWindowPos(
+                hwnd,
+                HWND_BOTTOM,
+                px,
+                py,
+                w,
+                h,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_FRAMECHANGED,
             );
         }
     }
@@ -592,78 +615,9 @@ const YT_WEB_BRIDGE_JS: &str = r#"
   }
 
   let seq = 0;
-  let adPrunedCount = 0;
+  const adPrunedCount = 0;
   let adSkippedCount = 0;
   let desiredVol = 100;
-
-  // 第一层：document-start 拦截并剥离 YouTube 播放响应中的贴片广告排期（不拦广告域名，避免触发反广告弹窗）
-  function stripAdKeys(target) {
-    if (!target || typeof target !== 'object') return false;
-    let touched = false;
-    const keys = ['adPlacements', 'playerAds', 'adSlots', 'adBreakHeartbeatParams'];
-    for (let i = 0; i < keys.length; i++) {
-      const k = keys[i];
-      if (k in target) {
-        try {
-          delete target[k];
-          touched = true;
-        } catch (e) {}
-      }
-    }
-    return touched;
-  }
-
-  function pruneAds(obj) {
-    try {
-      if (!obj || typeof obj !== 'object') return obj;
-      let hit = stripAdKeys(obj);
-      if (obj.playerResponse && typeof obj.playerResponse === 'object') {
-        if (stripAdKeys(obj.playerResponse)) hit = true;
-      }
-      if (Array.isArray(obj) && obj.length <= 10) {
-        for (let i = 0; i < obj.length; i++) {
-          const item = obj[i];
-          if (item && typeof item === 'object') {
-            if (stripAdKeys(item)) hit = true;
-            if (item.playerResponse && typeof item.playerResponse === 'object') {
-              if (stripAdKeys(item.playerResponse)) hit = true;
-            }
-          }
-        }
-      }
-      if (hit) adPrunedCount += 1;
-    } catch (e) {}
-    return obj;
-  }
-
-  try {
-    let _ytInitialPR = pruneAds(window.ytInitialPlayerResponse);
-    Object.defineProperty(window, 'ytInitialPlayerResponse', {
-      configurable: true,
-      enumerable: true,
-      get: function () { return _ytInitialPR; },
-      set: function (val) { _ytInitialPR = pruneAds(val); }
-    });
-  } catch (e) {}
-
-  try {
-    const origJsonParse = JSON.parse;
-    JSON.parse = function () {
-      const res = origJsonParse.apply(this, arguments);
-      return pruneAds(res);
-    };
-  } catch (e) {}
-
-  try {
-    if (window.Response && Response.prototype && typeof Response.prototype.json === 'function') {
-      const origRespJson = Response.prototype.json;
-      Response.prototype.json = function () {
-        return origRespJson.apply(this, arguments).then(function (data) {
-          return pruneAds(data);
-        });
-      };
-    }
-  } catch (e) {}
   let desiredMuted = false;
   let fadeEnabled = true;
   let fadeTimer = null;
@@ -680,8 +634,8 @@ const YT_WEB_BRIDGE_JS: &str = r#"
   let lastSkipClickAt = 0;
   let lastVid = '';
   let lastEndedFor = '';
-  let qualityAppliedFor = '';
   let qualityPlayingFor = '';
+  let spaNavigated = false;
   let cachedMetaVid = '';
   let cachedTitle = '';
   let cachedAuthor = '';
@@ -839,30 +793,58 @@ const YT_WEB_BRIDGE_JS: &str = r#"
     } catch (e) {}
   }
 
-  function detectLoginRequired(video) {
+  function extractPlayabilityDiag(vid) {
+    let status = '';
+    let reason = '';
+    try {
+      const pr = window.ytInitialPlayerResponse;
+      if (pr && typeof pr === 'object' && pr.playabilityStatus) {
+        const vd = pr.videoDetails;
+        const prVid = vd && vd.videoId ? String(vd.videoId) : '';
+        if (!prVid || prVid === vid) {
+          status = String(pr.playabilityStatus.status || '');
+          reason = String(pr.playabilityStatus.reason || '');
+        }
+      }
+    } catch (e) {}
+    if (!reason) {
+      try {
+        const errEl = document.querySelector(
+          'yt-player-error-message-renderer, ytd-player-error-message-renderer, #error-screen'
+        );
+        if (errEl && errEl.textContent) {
+          reason = errEl.textContent.replace(/\s+/g, ' ').trim();
+        }
+      } catch (e) {}
+    }
+    return { status: status, reason: reason.slice(0, 60) };
+  }
+
+  function detectLoginRequired(video, vid) {
     try {
       const hasPlaying = video && !isNaN(video.duration) && video.duration > 0;
       if (hasPlaying) return false;
-      const errEl = document.querySelector(
-        'yt-player-error-message-renderer, ytd-player-error-message-renderer, #error-screen'
-      );
-      if (errEl) {
-        const txt = (errEl.textContent || '').toLowerCase();
-        if (
-          txt.includes('sign in to confirm') ||
-          txt.includes('not a bot') ||
-          txt.includes('confirm you') ||
-          txt.includes('请登录') ||
-          txt.includes('验证你不是')
-        ) {
-          return true;
-        }
+      const diag = extractPlayabilityDiag(vid);
+      if (diag.status === 'LOGIN_REQUIRED') {
+        return true;
+      }
+      const txt = (diag.reason || '').toLowerCase();
+      if (
+        txt.includes('sign in to confirm') ||
+        txt.includes('not a bot') ||
+        txt.includes('confirm you') ||
+        txt.includes('请登录') ||
+        txt.includes('验证你不是') ||
+        txt.includes('ログイン') ||
+        (txt.includes('bot') && (txt.includes('sign in') || txt.includes('confirm') || txt.includes('ログイン')))
+      ) {
+        return true;
       }
     } catch (e) {}
     return false;
   }
 
-  function extractTitleAuthor(mp, vid) {
+  function extractTitleAuthor(mp, vid, mpVid) {
     if (cachedMetaVid === vid && cachedTitle && cachedAuthor) {
       return { title: cachedTitle, author: cachedAuthor };
     }
@@ -871,17 +853,21 @@ const YT_WEB_BRIDGE_JS: &str = r#"
     try {
       if (mp && typeof mp.getVideoData === 'function') {
         const d = mp.getVideoData() || {};
-        if (d.title) title = String(d.title);
-        if (d.author) author = String(d.author);
+        if (!d.video_id || String(d.video_id) === vid) {
+          if (d.title) title = String(d.title);
+          if (d.author) author = String(d.author);
+        }
       }
     } catch (e) {}
-    if (!title) {
-      const h1 = document.querySelector('ytd-watch-metadata h1, #title h1');
-      if (h1 && h1.textContent) title = h1.textContent.trim();
-    }
-    if (!author) {
-      const ch = document.querySelector('ytd-watch-metadata ytd-channel-name a, #owner ytd-channel-name a');
-      if (ch && ch.textContent) author = ch.textContent.trim();
+    if (!spaNavigated || mpVid === vid) {
+      if (!title) {
+        const h1 = document.querySelector('ytd-watch-metadata h1, #title h1');
+        if (h1 && h1.textContent) title = h1.textContent.trim();
+      }
+      if (!author) {
+        const ch = document.querySelector('ytd-watch-metadata ytd-channel-name a, #owner ytd-channel-name a');
+        if (ch && ch.textContent) author = ch.textContent.trim();
+      }
     }
     if (title || author) {
       cachedMetaVid = vid;
@@ -1019,7 +1005,7 @@ const YT_WEB_BRIDGE_JS: &str = r#"
         lastAdPlayTryAt = 0;
         lastSkipClickAt = 0;
         lastEndedFor = '';
-        qualityAppliedFor = '';
+        spaNavigated = true;
         qualityPlayingFor = '';
         cachedMetaVid = '';
         cachedTitle = '';
@@ -1082,7 +1068,6 @@ const YT_WEB_BRIDGE_JS: &str = r#"
         lastAdPlayTryAt = 0;
         lastSkipClickAt = 0;
         lastEndedFor = '';
-        qualityAppliedFor = '';
         qualityPlayingFor = '';
         cachedMetaVid = '';
         cachedTitle = '';
@@ -1096,7 +1081,8 @@ const YT_WEB_BRIDGE_JS: &str = r#"
       const mp = document.getElementById('movie_player');
       const video = document.querySelector('video.html5-main-video');
       const adShowing = !!(mp && mp.classList && (mp.classList.contains('ad-showing') || mp.classList.contains('ad-interrupting')));
-      const needLogin = !adShowing && detectLoginRequired(video);
+      const pDiag = extractPlayabilityDiag(vid);
+      const needLogin = !adShowing && detectLoginRequired(video, vid);
       const hid = document.hidden ? 1 : 0;
 
       let mpState = -9;
@@ -1122,18 +1108,14 @@ const YT_WEB_BRIDGE_JS: &str = r#"
         return;
       }
 
-      if (mp && qualityAppliedFor !== vid) {
-        if (applyLowestQuality(mp)) qualityAppliedFor = vid;
-      }
-
       if (needLogin) {
-        const sig = [vid, 'error', 0, 0, 1, 0, 0, 1, mpState].join('|');
+        const sig = [vid, 'error', 0, 0, 1, 0, 0, 1, mpState, pDiag.status, pDiag.reason].join('|');
         if (sig !== lastPushedSig) {
           lastPushedSig = sig;
           pushState({
             v: vid, t: 0, d: 0, st: 'error', title: '', author: '', login: true,
             rs: 0, ns: 0, p: 1, ms: mpState, ad: 0, hid: hid, err: 0, pe: lastPlayErr,
-            adp: adPrunedCount, ads: adSkippedCount
+            adp: adPrunedCount, ads: adSkippedCount, ps: pDiag.status, psr: pDiag.reason
           });
         }
         nextDelay = 2000;
@@ -1300,7 +1282,7 @@ const YT_WEB_BRIDGE_JS: &str = r#"
       }
       lastPushedSig = sig;
 
-      const meta = extractTitleAuthor(mp, vid);
+      const meta = extractTitleAuthor(mp, vid, mpVid);
       pushState({
         v: vid,
         t: adShowing ? 0 : cur,
@@ -1318,7 +1300,9 @@ const YT_WEB_BRIDGE_JS: &str = r#"
         err: video.error ? Number(video.error.code) || 0 : 0,
         pe: lastPlayErr,
         adp: adPrunedCount,
-        ads: adSkippedCount
+        ads: adSkippedCount,
+        ps: pDiag.status,
+        psr: pDiag.reason
       });
 
       if (adShowing) nextDelay = 150;
@@ -1334,6 +1318,32 @@ const YT_WEB_BRIDGE_JS: &str = r#"
 })();
 "#;
 
+fn guard_panel_blur_for_engine(app: &AppHandle, duration_ms: u64) -> bool {
+    let panel_visible = app
+        .get_webview_window("panel")
+        .and_then(|p| p.is_visible().ok())
+        .unwrap_or(false);
+    if panel_visible {
+        if let Some(st) = app.try_state::<crate::AppState>() {
+            let until = crate::window::now_ms().saturating_add(duration_ms);
+            st.suppress_panel_blur_until_ms
+                .fetch_max(until, Ordering::SeqCst);
+        }
+    }
+    panel_visible
+}
+
+fn restore_panel_focus_if_needed(app: &AppHandle, panel_was_visible: bool) {
+    if !panel_was_visible {
+        return;
+    }
+    if let Some(panel) = app.get_webview_window("panel") {
+        if panel.is_visible().unwrap_or(false) && !panel.is_focused().unwrap_or(false) {
+            let _ = panel.set_focus();
+        }
+    }
+}
+
 fn build_hidden_window(app: &AppHandle, initial_url: &str) -> Result<WebviewWindow, String> {
     if let Some(win) = app.get_webview_window(WINDOW_LABEL) {
         return Ok(win);
@@ -1342,6 +1352,7 @@ fn build_hidden_window(app: &AppHandle, initial_url: &str) -> Result<WebviewWind
         .parse()
         .map_err(|e| format!("解析 YouTube URL 失败: {}", e))?;
 
+    let panel_was_visible = guard_panel_blur_for_engine(app, 900);
     let start_visible = initial_url != "about:blank";
     let last_state = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
     // 始终以 visible(false) 创建，杜绝多屏/DPI 夹紧导致 160x90 引擎窗闪现到主屏
@@ -1373,15 +1384,17 @@ fn build_hidden_window(app: &AppHandle, initial_url: &str) -> Result<WebviewWind
                 let pe = val.get("pe").and_then(|x| x.as_str()).unwrap_or("");
                 let adp = val.get("adp").and_then(|x| x.as_i64()).unwrap_or(0);
                 let ads = val.get("ads").and_then(|x| x.as_i64()).unwrap_or(0);
-                let key = format!("{}:{}:{}:{}:{}:{}:{}:{}:{}", vid, pg, st, login, rs, p, ms, ad, err);
+                let ps = val.get("ps").and_then(|x| x.as_str()).unwrap_or("");
+                let psr = val.get("psr").and_then(|x| x.as_str()).unwrap_or("");
+                let key = format!("{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}", vid, pg, st, login, rs, p, ms, ad, err, ps, psr);
                 if let Ok(mut guard) = last_state.lock() {
                     if *guard != key {
                         *guard = key;
                         crate::diag::log(
                             "yt_web",
                             &format!(
-                                "state vid={} pg={} st={} login={} rs={} ns={} paused={} mp={} ad={} hid={} err={} pe={} adp={} ads={}",
-                                vid, pg, st, login, rs, ns, p, ms, ad, hid, err, pe, adp, ads
+                                "state vid={} pg={} st={} login={} rs={} ns={} paused={} mp={} ad={} hid={} err={} pe={} adp={} ads={} ps={} psr={}",
+                                vid, pg, st, login, rs, ns, p, ms, ad, hid, err, pe, adp, ads, ps, psr
                             ),
                         );
                     }
@@ -1398,6 +1411,7 @@ fn build_hidden_window(app: &AppHandle, initial_url: &str) -> Result<WebviewWind
     if start_visible {
         park_background(&win);
     }
+    restore_panel_focus_if_needed(app, panel_was_visible);
     crate::diag::log(
         "yt_web",
         if start_visible {
@@ -1411,12 +1425,17 @@ fn build_hidden_window(app: &AppHandle, initial_url: &str) -> Result<WebviewWind
 
 /// 停止播放后立即销毁 `yt_web` 窗口，彻底回收 WebView2 渲染进程内存与 CPU
 pub fn destroy_player_window(win: &WebviewWindow) {
+    let app = win.app_handle().clone();
+    let panel_was_visible = guard_panel_blur_for_engine(&app, 500);
     let _ = win.destroy();
+    restore_panel_focus_if_needed(&app, panel_was_visible);
     crate::diag::log("yt_web", "destroyed yt_web window to reclaim memory");
 }
 
 /// 将 `yt_web` 设为全透明穿透工具窗并停靠在所有显示器之外，保持 `visible(true)` 以防 WebView2 `SW_HIDE` 挂起媒体解码
 pub fn park_background(win: &WebviewWindow) {
+    let app = win.app_handle().clone();
+    let panel_was_visible = guard_panel_blur_for_engine(&app, 900);
     let _ = win.set_decorations(false);
     let _ = win.set_skip_taskbar(true);
     let _ = win.set_focusable(false);
@@ -1425,10 +1444,14 @@ pub fn park_background(win: &WebviewWindow) {
     let _ = win.set_size(LogicalSize::new(PARK_W, PARK_H));
     let _ = win.set_position(PhysicalPosition::new(px, py));
     #[cfg(windows)]
-    win32_stealth::apply_stealth_style(win, px, py, PARK_W as i32, PARK_H as i32);
+    {
+        win32_stealth::apply_stealth_style(win, px, py, PARK_W as i32, PARK_H as i32);
+        win32_stealth::show_stealth_no_activate(win, px, py, PARK_W as i32, PARK_H as i32);
+        win32_stealth::reassert_offscreen(win, px, py, PARK_W as i32, PARK_H as i32);
+    }
+    #[cfg(not(windows))]
     let _ = win.show();
-    #[cfg(windows)]
-    win32_stealth::reassert_offscreen(win, px, py, PARK_W as i32, PARK_H as i32);
+    restore_panel_focus_if_needed(&app, panel_was_visible);
     crate::diag::log(
         "yt_web",
         &format!(
@@ -1649,4 +1672,24 @@ pub fn open_login_window(app: &AppHandle) -> Result<(), String> {
 
 pub fn open_bilibili_login(app: &AppHandle) -> Result<(), String> {
     open_auth_window(app, "https://www.bilibili.com", "登录哔哩哔哩账号")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::YT_WEB_BRIDGE_JS;
+
+    #[test]
+    fn youtube_bridge_avoids_destructive_ad_json_mutation_and_keeps_skip_fallback() {
+        assert!(!YT_WEB_BRIDGE_JS.contains("JSON.parse ="));
+        assert!(!YT_WEB_BRIDGE_JS.contains("Response.prototype.json ="));
+        assert!(!YT_WEB_BRIDGE_JS.contains("adBreakHeartbeatParams"));
+        assert!(YT_WEB_BRIDGE_JS.contains("ad-showing"));
+        assert!(YT_WEB_BRIDGE_JS.contains(".ytp-skip-ad-button"));
+    }
+
+    #[test]
+    fn youtube_bridge_detects_japanese_login_and_playability_status() {
+        assert!(YT_WEB_BRIDGE_JS.contains("ログイン"));
+        assert!(YT_WEB_BRIDGE_JS.contains("playabilityStatus"));
+    }
 }

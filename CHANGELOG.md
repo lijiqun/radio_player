@@ -2,6 +2,13 @@
 
 All notable changes to **柴音音 (`radio_player`)** are documented in this file.
 
+## [1.4.14] - 2026-12-25
+
+### Fixed
+- **修复播客播放时主面板与浮窗瞬间消失**：后台离屏播放引擎窗 `yt_web` 在 Windows 上改为 `ShowWindow(SW_SHOWNOACTIVATE)` 静默显示（不再抢占前台焦点），并在创建/停靠/销毁期间增加 `panel` 失焦防误杀宽限期（`suppress_panel_blur_until_ms` + 按需恢复焦点）。
+- **修复新添加的 YouTube 音频一直打转无法播放**：移除 `YT_WEB_BRIDGE_JS` 中破坏新版播放器状态机的 `JSON.parse` / `Response.prototype.json` / `ytInitialPlayerResponse` 字段删除劫持（保留起播后的静音加速与自动点击跳过兜底），并将低画质切换延后到 `playing` 起播之后。
+- **修复 YouTube 诊断 blind spot 与 SPA 切歌标题污染**：`detectLoginRequired` 补充 `playabilityStatus` 与日文登录提示检测，`yt_web` 日志新增 `ps`/`psr` 字段；SPA 切歌时禁止回退读取旧页面 DOM 标题，且 `pet.ts` 的 `onMeta` 仅在标题缺失或为占位符时补齐。
+
 ## [1.4.13] - 2026-12-24
 
 ### Fixed

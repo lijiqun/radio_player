@@ -12,7 +12,7 @@ mod youtube;
 use models::{PersistedState, PlaybackSnapshot, SearchCtx};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use system::smtc::SmtcController;
 use tauri::{Emitter, Manager, WindowEvent};
@@ -33,8 +33,18 @@ pub struct AppState {
     pub last_tray_blur_ms: Mutex<u64>,
     pub last_tray_show_ms: Mutex<u64>,
     pub suppress_panel_blur: AtomicBool,
+    pub suppress_panel_blur_until_ms: AtomicU64,
     pub is_exiting: AtomicBool,
     pub smtc: SmtcController,
+}
+
+pub(crate) fn should_ignore_panel_blur(
+    dialog_open: bool,
+    now_ms: u64,
+    last_show_ms: u64,
+    suppress_until_ms: u64,
+) -> bool {
+    dialog_open || now_ms < suppress_until_ms || now_ms.saturating_sub(last_show_ms) < 500
 }
 
 /// 干净退出全部窗口（避免 yt_web CloseRequested 拦截导致托盘退出失效）
@@ -177,6 +187,7 @@ pub fn run() {
                 last_tray_blur_ms: Mutex::new(0),
                 last_tray_show_ms: Mutex::new(0),
                 suppress_panel_blur: AtomicBool::new(false),
+                suppress_panel_blur_until_ms: AtomicU64::new(0),
                 is_exiting: AtomicBool::new(false),
                 smtc: SmtcController::empty(),
             });
@@ -257,15 +268,19 @@ pub fn run() {
                         let Some(st) = app.try_state::<AppState>() else {
                             return;
                         };
-                        if st.suppress_panel_blur.load(Ordering::SeqCst) {
-                            diag::log("panel", "ignore blur while dialog open");
-                            return;
-                        }
+                        let dialog_open = st.suppress_panel_blur.load(Ordering::SeqCst);
                         let now = window::now_ms();
                         let last_show = *st.last_panel_show_ms.lock().unwrap();
-                        // 500ms 宽限期：防止首次懒创建加载或点击托盘/右键菜单/热键切焦点瞬间把刚弹出的面板秒杀隐藏
-                        if now.saturating_sub(last_show) < 500 {
-                            diag::log("panel", "ignore blur within 500ms show grace window");
+                        let suppress_until = st.suppress_panel_blur_until_ms.load(Ordering::SeqCst);
+                        if should_ignore_panel_blur(dialog_open, now, last_show, suppress_until) {
+                            let reason = if dialog_open {
+                                "dialog open"
+                            } else if now < suppress_until {
+                                "engine window transition grace window"
+                            } else {
+                                "500ms show grace window"
+                            };
+                            diag::log("panel", &format!("ignore blur ({})", reason));
                             return;
                         }
                         *st.last_panel_blur_ms.lock().unwrap() = now;
@@ -371,4 +386,17 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("启动柴音音失败");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_ignore_panel_blur;
+
+    #[test]
+    fn panel_blur_guard_respects_dialog_engine_and_show_grace() {
+        assert!(should_ignore_panel_blur(true, 10_000, 1_000, 0));
+        assert!(should_ignore_panel_blur(false, 10_000, 1_000, 10_500));
+        assert!(should_ignore_panel_blur(false, 1_400, 1_000, 0));
+        assert!(!should_ignore_panel_blur(false, 10_000, 1_000, 10_000));
+    }
 }

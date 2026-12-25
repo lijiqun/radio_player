@@ -1196,8 +1196,12 @@ async function bootstrap(): Promise<void> {
         pushSnapshot(true);
         return;
       }
-      if (title) currentItem.title = title;
-      if (channel) currentItem.channel = channel;
+      if (title && (!currentItem.title || currentItem.title.startsWith('视频 '))) {
+        currentItem.title = title;
+      }
+      if (channel && !currentItem.channel) {
+        currentItem.channel = channel;
+      }
       if (dur > 0) {
         currentDuration = dur;
         backfillDurationInMemory(currentItem.videoId, fmtTime(dur));
