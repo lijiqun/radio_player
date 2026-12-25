@@ -201,7 +201,12 @@ pub fn build_expansion_query(official_tags: &[String], seed_title: &str) -> Stri
     let mut picked: Vec<String> = Vec::new();
     let mut seen = HashSet::new();
 
-    let mut try_add = |raw: &str, allow_generic: bool| -> bool {
+    fn try_add_word(
+        picked: &mut Vec<String>,
+        seen: &mut HashSet<String>,
+        raw: &str,
+        allow_generic: bool,
+    ) -> bool {
         let s = raw.trim().trim_start_matches('#').trim();
         let len = s.chars().count();
         if len < 2 || len > 12 {
@@ -223,17 +228,17 @@ pub fn build_expansion_query(official_tags: &[String], seed_title: &str) -> Stri
         }
         picked.push(s.to_string());
         true
-    };
+    }
 
     for t in official_tags {
-        try_add(t, false);
+        try_add_word(&mut picked, &mut seen, t, false);
         if picked.len() >= 3 {
             break;
         }
     }
     if picked.len() < 2 {
         for kw in extract_keywords(seed_title) {
-            try_add(&kw, false);
+            try_add_word(&mut picked, &mut seen, &kw, false);
             if picked.len() >= 3 {
                 break;
             }
@@ -241,14 +246,14 @@ pub fn build_expansion_query(official_tags: &[String], seed_title: &str) -> Stri
     }
     if picked.is_empty() {
         for t in official_tags {
-            if try_add(t, true) && picked.len() >= 2 {
+            if try_add_word(&mut picked, &mut seen, t, true) && picked.len() >= 2 {
                 break;
             }
         }
     }
     if picked.is_empty() {
         for kw in extract_keywords(seed_title) {
-            if try_add(&kw, true) && picked.len() >= 2 {
+            if try_add_word(&mut picked, &mut seen, &kw, true) && picked.len() >= 2 {
                 break;
             }
         }
