@@ -271,6 +271,39 @@ fn default_episode_play_mode() -> String {
 fn default_true() -> bool {
     true
 }
+fn default_ambient_master() -> u8 {
+    72
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AmbientSettings {
+    #[serde(default)]
+    pub rain: u8,
+    #[serde(default)]
+    pub wind: u8,
+    #[serde(default)]
+    pub fire: u8,
+    #[serde(default)]
+    pub vinyl: u8,
+    #[serde(default = "default_ambient_master")]
+    pub master: u8,
+    #[serde(default)]
+    pub muted: bool,
+}
+
+impl Default for AmbientSettings {
+    fn default() -> Self {
+        Self {
+            rain: 0,
+            wind: 0,
+            fire: 0,
+            vinyl: 0,
+            master: default_ambient_master(),
+            muted: false,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -321,6 +354,10 @@ pub struct AppSettings {
     pub enable_audio_fade: bool,
     #[serde(default = "default_true")]
     pub enable_pet_easter_eggs: bool,
+    #[serde(default = "default_true")]
+    pub enable_spectrum: bool,
+    #[serde(default)]
+    pub ambient: AmbientSettings,
 }
 
 impl Default for AppSettings {
@@ -349,6 +386,8 @@ impl Default for AppSettings {
             enable_loudness_norm: true,
             enable_audio_fade: true,
             enable_pet_easter_eggs: true,
+            enable_spectrum: true,
+            ambient: AmbientSettings::default(),
         }
     }
 }

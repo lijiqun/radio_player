@@ -163,6 +163,30 @@ export type PlaybackStatus = 'idle' | 'loading' | 'playing' | 'paused';
 export type ActiveEngine = 'stream' | 'iframe';
 export type RowState = '' | 'loading' | 'playing' | 'queued';
 
+export type AmbientTrackId = 'rain' | 'wind' | 'fire' | 'vinyl';
+
+export interface AmbientSettings {
+  rain: number;
+  wind: number;
+  fire: number;
+  vinyl: number;
+  master: number;
+  muted: boolean;
+}
+
+export interface AmbientRuntimeState extends AmbientSettings {
+  enabled: boolean;
+  running: boolean;
+}
+
+export interface SpectrumPayload {
+  bass: number;
+  mid: number;
+  high: number;
+  bars: number[];
+  live: boolean;
+}
+
 export interface AppSettings {
   theme: string;
   playMode: PlayMode;
@@ -187,6 +211,8 @@ export interface AppSettings {
   enableLoudnessNorm?: boolean;
   enableAudioFade?: boolean;
   enablePetEasterEggs?: boolean;
+  enableSpectrum?: boolean;
+  ambient?: AmbientSettings;
 }
 
 export type PlaylistColor = 'accent' | 'amber' | 'emerald' | 'rose' | 'violet' | 'cyan';
@@ -281,6 +307,8 @@ export function createDefaultPersistedState(): PersistedState {
       enableLoudnessNorm: true,
       enableAudioFade: true,
       enablePetEasterEggs: true,
+      enableSpectrum: true,
+      ambient: { rain: 0, wind: 0, fire: 0, vinyl: 0, master: 72, muted: false },
     },
     queue: [],
     qIndex: -1,

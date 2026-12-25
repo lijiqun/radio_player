@@ -183,6 +183,10 @@ body {
   animation: ytjEq 1.2s steps(6, end) infinite;
 }
 
+.chiba-stage[data-pet-style='mini'][data-display='playing'][data-live-spec='1'] .mini-jb-eq rect {
+  animation: none !important;
+}
+
 .chiba-stage[data-pet-style='mini'][data-display='playing'] .mini-jb-eq rect:nth-child(2) {
   animation-delay: 0.22s;
 }
@@ -547,6 +551,10 @@ body {
 .chiba-stage[data-pet-style='full'][data-display='playing'] .play-shiba {
   transform-origin: 50% 92%;
   animation: bodyGroove 1.9s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+.chiba-stage[data-pet-style='full'][data-display='playing'][data-live-spec='1']:not([data-preview='1']):not([data-action]) .play-shiba {
+  animation: none;
 }
 
 .chiba-stage[data-pet-style='full'][data-display='playing'] .play-tail {

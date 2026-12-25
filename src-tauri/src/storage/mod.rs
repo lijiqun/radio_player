@@ -791,4 +791,37 @@ mod tests {
         set_podcast_played_ids(&mut st, many);
         assert_eq!(st.podcast_played_ids.len(), MAX_PODCAST_PLAYED_IDS);
     }
+
+    #[test]
+    fn spectrum_and_ambient_settings_default_and_persist() {
+        let legacy_json = r#"{"settings":{"theme":"dark"}}"#;
+        let parsed: PersistedState = serde_json::from_str(legacy_json).expect("legacy json");
+        assert!(parsed.settings.enable_spectrum);
+        assert_eq!(parsed.settings.ambient.master, 72);
+        assert_eq!(parsed.settings.ambient.rain, 0);
+        assert!(!parsed.settings.ambient.muted);
+
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("radio_player_amb_spec_{}.json", nonce));
+        let mut st = PersistedState::default();
+        st.settings.enable_spectrum = false;
+        st.settings.ambient.rain = 58;
+        st.settings.ambient.wind = 18;
+        st.settings.ambient.vinyl = 24;
+        st.settings.ambient.master = 65;
+        st.settings.ambient.muted = true;
+        save_state_atomic(&path, &st).unwrap();
+        let loaded = load_state_from_path(&path);
+        let _ = fs::remove_file(&path);
+        assert!(!loaded.settings.enable_spectrum);
+        assert_eq!(loaded.settings.ambient.rain, 58);
+        assert_eq!(loaded.settings.ambient.wind, 18);
+        assert_eq!(loaded.settings.ambient.fire, 0);
+        assert_eq!(loaded.settings.ambient.vinyl, 24);
+        assert_eq!(loaded.settings.ambient.master, 65);
+        assert!(loaded.settings.ambient.muted);
+    }
 }
