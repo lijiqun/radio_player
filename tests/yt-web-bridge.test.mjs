@@ -133,11 +133,12 @@ function createHarness(initialUrl = 'https://www.youtube.com/watch?v=testVid0000
     addEventListener() {},
     getElementById(id) {
       if (id === 'movie_player') return mp;
-      if (id === 'rp-yt-lite-style') return {};
+      if (id === 'rp-yt-lite-style' || id === 'rp-bili-lite-style') return {};
       return null;
     },
     querySelector(sel) {
       if (sel === 'video.html5-main-video') return video;
+      if (sel === '.bpx-player-video-wrap video' || sel === 'video') return video;
       return null;
     },
     querySelectorAll() { return []; },
@@ -422,4 +423,197 @@ test('7. live stream rewind and spaFallbackTimer buffering dip are safe', () => 
     0,
     'spaFallbackTimer must not reload page when currentTime already progressed past startSec + 0.5'
   );
+});
+
+test('8. YouTube mpState === 0 (ENDED) emits ended even when video.ended stays false', () => {
+  const h = createHarness();
+  h.video.duration = 3414;
+  h.playerState.duration = 3414;
+  h.video.currentTime = 3413;
+  h.video.readyState = 4;
+  h.video.paused = false;
+  h.playerState.mpState = 1;
+  h.advanceBy(1500);
+  assert.equal(h.lastState().st, 'playing');
+
+  // YouTube switches to ENDED state while video.ended remains false and readyState drops
+  h.playerState.mpState = 0;
+  h.video.ended = false;
+  h.video.readyState = 1;
+  h.advanceBy(1500);
+  const st = h.lastState();
+  assert.equal(st.st, 'ended', 'mpState === 0 must emit ended instead of spinning loading');
+  assert.equal(st.t, 3414);
+  assert.equal(st.d, 3414);
+  assert.equal(st.eof, 1);
+});
+
+test('9. YouTube EOF buffering stall finishes after >= 2.5s and stays ended', () => {
+  const h = createHarness();
+  h.video.duration = 3414;
+  h.playerState.duration = 3414;
+  h.video.currentTime = 3411;
+  h.video.readyState = 4;
+  h.video.paused = false;
+  h.playerState.mpState = 1;
+  h.advanceBy(1500);
+  assert.equal(h.lastState().st, 'playing');
+
+  // Advance into final second and stall (e.g. DASH container/audio length mismatch)
+  h.video.currentTime = 3413;
+  h.playerState.mpState = 3;
+  h.video.readyState = 1;
+  h.video.ended = false;
+  h.advanceBy(2000);
+  assert.equal(h.lastState().st, 'loading', 'should stay loading briefly before 2.5s EOF stall threshold');
+
+  h.advanceBy(2000);
+  const endedState = h.lastState();
+  assert.equal(endedState.st, 'ended', 'EOF stall >= 2.5s must synthesize ended');
+  assert.equal(endedState.t, 3414);
+  assert.equal(endedState.d, 3414);
+  assert.equal(endedState.eof, 3);
+  assert.equal(h.video.paused, true, 'EOF stall recovery should pause video cleanly');
+
+  const emittedCount = h.emitted.length;
+  h.advanceBy(5000);
+  assert.equal(h.lastState().st, 'ended', 'subsequent ticks on already-ended video must not flip back to loading');
+  assert.equal(h.emitted.length, emittedCount, 'already-ended video should stay quiet until reloaded or replayed');
+});
+
+test('10. YouTube post-roll ad at EOF ends track immediately instead of hanging in loading', () => {
+  const h = createHarness();
+  h.video.duration = 3414;
+  h.playerState.duration = 3414;
+  h.video.currentTime = 3413;
+  h.video.readyState = 4;
+  h.video.paused = false;
+  h.playerState.mpState = 1;
+  h.advanceBy(1500);
+  assert.equal(h.lastState().st, 'playing');
+
+  // Post-roll ad appears after content reached the final 2 seconds
+  h.adClasses.add('ad-showing');
+  h.video.duration = 15;
+  h.video.currentTime = 0;
+  h.advanceBy(1100);
+  const st = h.lastState();
+  assert.equal(st.st, 'ended', 'post-roll ad at EOF must end track instead of holding loading forever');
+  assert.equal(st.ad, 0);
+  assert.equal(st.t, 3414);
+  assert.equal(st.d, 3414);
+  assert.equal(st.eof, 2);
+  assert.equal(h.video.paused, true);
+});
+
+test('11. YouTube mid-track buffering stays loading and does not falsely end', () => {
+  const h = createHarness();
+  h.video.duration = 3414;
+  h.playerState.duration = 3414;
+  h.video.currentTime = 1200;
+  h.video.readyState = 4;
+  h.video.paused = false;
+  h.playerState.mpState = 1;
+  h.advanceBy(1500);
+  assert.equal(h.lastState().st, 'playing');
+
+  h.playerState.mpState = 3;
+  h.video.readyState = 1;
+  h.advanceBy(6000);
+  assert.equal(h.lastState().st, 'loading');
+  assert.ok(h.emitted.every((x) => x.st !== 'ended'), 'mid-track buffering must never emit ended');
+});
+
+test('12. YouTube user pause near EOF stays paused and does not falsely end', () => {
+  const h = createHarness();
+  h.video.duration = 3414;
+  h.playerState.duration = 3414;
+  h.video.currentTime = 3413;
+  h.video.readyState = 4;
+  h.video.paused = false;
+  h.playerState.mpState = 1;
+  h.advanceBy(1500);
+  assert.equal(h.lastState().st, 'playing');
+
+  h.window.__rpYtCmd('pause');
+  h.advanceBy(6000);
+  assert.equal(h.lastState().st, 'paused');
+  assert.ok(h.emitted.every((x) => x.st !== 'ended'), 'user-paused video near EOF must never emit ended');
+});
+
+test('13. YouTube replay and repeat-one after ended clear lastEndedFor and can end again', () => {
+  const h = createHarness();
+  h.video.duration = 3414;
+  h.playerState.duration = 3414;
+  h.video.currentTime = 3413;
+  h.video.readyState = 4;
+  h.video.paused = false;
+  h.playerState.mpState = 1;
+  h.advanceBy(1500);
+
+  // First end via mpState === 0
+  h.playerState.mpState = 0;
+  h.advanceBy(1500);
+  assert.equal(h.lastState().st, 'ended');
+  const firstEndedCount = h.emitted.filter((x) => x.st === 'ended').length;
+
+  // Repeat-one: seekTo(0) + play()
+  h.window.__rpYtCmd('seekTo', 0);
+  h.window.__rpYtCmd('play');
+  h.playerState.mpState = 1;
+  h.video.readyState = 4;
+  h.video.paused = false;
+  h.advanceBy(1500);
+  assert.equal(h.lastState().st, 'playing', 'repeat-one seekTo(0) + play() must resume playing');
+
+  // Second end
+  h.video.currentTime = 3413;
+  h.playerState.mpState = 0;
+  h.advanceBy(1500);
+  assert.equal(
+    h.emitted.filter((x) => x.st === 'ended').length,
+    firstEndedCount + 1,
+    'repeat-one must be able to emit ended a second time'
+  );
+
+  // Direct play() after ended seeks back to 0 and replays
+  const seekBefore = h.calls.seekTo.length;
+  h.window.__rpYtCmd('play');
+  assert.ok(h.calls.seekTo.length > seekBefore, 'direct play() after ended must seek back to 0');
+  assert.equal(h.calls.seekTo[h.calls.seekTo.length - 1].sec, 0);
+  h.playerState.mpState = 1;
+  h.video.readyState = 4;
+  h.video.paused = false;
+  h.advanceBy(1500);
+  assert.equal(h.lastState().st, 'playing');
+});
+
+test('14. Bilibili web EOF stall emits ended after >= 2.5s and stays ended', () => {
+  const h = createHarness('https://www.bilibili.com/video/BV1test000001');
+  h.video.duration = 3414;
+  h.video.currentTime = 3411;
+  h.video.readyState = 4;
+  h.video.paused = false;
+  h.advanceBy(1600);
+  assert.equal(h.lastState().st, 'playing');
+
+  // Advance into final second and stall
+  h.video.currentTime = 3413;
+  h.video.readyState = 1;
+  h.video.ended = false;
+  h.advanceBy(2000);
+  assert.equal(h.lastState().st, 'loading');
+
+  h.advanceBy(2000);
+  const st = h.lastState();
+  assert.equal(st.st, 'ended', 'Bilibili EOF stall >= 2.5s must synthesize ended');
+  assert.equal(st.t, 3414);
+  assert.equal(st.d, 3414);
+  assert.equal(st.eof, 3);
+  assert.equal(h.video.paused, true);
+
+  const count = h.emitted.length;
+  h.advanceBy(5000);
+  assert.equal(h.lastState().st, 'ended');
+  assert.equal(h.emitted.length, count);
 });

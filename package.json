@@ -1,13 +1,13 @@
 {
   "name": "radio-player",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/yt-web-bridge.test.mjs tests/playlist-podcast.test.mjs tests/ambient-spectrum.test.mjs",
+    "test": "node --test tests/yt-web-bridge.test.mjs tests/playlist-podcast.test.mjs tests/ambient-spectrum.test.mjs tests/playback-eof.test.mjs",
     "tauri": "tauri"
   },
   "dependencies": {

@@ -2,6 +2,18 @@
 
 All notable changes to **柴音音 (`radio_player`)** are documented in this file.
 
+## [1.7.1] - 2026-12-25
+
+### Fixed
+- **修复 YouTube 音源播客/长音频卡在最后一秒无限「加载中」无法播完的问题**：
+  - `YT_WEB_BRIDGE_JS` 结束判定补全 `mpState === 0`（`YT.PlayerState.ENDED`）分支，防止 `video.ended` 未置位时回落 `loading` 无限转圈；
+  - 新增片尾卡顿看门狗（距总时长 `<= 2.0s` 且连续 `>= 2.5s` 进度无推进）与片尾贴片广告（`postRollAdEnded`）收尾兜底，自动暂停并上报 `ended`（`eof=1/2/3` 同步写入 `yt_web` 诊断日志），触发已听划勾、清理进度并按模式切歌/停播；
+  - 已结束曲目早返回防止队尾顺序播完后再次抖回 `loading`；同时修复 `seekTo` / `play` 未清空 `lastEndedFor` 导致单曲循环或播完重播失效的隐患。
+- **举一反三加固 B站网页端与 `direct-audio`（播客 RSS / B站 DASH / 本地）**：
+  - B站网页桥 `biliTick` 同步补齐片尾卡顿看门狗与 `lastEndedFor` 重播清理；
+  - `src/services/audio-engine.ts` 基于新增纯工具 `src/utils/playback-eof.ts` 为 `direct-audio` 补充 `waiting`/`stalled`/`timeupdate` 片尾 `3.5s` 看门狗、片尾字节区间 `error` 收尾兜底，并在 `seekTo`/`resume` 清理结束锁；
+  - 新增 `tests/playback-eof.test.mjs` 与 `tests/yt-web-bridge.test.mjs` 第 8–14 项回归测试，并同步增加 Rust 桥接断言测试。
+
 ## [1.7.0] - 2026-12-25
 
 ### Added

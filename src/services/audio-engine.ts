@@ -1,6 +1,7 @@
 import { listen } from '@tauri-apps/api/event';
 import { ipc } from './ipc';
 import type { ActiveEngine, MediaSource, PlaybackStatus } from '../types/models';
+import { hasEofStalled, isNearTrackEnd } from '../utils/playback-eof';
 
 export interface EngineCallbacks {
   onStatus: (status: PlaybackStatus) => void;
@@ -83,6 +84,10 @@ export class DualAudioEngine {
   private biliPlayedOnce = false;
   private biliAudioRetried = false;
   private lastEndedKey = '';
+  private eofWatchdogTimer: number | null = null;
+  private eofWatchdogPos = -1;
+  private eofWatchdogStartedAt = 0;
+  private eofSynthesizedEnded = false;
   private lastTimeEmitAt = 0;
   private loginNotifiedFor = '';
   private adNotifiedFor = '';
@@ -96,6 +101,74 @@ export class DualAudioEngine {
     this.audio.preload = 'auto';
     this.bindNativeAudioEvents();
     this.bindWebPlayerEvents();
+  }
+
+  private clearEofWatchdog(): void {
+    if (this.eofWatchdogTimer !== null) {
+      window.clearTimeout(this.eofWatchdogTimer);
+      this.eofWatchdogTimer = null;
+    }
+    this.eofWatchdogPos = -1;
+    this.eofWatchdogStartedAt = 0;
+  }
+
+  private triggerDirectAudioEnded(reason?: string): void {
+    if (this.mode !== 'direct-audio' || !this.currentVideoId) return;
+    const key = `${this.currentVideoId}#p${this.currentPage}`;
+    if (this.lastEndedKey === key) return;
+    this.clearEofWatchdog();
+    this.lastEndedKey = key;
+    if (reason) {
+      this.eofSynthesizedEnded = true;
+      this.cb.onDiag?.(reason);
+    }
+    const dur = Number.isFinite(this.audio.duration) && this.audio.duration > 0 ? this.audio.duration : 0;
+    if (dur > 0) {
+      this.cb.onProgress(dur, dur);
+    }
+    try {
+      this.audio.pause();
+    } catch {
+      // ignore
+    }
+    this.setStatus('paused');
+    this.cb.onEnded();
+  }
+
+  private armEofWatchdogIfNeeded(reason: string): void {
+    if (this.mode !== 'direct-audio' || !this.biliPlayedOnce || this.audio.paused || this.audio.ended) {
+      this.clearEofWatchdog();
+      return;
+    }
+    const cur = Number.isFinite(this.audio.currentTime) ? this.audio.currentTime : 0;
+    const dur = Number.isFinite(this.audio.duration) && this.audio.duration > 0 ? this.audio.duration : 0;
+    if (!isNearTrackEnd(cur, dur)) {
+      this.clearEofWatchdog();
+      return;
+    }
+    if (this.eofWatchdogTimer !== null && Math.abs(cur - this.eofWatchdogPos) < 0.15) {
+      return;
+    }
+    this.clearEofWatchdog();
+    this.eofWatchdogPos = cur;
+    this.eofWatchdogStartedAt = Date.now();
+    this.eofWatchdogTimer = window.setTimeout(() => {
+      const startPos = this.eofWatchdogPos;
+      const startAt = this.eofWatchdogStartedAt;
+      this.eofWatchdogTimer = null;
+      this.eofWatchdogPos = -1;
+      this.eofWatchdogStartedAt = 0;
+      if (this.mode !== 'direct-audio' || !this.biliPlayedOnce || this.audio.paused || this.audio.ended) {
+        return;
+      }
+      const nowCur = Number.isFinite(this.audio.currentTime) ? this.audio.currentTime : 0;
+      const nowDur = Number.isFinite(this.audio.duration) && this.audio.duration > 0 ? this.audio.duration : 0;
+      if (isNearTrackEnd(nowCur, nowDur) && hasEofStalled(startPos, nowCur, Date.now() - startAt, 3400)) {
+        this.triggerDirectAudioEnded(
+          `direct-audio eof stall (${reason}) cur=${nowCur.toFixed(2)} dur=${nowDur.toFixed(2)}`
+        );
+      }
+    }, 3500);
   }
 
   private bindNativeAudioEvents(): void {
@@ -131,6 +204,9 @@ export class DualAudioEngine {
       if (this.status !== 'playing') {
         this.setStatus('playing');
       }
+      if (!isNearTrackEnd(this.audio.currentTime, this.audio.duration)) {
+        this.clearEofWatchdog();
+      }
     });
 
     this.audio.addEventListener('waiting', () => {
@@ -138,10 +214,17 @@ export class DualAudioEngine {
       if (!this.audio.paused && this.status !== 'loading') {
         this.setStatus('loading');
       }
+      this.armEofWatchdogIfNeeded('waiting');
+    });
+
+    this.audio.addEventListener('stalled', () => {
+      if (this.mode !== 'direct-audio') return;
+      this.armEofWatchdogIfNeeded('stalled');
     });
 
     this.audio.addEventListener('pause', () => {
       if (this.mode !== 'direct-audio' || this.audio.ended) return;
+      this.clearEofWatchdog();
       if (this.fadeOutPausing) {
         this.fadeOutPausing = false;
         this.scheduleCtxSuspend();
@@ -156,28 +239,35 @@ export class DualAudioEngine {
     this.audio.addEventListener('timeupdate', () => {
       if (this.mode !== 'direct-audio') return;
       const cur = Number.isFinite(this.audio.currentTime) ? this.audio.currentTime : 0;
+      const dur = Number.isFinite(this.audio.duration) && this.audio.duration > 0 ? this.audio.duration : 0;
+      if (isNearTrackEnd(cur, dur) && !this.audio.paused) {
+        this.armEofWatchdogIfNeeded('timeupdate');
+      } else {
+        this.clearEofWatchdog();
+      }
       if (this.pendingStartSeconds >= 3 && cur < 2) return;
       const now = Date.now();
       if (now - this.lastTimeEmitAt < 500) return;
       this.lastTimeEmitAt = now;
-      const dur = Number.isFinite(this.audio.duration) && this.audio.duration > 0 ? this.audio.duration : 0;
       this.cb.onProgress(cur, dur);
     });
 
     this.audio.addEventListener('ended', () => {
       if (this.mode !== 'direct-audio') return;
-      const key = `${this.currentVideoId}#p${this.currentPage}`;
-      if (this.currentVideoId && this.lastEndedKey !== key) {
-        this.lastEndedKey = key;
-        this.setStatus('paused');
-        this.cb.onEnded();
-      }
+      this.triggerDirectAudioEnded();
     });
 
     this.audio.addEventListener('error', () => {
       if (this.mode !== 'direct-audio' || !this.currentVideoId) return;
       const errCode = this.audio.error?.code || 0;
       const curPos = Number.isFinite(this.audio.currentTime) ? this.audio.currentTime : 0;
+      const dur = Number.isFinite(this.audio.duration) && this.audio.duration > 0 ? this.audio.duration : 0;
+      if (this.biliPlayedOnce && isNearTrackEnd(curPos, dur)) {
+        this.triggerDirectAudioEnded(
+          `direct-audio eof error code=${errCode} cur=${curPos.toFixed(2)} dur=${dur.toFixed(2)}`
+        );
+        return;
+      }
       const seq = this.playSeq;
       const vid = this.currentVideoId;
       const page = this.currentPage;
@@ -651,6 +741,8 @@ export class DualAudioEngine {
     page: number
   ): void {
     if (seq !== this.playSeq) return;
+    this.clearEofWatchdog();
+    this.eofSynthesizedEnded = false;
     this.resetNativeAudio();
     this.mode = 'web';
     this.webCurrentTime = Math.max(0, startSeconds);
@@ -699,6 +791,8 @@ export class DualAudioEngine {
     this.biliPlayedOnce = false;
     this.biliAudioRetried = false;
     this.lastEndedKey = '';
+    this.eofSynthesizedEnded = false;
+    this.clearEofWatchdog();
     this.loginNotifiedFor = '';
     this.adNotifiedFor = '';
     this.lastTimeEmitAt = 0;
@@ -744,8 +838,19 @@ export class DualAudioEngine {
 
   resume(): void {
     if (!this.currentVideoId) return;
+    if (this.lastEndedKey) {
+      this.lastEndedKey = '';
+    }
     if (this.mode === 'direct-audio') {
       this.cancelPendingFade();
+      if (this.eofSynthesizedEnded) {
+        this.eofSynthesizedEnded = false;
+        try {
+          this.audio.currentTime = 0;
+        } catch {
+          this.pendingStartSeconds = 0;
+        }
+      }
       const useWebAudio =
         (this.enableLoudnessNorm || this.enableAudioFade || this.enableSpectrum) &&
         this.ensureWebAudioGraph();
@@ -829,6 +934,9 @@ export class DualAudioEngine {
 
   seekTo(seconds: number): void {
     const s = Math.max(0, seconds);
+    this.lastEndedKey = '';
+    this.eofSynthesizedEnded = false;
+    this.clearEofWatchdog();
     if (this.mode === 'direct-audio') {
       const dur = Number.isFinite(this.audio.duration) && this.audio.duration > 0 ? this.audio.duration : 0;
       const target = dur > 0 ? Math.min(s, Math.max(0, dur - 0.5)) : s;
@@ -874,6 +982,8 @@ export class DualAudioEngine {
     const wasWeb = this.mode === 'web';
     this.playSeq++;
     this.pendingFadeIn = false;
+    this.eofSynthesizedEnded = false;
+    this.clearEofWatchdog();
     this.cancelPendingFade();
     this.mode = 'none';
     this.currentVideoId = '';
