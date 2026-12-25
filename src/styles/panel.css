@@ -161,8 +161,8 @@ body {
 .rp-dock-head {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 12px 10px 9px;
+  gap: 8px;
+  padding: 12px 12px 9px;
 }
 
 .rp-dot {
@@ -247,8 +247,8 @@ body {
 }
 
 .rp-dock-actions .rp-btn {
-  width: 23px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
 }
 
 .rp-empty-hero {
@@ -1439,17 +1439,15 @@ body {
 .rp-fav-tab {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  justify-content: center;
+  width: 28px;
+  height: 24px;
   border: 0;
   background: transparent;
   color: var(--ytj-muted);
-  font-size: 12.5px;
-  line-height: 1;
-  padding: 5px 10px;
+  padding: 0;
   border-radius: 5px;
   cursor: pointer;
-  font-family: inherit;
-  white-space: nowrap;
   transition: background 0.12s, color 0.12s;
 }
 
@@ -2130,12 +2128,6 @@ body {
 /* ================= N1 多歌单 / 场景电台 ================= */
 .rp-fav-card {
   position: relative;
-}
-
-.rp-pl-cnt {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ytj-muted);
 }
 
 .rp-pl-back {

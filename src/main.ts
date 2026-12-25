@@ -6,7 +6,6 @@ import { PlayerDock } from './components/dock';
 import { EpisodesPanel } from './components/episodes-panel';
 import { FavoritesPanel } from './components/favorites-panel';
 import { PlaylistPopover } from './components/playlist-popover';
-import { PlaylistsPanel } from './components/playlists-panel';
 import { QueuePanel } from './components/queue-panel';
 import { SearchPanel } from './components/search-panel';
 import { SkinPanel } from './components/skin-panel';
@@ -34,7 +33,7 @@ import {
   computeNextQueueIndexAfterRemove,
 } from './utils/track-search';
 
-type ActivePopup = 'none' | 'search' | 'favorites' | 'playlists' | 'queue' | 'episodes' | 'skin';
+type ActivePopup = 'none' | 'search' | 'favorites' | 'queue' | 'episodes' | 'skin';
 
 let state: PersistedState = createDefaultPersistedState();
 let effectiveProxy: string | null = null;
@@ -96,7 +95,6 @@ let searchPanel: SearchPanel;
 let queuePanel: QueuePanel;
 let episodesPanel: EpisodesPanel;
 let favPanel: FavoritesPanel;
-let playlistsPanel: PlaylistsPanel;
 let playlistPopover: PlaylistPopover;
 let skinPanel: SkinPanel;
 let popupSlot: HTMLElement;
@@ -239,8 +237,7 @@ function refreshAllViews(): void {
     }
     episodesPanel.render(snapshot, getEpisodePlayMode(), false);
   }
-  favPanel.render(state.favorites, state.recentHistory || []);
-  playlistsPanel.render(getPlaylists(), snapshot.item);
+  favPanel.render(state.favorites, state.recentHistory || [], getPlaylists(), snapshot.item);
   playlistPopover?.refresh();
   searchPanel.syncRowStates();
 }
@@ -323,12 +320,8 @@ function setPopup(next: ActivePopup, skipResize = false): void {
   if (next === 'search') {
     popupSlot.appendChild(searchPanel.el);
   } else if (next === 'favorites') {
-    favPanel.render(state.favorites, state.recentHistory || []);
+    favPanel.render(state.favorites, state.recentHistory || [], getPlaylists(), snapshot.item);
     popupSlot.appendChild(favPanel.el);
-    void backfillDurations();
-  } else if (next === 'playlists') {
-    playlistsPanel.render(getPlaylists(), snapshot.item);
-    popupSlot.appendChild(playlistsPanel.el);
     void backfillDurations();
   } else if (next === 'queue') {
     queuePanel.render(
@@ -360,7 +353,6 @@ function resetPanelOverlaysSilent(): void {
   searchPanel.closeOverlays();
   episodesPanel.resetSearch();
   favPanel.resetFilter();
-  playlistsPanel.resetTransient();
   queuePanel.resetFilter();
   if (activePopup !== 'none') {
     setPopup('none', true);
@@ -512,7 +504,6 @@ async function bootstrap(): Promise<void> {
   dock = new PlayerDock({
     onToggleSearch: () => togglePopup('search'),
     onToggleFavorites: () => togglePopup('favorites'),
-    onTogglePlaylists: () => togglePopup('playlists'),
     onToggleQueue: () => togglePopup('queue'),
     onToggleSkin: () => togglePopup('skin'),
     onMinimize: () => {
@@ -986,17 +977,6 @@ async function bootstrap(): Promise<void> {
       refreshAllViews();
       showToast(`已用「收藏」替换队列 (${items.length} 首)`, 'success');
     },
-    onOpenPlaylistPicker: (item, anchorEl) => {
-      playlistPopover.open(item, anchorEl);
-    },
-    getRowState: getTrackRowState,
-    isFav,
-    onLayoutChanged: scheduleResize,
-  });
-
-  playlistsPanel = new PlaylistsPanel({
-    onClose: () => setPopup('none'),
-    onPlay: (item) => playAndPromote(item),
     onCreatePlaylist: createPlaylist,
     onUpdatePlaylist: (id, name, color) => {
       const nowSec = Math.floor(Date.now() / 1000);
@@ -1030,7 +1010,7 @@ async function bootstrap(): Promise<void> {
       const next = getPlaylists().map((p) =>
         p.id === playlist.id ? { ...p, items: [], updatedAt: nowSec } : p
       );
-      playlistsPanel.resetTransient();
+      favPanel.resetFilter();
       persistPlaylists(next);
       scheduleResize();
       showToast(`已清空歌单「${playlist.name}」`, 'info');
@@ -1071,8 +1051,8 @@ async function bootstrap(): Promise<void> {
         .then((imported) => {
           if (!imported) return;
           state.playlists = [...getPlaylists(), imported];
-          setPopup('playlists');
-          playlistsPanel.selectPlaylist(imported.id);
+          setPopup('favorites');
+          favPanel.selectPlaylist(imported.id);
           refreshAllViews();
           scheduleResize();
           showToast(`已导入歌单「${imported.name}」（${imported.items.length} 首）`, 'success');
@@ -1087,7 +1067,11 @@ async function bootstrap(): Promise<void> {
         })
         .catch((e) => showToast(`导出歌单失败：${String(e)}`, 'error'));
     },
+    onOpenPlaylistPicker: (item, anchorEl) => {
+      playlistPopover.open(item, anchorEl);
+    },
     getRowState: getTrackRowState,
+    isFav,
     onLayoutChanged: scheduleResize,
   });
 

@@ -22,7 +22,6 @@ import {
   ICON_PALETTE,
   ICON_PAUSE,
   ICON_PLAY,
-  ICON_PLAYLISTS,
   ICON_REW,
   ICON_SEARCH,
   ICON_SPARKLES,
@@ -51,7 +50,6 @@ const EMPTY_SHIBA_VINYL = `
 export interface DockHandlers {
   onToggleSearch: () => void;
   onToggleFavorites: () => void;
-  onTogglePlaylists: () => void;
   onToggleQueue: () => void;
   onToggleSkin: () => void;
   onMinimize: () => void;
@@ -93,7 +91,6 @@ export class PlayerDock {
 
   private searchBtn: HTMLButtonElement;
   private favOpenBtn: HTMLButtonElement;
-  private playlistsOpenBtn: HTMLButtonElement;
   private queueOpenBtn: HTMLButtonElement;
 
   private currentSnap: PlaybackSnapshot | null = null;
@@ -115,8 +112,7 @@ export class PlayerDock {
         </div>
         <div class="rp-dock-actions">
           <button class="rp-btn rp-act-search" title="搜索">${ICON_SEARCH}</button>
-          <button class="rp-btn rp-act-fav" title="收藏">${ICON_BOOKMARK}</button>
-          <button class="rp-btn rp-act-playlists" title="歌单">${ICON_PLAYLISTS}</button>
+          <button class="rp-btn rp-act-fav" title="收藏与歌单">${ICON_BOOKMARK}</button>
           <button class="rp-btn rp-act-queue" title="播放队列">${ICON_LIST}</button>
           <button class="rp-btn rp-act-min" title="最小化回桌宠">${ICON_MIN}</button>
           <button class="rp-btn rp-act-close" title="停止并关闭">${ICON_X}</button>
@@ -191,7 +187,6 @@ export class PlayerDock {
 
     this.searchBtn = this.el.querySelector('.rp-act-search')!;
     this.favOpenBtn = this.el.querySelector('.rp-act-fav')!;
-    this.playlistsOpenBtn = this.el.querySelector('.rp-act-playlists')!;
     this.queueOpenBtn = this.el.querySelector('.rp-act-queue')!;
 
     this.bindEvents();
@@ -200,7 +195,6 @@ export class PlayerDock {
   private bindEvents(): void {
     this.searchBtn.addEventListener('click', () => this.handlers.onToggleSearch());
     this.favOpenBtn.addEventListener('click', () => this.handlers.onToggleFavorites());
-    this.playlistsOpenBtn.addEventListener('click', () => this.handlers.onTogglePlaylists());
     this.queueOpenBtn.addEventListener('click', () => this.handlers.onToggleQueue());
     this.el.querySelector('.rp-act-min')!.addEventListener('click', () => this.handlers.onMinimize());
     this.el.querySelector('.rp-act-close')!.addEventListener('click', () => this.handlers.onClose());
@@ -373,12 +367,9 @@ export class PlayerDock {
     return eps.findIndex((e) => e.videoId === vid);
   }
 
-  syncActivePopup(
-    active: 'none' | 'search' | 'favorites' | 'playlists' | 'queue' | 'episodes' | 'skin'
-  ): void {
+  syncActivePopup(active: 'none' | 'search' | 'favorites' | 'queue' | 'episodes' | 'skin'): void {
     this.searchBtn.classList.toggle('rp-active', active === 'search');
     this.favOpenBtn.classList.toggle('rp-active', active === 'favorites');
-    this.playlistsOpenBtn.classList.toggle('rp-active', active === 'playlists');
     this.queueOpenBtn.classList.toggle('rp-active', active === 'queue');
     this.epToggleBtn.classList.toggle('rp-active', active === 'episodes');
     this.themeBtn.classList.toggle('rp-active', active === 'skin');
