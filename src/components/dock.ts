@@ -212,7 +212,8 @@ export class PlayerDock {
     this.authorEl.addEventListener('click', () => {
       const item = this.currentSnap?.item;
       if (!item || !item.channel) return;
-      if (resolveTrackSource(item) === 'local') return;
+      const src = resolveTrackSource(item);
+      if (src !== 'bilibili' && src !== 'youtube') return;
       this.handlers.onShowArtist(item);
     });
 
@@ -386,7 +387,9 @@ export class PlayerDock {
           : `${snap.item.title || snap.item.videoId}（点击打开原视频）`;
       this.authorEl.textContent = snap.item.channel || '';
       this.authorEl.title =
-        src !== 'local' && snap.item.channel ? `查看「${snap.item.channel}」更多作品` : '';
+        (src === 'bilibili' || src === 'youtube') && snap.item.channel
+          ? `查看「${snap.item.channel}」更多作品`
+          : '';
     } else {
       this.titleEl.textContent = '未选择曲目';
       this.titleEl.title = '';

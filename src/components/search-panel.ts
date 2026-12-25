@@ -117,6 +117,7 @@ export class SearchPanel {
   private activeLocalDirKey: string | null = null;
   private artistMode = false;
   private artistAuthor = '';
+  private artistReqSeq = 0;
   private searchSort: SearchSort = 'rel';
   private hasMore = false;
   private busyMore = false;
@@ -325,6 +326,8 @@ export class SearchPanel {
       btn.addEventListener('click', () => {
         const next = btn.dataset.src as MediaSource;
         if (!next || next === this.handlers.getSource()) return;
+        this.artistMode = false;
+        this.artistReqSeq++;
         this.handlers.onChangeSource(next);
         this.hideSuggest();
         if (this.settingsEl.classList.contains('rp-show')) {
@@ -1330,19 +1333,24 @@ export class SearchPanel {
     this.el.classList.remove('rp-settings-open');
     this.settingsEl.classList.remove('rp-show');
     this.gearBtn.classList.remove('rp-active');
+    this.hideSuggest();
+    this.syncSourceUI();
     this.qEl.value = author;
     this.qClearBtn.classList.add('rp-show');
     this.artistMode = true;
     this.artistAuthor = author;
+    const reqSeq = ++this.artistReqSeq;
     this.searchOriginal = [];
     this.searchRendered = [];
     this.hasMore = false;
     this.renderSortBar();
     this.renderSkeleton();
     this.listEl.scrollTop = 0;
+    this.handlers.onLayoutChanged();
 
     loader()
       .then((items) => {
+        if (reqSeq !== this.artistReqSeq || !this.artistMode) return;
         if (!items.length) {
           this.listEl.innerHTML = '<div class="rp-status">未找到该作者的其他视频</div>';
           this.handlers.onLayoutChanged();
@@ -1353,6 +1361,7 @@ export class SearchPanel {
         this.applySortAndRender();
       })
       .catch((e) => {
+        if (reqSeq !== this.artistReqSeq || !this.artistMode) return;
         this.artistMode = false;
         this.listEl.innerHTML = `<div class="rp-status rp-err">获取作者作品失败：${String(e)}</div>`;
         this.handlers.onLayoutChanged();

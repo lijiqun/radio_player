@@ -418,14 +418,15 @@ async function bootstrap(): Promise<void> {
       void ipc.hidePanel();
     },
     onShowArtist: (item) => {
+      const src = resolveTrackSource(item);
+      if (src !== 'bilibili' && src !== 'youtube') return;
+      if (state.settings.source !== src) {
+        state.settings.source = src;
+        void ipc.saveSettings(state.settings);
+      }
       setPopup('search');
       searchPanel.showArtistResults(item.channel, () =>
-        ipc.getAuthorVideos(
-          item.videoId,
-          item.channel,
-          state.settings.artistSort === 'hot',
-          resolveTrackSource(item)
-        )
+        ipc.getAuthorVideos(item.videoId, item.channel, state.settings.artistSort === 'hot', src)
       );
     },
     onToggleFavCurrent: () => {

@@ -2,6 +2,11 @@
 
 All notable changes to **柴音音 (`radio_player`)** are documented in this file.
 
+## [1.4.15] - 2026-12-25
+
+### Fixed
+- **修复点击标题下方作者名未切回对应音源 Tab**：播放 B站 / YouTube 音频时点击作者名，自动将搜索面板切换至当前曲目所属音源 Tab 并显示作者作品列表（此前若停留在播客或本地 Tab 会停留在原页面看不到结果）；同步增加作者请求序号防切 Tab 竞态回写，并限制仅 B站 / YouTube 显示作者作品跳转提示。
+
 ## [1.4.14] - 2026-12-25
 
 ### Fixed
